@@ -19,7 +19,12 @@ import {
   GripVertical,
   RotateCcw,
   Settings,
-  BookOpen
+  BookOpen,
+  // === [ADDON: NATAL_V1_START] ===
+  Tag,
+  Check,
+  Edit3
+  // === [ADDON: NATAL_V1_END] ===
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -44,6 +49,11 @@ import { NatalDashaPromiseView } from './components/NatalDashaPromiseView';
 import { VedicHouseContext, LLMProviderId } from './services/llm/types';
 // === [ADDON: NATAL_V1_START] ===
 import NatalV1Studio from './components/NatalV1Studio';
+import {
+  fetchSymbolicLabels,
+  getCachedSymbolicLabels,
+  saveSymbolicLabel
+} from './natal_v1/symbolicLabelsClient';
 // === [ADDON: NATAL_V1_END] ===
 
 // Standard 12 South Indian chart cell coordinate mappings (row, col)
@@ -222,6 +232,10 @@ export default function App() {
   };
 
   // === [ADDON: NATAL_V1_START] ===
+  const [symbolicLabels, setSymbolicLabels] = useState<Record<string, string>>(() => getCachedSymbolicLabels());
+  const [isEditingHeaderLabel, setIsEditingHeaderLabel] = useState<boolean>(false);
+  const [headerLabelDraft, setHeaderLabelDraft] = useState<string>('');
+
   const refreshPersonsList = () => {
     syncPersonsFromBackend().then((ids) => {
       if (ids && ids.length > 0) {
@@ -238,13 +252,33 @@ export default function App() {
         });
       }
     });
+    fetchSymbolicLabels().then(labels => setSymbolicLabels(labels));
   };
 
   useEffect(() => {
     refreshPersonsList();
+    const onLabelsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, string>>)?.detail;
+      if (detail && typeof detail === 'object') {
+        setSymbolicLabels(detail);
+      } else {
+        fetchSymbolicLabels().then(labels => setSymbolicLabels(labels));
+      }
+    };
     window.addEventListener('astro-persons-updated', refreshPersonsList);
-    return () => window.removeEventListener('astro-persons-updated', refreshPersonsList);
+    window.addEventListener('astro-labels-updated', onLabelsUpdated);
+    return () => {
+      window.removeEventListener('astro-persons-updated', refreshPersonsList);
+      window.removeEventListener('astro-labels-updated', onLabelsUpdated);
+    };
   }, []);
+
+  const activeSymbolicLabel = symbolicLabels[activePersonId] || '';
+  const handleSaveHeaderLabel = async () => {
+    const updated = await saveSymbolicLabel(activePersonId, headerLabelDraft);
+    setSymbolicLabels(updated);
+    setIsEditingHeaderLabel(false);
+  };
   // === [ADDON: NATAL_V1_END] ===
 
   const copyToClipboard = (text: string, label: string) => {
@@ -328,24 +362,90 @@ export default function App() {
             </h1>
           </div>
 
-          {/* Right: Active Native ID Dropdown + Mobile Hamburger */}
-          <div className="flex items-center justify-end gap-2.5 shrink-0">
-            {/* Active Native ID Dropdown (Only person icon and dropdown, no redundant labels) */}
-            <div className="flex items-center gap-1.5 bg-slate-950/90 border border-amber-500/50 hover:border-amber-400 rounded-xl px-2.5 py-1.5 transition shadow-inner">
+          {/* Right: Active Native ID Dropdown + Symbolic Label + Mobile Hamburger */}
+          <div className="flex items-center justify-end gap-2 shrink-0">
+            {/* === [ADDON: NATAL_V1_START] === */}
+            {/* Active Native ID Dropdown with Symbolic Label */}
+            <div className="relative flex items-center gap-1.5 bg-slate-950/90 border border-amber-500/50 hover:border-amber-400 rounded-xl px-2.5 py-1.5 transition shadow-inner">
               <User className="w-4 h-4 text-amber-400 shrink-0" />
               <select
                 value={activePersonId}
-                onChange={(e) => handleSelectPerson(e.target.value)}
-                className="bg-transparent text-amber-300 font-bold text-xs focus:outline-none cursor-pointer pr-1"
-                title="Choose person ID from person_master table"
+                onChange={(e) => {
+                  setIsEditingHeaderLabel(false);
+                  handleSelectPerson(e.target.value);
+                }}
+                className="bg-transparent text-amber-300 font-bold text-xs focus:outline-none cursor-pointer pr-1 max-w-[200px] sm:max-w-[260px]"
+                title="Choose person ID (with symbolic label)"
               >
-                {availablePersonIds.map(id => (
-                  <option key={id} value={id} className="bg-slate-900 text-white font-medium">
-                    {id}
-                  </option>
-                ))}
+                {availablePersonIds.map(id => {
+                  const lbl = symbolicLabels[id];
+                  return (
+                    <option key={id} value={id} className="bg-slate-900 text-white font-medium">
+                      {lbl ? `${id} — ${lbl}` : id}
+                    </option>
+                  );
+                })}
               </select>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isEditingHeaderLabel) {
+                    setIsEditingHeaderLabel(false);
+                  } else {
+                    setHeaderLabelDraft(activeSymbolicLabel);
+                    setIsEditingHeaderLabel(true);
+                  }
+                }}
+                className="p-1 rounded-md text-slate-400 hover:text-amber-300 hover:bg-slate-800 transition cursor-pointer shrink-0"
+                title="Mark or rename symbolic person label (app-only, never sent to LLM)"
+              >
+                <Tag className="w-3.5 h-3.5" />
+              </button>
+
+              {isEditingHeaderLabel && (
+                <div className="absolute right-0 top-full mt-2 z-50 w-72 bg-slate-900 border border-amber-500/50 rounded-xl p-3 shadow-2xl space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-amber-300 font-mono">Label for {activePersonId}</span>
+                    <span className="text-emerald-400">App UI only</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={headerLabelDraft}
+                      onChange={e => setHeaderLabelDraft(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveHeaderLabel();
+                        } else if (e.key === 'Escape') {
+                          setIsEditingHeaderLabel(false);
+                        }
+                      }}
+                      placeholder="e.g. Person A, Father, Self"
+                      className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveHeaderLabel}
+                      className="p-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                      title="Save symbolic label"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingHeaderLabel(false)}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                      title="Cancel"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+            {/* === [ADDON: NATAL_V1_END] === */}
 
             {/* Mobile hamburger menu toggle */}
             <button
@@ -621,7 +721,12 @@ export default function App() {
                               <div className="text-xs font-semibold text-slate-300">
                                 {selectedChart === 'D1' ? 'D1 - Rashi Koota Medai' : 'D9 - Navamsha Kundali'}
                               </div>
-                              <div className="text-[11px] text-slate-500 mt-2 font-mono">
+                              {/* === [ADDON: NATAL_V1_START] === */}
+                              <div className="mt-1.5 px-2 py-0.5 rounded bg-slate-950/80 border border-amber-500/30 text-[11px] font-mono text-amber-300 max-w-full truncate">
+                                {activeSymbolicLabel ? `${activePersonId} · ${activeSymbolicLabel}` : activePersonId}
+                              </div>
+                              {/* === [ADDON: NATAL_V1_END] === */}
+                              <div className="text-[11px] text-slate-500 mt-1.5 font-mono">
                                 Lagna = House 1 &bull; Clockwise 1-12
                               </div>
                             </div>
@@ -819,7 +924,9 @@ export default function App() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs bg-slate-800 px-2 py-0.5 rounded text-amber-300 font-mono font-semibold">
-                {activeProfile.person_name} ({activeProfile.person_id})
+                {/* === [ADDON: NATAL_V1_START] === */}
+                {activeSymbolicLabel ? `${activeSymbolicLabel} (${activeProfile.person_id})` : `${activeProfile.person_name} (${activeProfile.person_id})`}
+                {/* === [ADDON: NATAL_V1_END] === */}
               </span>
               <button
                 className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
@@ -845,9 +952,22 @@ export default function App() {
                     </span>
                   </div>
                   <div className="space-y-2.5 text-xs">
-                    <div className="flex justify-between py-1 border-b border-slate-800/50">
-                      <span className="text-slate-400">Person Name</span>
-                      <span className="font-semibold text-slate-200">{activeProfile.person_name}</span>
+                    <div className="flex justify-between items-center py-1 border-b border-slate-800/50 gap-2">
+                      <span className="text-slate-400">Symbolic Label / Name</span>
+                      {/* === [ADDON: NATAL_V1_START] === */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderLabelDraft(activeSymbolicLabel);
+                          setIsEditingHeaderLabel(true);
+                        }}
+                        className="inline-flex items-center gap-1 font-semibold text-slate-200 hover:text-amber-300 cursor-pointer transition"
+                        title="Click to set or rename symbolic label"
+                      >
+                        <span>{activeSymbolicLabel || activeProfile.person_name}</span>
+                        <Edit3 className="w-3 h-3 text-amber-400" />
+                      </button>
+                      {/* === [ADDON: NATAL_V1_END] === */}
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-800/50">
                       <span className="text-slate-400">Calculated Age</span>

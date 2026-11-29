@@ -16,6 +16,10 @@ function getRegistryPath(rootDir: string): string {
   return path.resolve(rootDir, 'data', 'natal_v1_registry.json');
 }
 
+function getLabelsPath(rootDir: string): string {
+  return path.resolve(rootDir, 'data', 'natal_v1_labels.json');
+}
+
 function ensureStorageDirs(rootDir: string): void {
   const dumpsDir = getDumpsDir(rootDir);
   if (!fs.existsSync(dumpsDir)) {
@@ -91,6 +95,11 @@ export function deleteNatalV1Record(rootDir: string, profileCode: string): boole
   if (fs.existsSync(absPath)) {
     fs.unlinkSync(absPath);
   }
+  const labels = readLabelsFile(rootDir);
+  if (labels[code]) {
+    delete labels[code];
+    writeLabelsFile(rootDir, labels);
+  }
   const reg = readPrivateLinkRegistry(rootDir);
   if (reg[code]) {
     delete reg[code];
@@ -100,3 +109,77 @@ export function deleteNatalV1Record(rootDir: string, profileCode: string): boole
   }
   return false;
 }
+
+function readLabelsFile(rootDir: string): Record<string, string> {
+  const labelsPath = getLabelsPath(rootDir);
+  if (!fs.existsSync(labelsPath)) return {};
+  try {
+    const raw = fs.readFileSync(labelsPath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLabelsFile(rootDir: string, labels: Record<string, string>): void {
+  ensureStorageDirs(rootDir);
+  fs.writeFileSync(getLabelsPath(rootDir), JSON.stringify(labels, null, 2), 'utf-8');
+}
+
+export function readAllSymbolicLabels(rootDir: string): Record<string, string> {
+  const merged: Record<string, string> = {};
+  const reg = readPrivateLinkRegistry(rootDir);
+  for (const [code, rec] of Object.entries(reg)) {
+    const lbl = String(rec?.referenceLabel || '').trim();
+    if (lbl && lbl !== code) {
+      merged[code] = lbl;
+    }
+  }
+  const fileLabels = readLabelsFile(rootDir);
+  for (const [id, lbl] of Object.entries(fileLabels)) {
+    const clean = String(lbl || '').trim();
+    if (clean) {
+      merged[id] = clean;
+    } else {
+      delete merged[id];
+    }
+  }
+  return merged;
+}
+
+export function setSymbolicLabel(
+  rootDir: string,
+  personId: string,
+  label: string
+): { personId: string; label: string; labels: Record<string, string> } {
+  const code = sanitizeProfileCode(personId);
+  const cleanLabel = String(label || '').trim().slice(0, 80);
+
+  // 1. Update Natal v1 private registry if matching profile exists
+  const reg = readPrivateLinkRegistry(rootDir);
+  if (reg[code]) {
+    reg[code] = {
+      ...reg[code],
+      referenceLabel: cleanLabel || code
+    };
+    ensureStorageDirs(rootDir);
+    fs.writeFileSync(getRegistryPath(rootDir), JSON.stringify(reg, null, 2), 'utf-8');
+  }
+
+  // 2. Update generic UI labels store (supports 001ME and NV1-* alike; never written to .txt dumps)
+  const labels = readLabelsFile(rootDir);
+  if (cleanLabel) {
+    labels[code] = cleanLabel;
+  } else {
+    delete labels[code];
+  }
+  writeLabelsFile(rootDir, labels);
+
+  return {
+    personId: code,
+    label: cleanLabel,
+    labels: readAllSymbolicLabels(rootDir)
+  };
+}
+

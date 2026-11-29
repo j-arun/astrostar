@@ -3,10 +3,12 @@ import { runNatalV1LocalCpuPipeline } from './natalV1Pipeline';
 import {
   deleteNatalV1Record,
   listNatalV1PrivateLinks,
+  readAllSymbolicLabels,
   readNatalV1DumpFile,
   readPrivateLinkRegistry,
   sanitizeProfileCode,
-  saveNatalV1Artifacts
+  saveNatalV1Artifacts,
+  setSymbolicLabel
 } from './storageStore';
 import { NatalV1PrivateLinkRecord } from './types';
 
@@ -35,7 +37,7 @@ export async function handleNatalV1Request(
   const pathname = urlObj.pathname.replace(/\/+$/, '');
 
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
@@ -110,6 +112,7 @@ export async function handleNatalV1Request(
         JSON.stringify({
           success: true,
           profileCode: result.profileCode,
+          referenceLabel: privateLink.referenceLabel !== result.profileCode ? privateLink.referenceLabel : '',
           piiStripped: true,
           piiFieldsInDump: [],
           dumpFileRelativePath: saved.dumpFileRelativePath,
@@ -221,6 +224,7 @@ export async function handleNatalV1Request(
         JSON.stringify({
           success: true,
           profileCode: code,
+          referenceLabel: link.referenceLabel !== code ? link.referenceLabel : '',
           dumpFileRelativePath: link.dumpFileRelativePath,
           dumpText: storedText,
           chart: recomputed.chart,
@@ -231,6 +235,40 @@ export async function handleNatalV1Request(
       res.statusCode = 400;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to load chart view.' }));
+    }
+    return;
+  }
+
+  // 3c. GET /api/natal/v1/labels (Local app UI symbolic labels map — never sent in dumps or LLM endpoints)
+  if (pathname === '/api/natal/v1/labels' && req.method === 'GET') {
+    const labels = readAllSymbolicLabels(ctx.rootDir);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ success: true, labels }));
+    return;
+  }
+
+  // 3d. PATCH or POST /api/natal/v1/labels/:id (or PATCH /api/natal/v1/profiles/:id)
+  if (
+    ((pathname.startsWith('/api/natal/v1/labels/') || pathname.startsWith('/api/natal/v1/profiles/')) &&
+      (req.method === 'PATCH' || req.method === 'POST'))
+  ) {
+    try {
+      const prefix = pathname.startsWith('/api/natal/v1/labels/')
+        ? '/api/natal/v1/labels/'
+        : '/api/natal/v1/profiles/';
+      const rawCode = pathname.slice(prefix.length).replace(/\/label$/, '');
+      const bodyRaw = await ctx.readRequestBody(req);
+      const payload = bodyRaw && bodyRaw.trim() ? JSON.parse(bodyRaw) : {};
+      const nextLabel = payload.label ?? payload.referenceLabel ?? '';
+      const updated = setSymbolicLabel(ctx.rootDir, rawCode, String(nextLabel));
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ success: true, ...updated }));
+    } catch (err: any) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to update symbolic label.' }));
     }
     return;
   }

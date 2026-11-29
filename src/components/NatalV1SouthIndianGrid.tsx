@@ -51,6 +51,8 @@ interface SouthIndianChartCardProps {
   varga: VargaChartV1;
   chart: NatalV1ComputedChart;
   compact?: boolean;
+  profileCode?: string;
+  symbolicLabel?: string;
   onSelectChart?: (code: string) => void;
 }
 
@@ -58,6 +60,8 @@ export function SouthIndianChartCard({
   varga,
   chart,
   compact = false,
+  profileCode,
+  symbolicLabel,
   onSelectChart
 }: SouthIndianChartCardProps) {
   const cellMap = new Map<string, SouthIndianCellDef>();
@@ -101,10 +105,15 @@ export function SouthIndianChartCard({
     <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden">
       {/* Chart Header */}
       <div className="px-3.5 py-2.5 border-b border-slate-800 bg-slate-900/70 flex items-center justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
           <span className="text-xs font-mono font-semibold text-amber-400">{varga.code}</span>
-          <span className="mx-1.5 text-slate-600">·</span>
+          <span className="text-slate-600">·</span>
           <span className="text-xs font-semibold text-white">{varga.name}</span>
+          {(symbolicLabel || profileCode) && !compact && (
+            <span className="ml-1 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] text-amber-200 font-medium truncate max-w-[200px]">
+              {symbolicLabel ? `${symbolicLabel}${profileCode ? ` (${profileCode})` : ''}` : profileCode}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-[11px] font-mono tabular-nums text-slate-400">
@@ -136,6 +145,11 @@ export function SouthIndianChartCard({
                   >
                     <div className="text-sm font-bold text-amber-400 font-mono">{varga.code}</div>
                     <div className="text-xs font-semibold text-white mt-0.5">{varga.name}</div>
+                    {(symbolicLabel || profileCode) && (
+                      <div className="mt-1 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold text-amber-200 max-w-full truncate">
+                        {symbolicLabel || profileCode}
+                      </div>
+                    )}
                     <div className="text-[11px] text-slate-400 mt-1">
                       Lagna: {varga.lagnaSign.split(' ')[0]}
                     </div>

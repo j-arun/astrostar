@@ -13,6 +13,9 @@ import {
   Coins,
   Copy,
   Download,
+  // === [ADDON: NATAL_V1_START] ===
+  Edit3,
+  // === [ADDON: NATAL_V1_END] ===
   Eye,
   FileDown,
   Heart,
@@ -26,7 +29,11 @@ import {
   ShieldAlert,
   Sparkles,
   Square,
-  User
+  // === [ADDON: NATAL_V1_START] ===
+  Tag,
+  User,
+  X
+  // === [ADDON: NATAL_V1_END] ===
 } from 'lucide-react';
 import {
   DashaEvaluationRecord,
@@ -63,6 +70,13 @@ import {
   exportNatalDashaCompletePdf,
   exportSingleNatalDashaReportPdf
 } from '../services/natalDashaPdfExport';
+// === [ADDON: NATAL_V1_START] ===
+import {
+  fetchSymbolicLabels,
+  getCachedSymbolicLabels,
+  saveSymbolicLabel
+} from '../natal_v1/symbolicLabelsClient';
+// === [ADDON: NATAL_V1_END] ===
 
 type ReportLevelKey = 'md' | 'ad' | `pd-${number}`;
 type DualProviderId = 'gemini_pro' | 'claude_fable';
@@ -319,6 +333,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   }, [personId]);
 
   // === [ADDON: NATAL_V1_START] ===
+  const [symbolicLabels, setSymbolicLabels] = useState<Record<string, string>>(() => getCachedSymbolicLabels());
+  const [isEditingPersonLabel, setIsEditingPersonLabel] = useState<boolean>(false);
+  const [personLabelDraft, setPersonLabelDraft] = useState<string>('');
+
   // 1. Fetch all available Person IDs from live REST API & stay synced with NatalV1Studio changes
   useEffect(() => {
     let active = true;
@@ -335,12 +353,27 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           );
         })
         .catch(() => {});
+      fetchSymbolicLabels().then(labels => {
+        if (active) setSymbolicLabels(labels);
+      });
+    };
+    const onLabelsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, string>>)?.detail;
+      if (detail && typeof detail === 'object') {
+        setSymbolicLabels(detail);
+      } else {
+        fetchSymbolicLabels().then(labels => {
+          if (active) setSymbolicLabels(labels);
+        });
+      }
     };
     fetchPersonsList();
     window.addEventListener('astro-persons-updated', fetchPersonsList);
+    window.addEventListener('astro-labels-updated', onLabelsUpdated);
     return () => {
       active = false;
       window.removeEventListener('astro-persons-updated', fetchPersonsList);
+      window.removeEventListener('astro-labels-updated', onLabelsUpdated);
     };
   }, []);
   // === [ADDON: NATAL_V1_END] ===
@@ -1042,26 +1075,97 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         {/* 3-Column Selector Row: Person ID (REST), Mahadasha (MD), Antardasha (AD) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* Person ID Dropdown */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
-            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+          {/* === [ADDON: NATAL_V1_START] === */}
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
+            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
               <span className="flex items-center gap-1.5">
                 <User className="w-3.5 h-3.5 text-amber-400" />
                 <span>Person ID (Live REST Query)</span>
               </span>
-              {isLoadingPerson && <span className="text-amber-400 font-mono animate-pulse">Fetching...</span>}
+              <span className="flex items-center gap-2">
+                {isLoadingPerson && <span className="text-amber-400 font-mono animate-pulse">Fetching...</span>}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isEditingPersonLabel) {
+                      setIsEditingPersonLabel(false);
+                    } else {
+                      setPersonLabelDraft(symbolicLabels[selectedPersonId] || '');
+                      setIsEditingPersonLabel(true);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-[10px] font-sans normal-case font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+                  title="Mark or rename symbolic label for this ID (app-only, never sent to LLM)"
+                >
+                  <Tag className="w-3 h-3" />
+                  <span>{symbolicLabels[selectedPersonId] ? 'Edit Label' : 'Add Label'}</span>
+                </button>
+              </span>
             </label>
             <select
               value={selectedPersonId}
-              onChange={(e) => handlePersonDropdownChange(e.target.value)}
+              onChange={(e) => {
+                setIsEditingPersonLabel(false);
+                handlePersonDropdownChange(e.target.value);
+              }}
               className="w-full bg-slate-900 border border-slate-700 hover:border-amber-500/50 rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
             >
-              {personsList.map(p => (
-                <option key={p.person_id} value={p.person_id}>
-                  {p.person_id} — {p.person_name || p.person_id} ({p.birth_lagna.split(' ')[0]} / {p.birth_rashi.split(' ')[0]})
-                </option>
-              ))}
+              {personsList.map(p => {
+                const symLabel = symbolicLabels[p.person_id];
+                const displayLabel =
+                  symLabel ||
+                  (p.person_id.startsWith('NV1-') ? 'Natal v1 · PII-Free' : (p.person_name || p.person_id));
+                return (
+                  <option key={p.person_id} value={p.person_id}>
+                    {p.person_id} — {displayLabel} ({p.birth_lagna.split(' ')[0]} / {p.birth_rashi.split(' ')[0]})
+                  </option>
+                );
+              })}
             </select>
+            {isEditingPersonLabel && (
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <input
+                  type="text"
+                  value={personLabelDraft}
+                  onChange={e => setPersonLabelDraft(e.target.value)}
+                  onKeyDown={async e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const updated = await saveSymbolicLabel(selectedPersonId, personLabelDraft);
+                      setSymbolicLabels(updated);
+                      setIsEditingPersonLabel(false);
+                    } else if (e.key === 'Escape') {
+                      setIsEditingPersonLabel(false);
+                    }
+                  }}
+                  placeholder={`Symbolic label for ${selectedPersonId} (app-only)`}
+                  className="flex-1 min-w-0 bg-slate-900 border border-amber-500/50 rounded-md px-2.5 py-1 text-xs text-white focus:outline-none focus:border-amber-400"
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const updated = await saveSymbolicLabel(selectedPersonId, personLabelDraft);
+                    setSymbolicLabels(updated);
+                    setIsEditingPersonLabel(false);
+                  }}
+                  className="p-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                  title="Save label"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingPersonLabel(false)}
+                  className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                  title="Cancel"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
+          {/* === [ADDON: NATAL_V1_END] === */}
 
           {/* Mahadasha (MD) Picker */}
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3">

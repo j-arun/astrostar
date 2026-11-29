@@ -4,10 +4,13 @@ import {
   Compass,
   Copy,
   Download,
+  Edit3,
   FileText,
   ShieldCheck,
+  Tag,
   Trash2,
-  SlidersHorizontal
+  SlidersHorizontal,
+  X
 } from 'lucide-react';
 import { OFFLINE_CITIES_DB } from '../natal_v1/citiesTzData';
 import type {
@@ -18,11 +21,13 @@ import type {
   ResolvedPlaceLocation
 } from '../natal_v1/types';
 import { D1VerificationPanel, SouthIndianChartCard } from './NatalV1SouthIndianGrid';
+import { saveSymbolicLabel } from '../natal_v1/symbolicLabelsClient';
 
 type OutputTab = 'd1_verify' | 'all_south' | 'dump' | 'shadbala' | 'ashtakavarga' | 'yogas_dasha';
 
 interface GeneratedResponseState {
   profileCode: string;
+  referenceLabel?: string;
   dumpFileRelativePath: string;
   dumpText: string;
   chart?: NatalV1ComputedChart;
@@ -54,6 +59,9 @@ export default function NatalV1Studio() {
   const [vargaViewMode, setVargaViewMode] = useState<'all_grid' | 'single'>('all_grid');
   const [savedProfiles, setSavedProfiles] = useState<NatalV1PrivateLinkRecord[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [editingLabelCode, setEditingLabelCode] = useState<string | null>(null);
+  const [editingLabelDraft, setEditingLabelDraft] = useState<string>('');
+  const [isSavingLabel, setIsSavingLabel] = useState<boolean>(false);
 
   const loadSavedProfiles = async () => {
     try {
@@ -123,6 +131,7 @@ export default function NatalV1Studio() {
 
       setResult({
         profileCode: data.profileCode,
+        referenceLabel: data.referenceLabel || (referenceLabel.trim() !== data.profileCode ? referenceLabel.trim() : ''),
         dumpFileRelativePath: data.dumpFileRelativePath,
         dumpText: data.dumpText,
         chart: data.chart,
@@ -151,6 +160,7 @@ export default function NatalV1Studio() {
       }
       setResult({
         profileCode: data.profileCode,
+        referenceLabel: data.referenceLabel ?? (rec.referenceLabel !== rec.profileCode ? rec.referenceLabel : ''),
         dumpFileRelativePath: data.dumpFileRelativePath || rec.dumpFileRelativePath,
         dumpText: data.dumpText,
         chart: data.chart,
@@ -159,6 +169,23 @@ export default function NatalV1Studio() {
       setActiveTab('d1_verify');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to open saved profile.');
+    }
+  };
+
+  const handleSaveLabelEdit = async (profileCode: string) => {
+    setIsSavingLabel(true);
+    try {
+      const trimmed = editingLabelDraft.trim();
+      await saveSymbolicLabel(profileCode, trimmed);
+      setResult(prev =>
+        prev && prev.profileCode === profileCode
+          ? { ...prev, referenceLabel: trimmed }
+          : prev
+      );
+      setEditingLabelCode(null);
+      await loadSavedProfiles();
+    } finally {
+      setIsSavingLabel(false);
     }
   };
 
@@ -259,6 +286,23 @@ export default function NatalV1Studio() {
                   ))}
                 </datalist>
               </div>
+
+              <div>
+                <label className="flex items-center justify-between text-xs font-medium text-slate-300 mb-1">
+                  <span className="flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Symbolic Person Label (Optional Alias)</span>
+                  </span>
+                  <span className="text-[10px] text-emerald-400">App UI only</span>
+                </label>
+                <input
+                  type="text"
+                  value={referenceLabel}
+                  onChange={e => setReferenceLabel(e.target.value)}
+                  placeholder="e.g. Person A, Father, Client-1 (never sent to LLM)"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
             </div>
 
             {/* Optional Settings Accordion */}
@@ -270,25 +314,13 @@ export default function NatalV1Studio() {
               >
                 <span className="flex items-center gap-1.5">
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Calculation Options & Private Link Label</span>
+                  <span>Calculation Options (Ayanamsa / Nodes / Coords)</span>
                 </span>
                 <span>{showAdvanced ? 'Hide' : 'Show'}</span>
               </button>
 
               {showAdvanced && (
                 <div className="mt-3 space-y-3 pt-3 border-t border-slate-800/60">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">
-                      Internal Reference Label (Private Link Only)
-                    </label>
-                    <input
-                      type="text"
-                      value={referenceLabel}
-                      onChange={e => setReferenceLabel(e.target.value)}
-                      placeholder="Kept inside app link only, omitted from dump"
-                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -394,31 +426,95 @@ export default function NatalV1Studio() {
               </p>
             ) : (
               <div className="divide-y divide-slate-800/70 max-h-80 overflow-y-auto">
-                {savedProfiles.map(rec => (
-                  <div key={rec.profileCode} className="py-2.5 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleLoadExistingDump(rec)}
-                      className="text-left min-w-0 flex-1 hover:text-amber-300 transition cursor-pointer"
-                    >
-                      <div className="text-xs font-semibold text-white font-mono truncate">
-                        {rec.profileCode}
-                        {rec.referenceLabel && rec.referenceLabel !== rec.profileCode ? ` · ${rec.referenceLabel}` : ''}
+                {savedProfiles.map(rec => {
+                  const hasCustomLabel = Boolean(rec.referenceLabel && rec.referenceLabel !== rec.profileCode);
+                  const isEditingThis = editingLabelCode === rec.profileCode;
+                  return (
+                    <div key={rec.profileCode} className="py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadExistingDump(rec)}
+                          className="text-left min-w-0 flex-1 hover:text-amber-300 transition cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5 flex-wrap text-xs font-semibold text-white font-mono">
+                            <span className="text-amber-400">{rec.profileCode}</span>
+                            {hasCustomLabel && (
+                              <span className="font-sans px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] text-amber-200 truncate max-w-[160px]">
+                                {rec.referenceLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                            {rec.birthLagnaSign} · {rec.birthStar} P{rec.birthStarPada}
+                          </div>
+                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditingThis) {
+                                setEditingLabelCode(null);
+                              } else {
+                                setEditingLabelCode(rec.profileCode);
+                                setEditingLabelDraft(hasCustomLabel ? rec.referenceLabel : '');
+                              }
+                            }}
+                            title="Set or edit symbolic label"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800 transition cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRecord(rec.profileCode)}
+                            title="Delete saved dump and link"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                        {rec.birthLagnaSign} · {rec.birthStar} P{rec.birthStarPada}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteRecord(rec.profileCode)}
-                      title="Delete saved dump and link"
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      {isEditingThis && (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={editingLabelDraft}
+                            onChange={e => setEditingLabelDraft(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveLabelEdit(rec.profileCode);
+                              } else if (e.key === 'Escape') {
+                                setEditingLabelCode(null);
+                              }
+                            }}
+                            placeholder="Symbolic label (app-only)"
+                            className="flex-1 min-w-0 bg-slate-950 border border-amber-500/50 rounded-md px-2.5 py-1 text-xs text-white focus:outline-none focus:border-amber-400"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingLabel}
+                            onClick={() => handleSaveLabelEdit(rec.profileCode)}
+                            className="p-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer disabled:opacity-50"
+                            title="Save label"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingLabelCode(null)}
+                            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                            title="Cancel"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -438,9 +534,60 @@ export default function NatalV1Studio() {
             <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
               {/* Top Output Summary + Actions */}
               <div className="p-5 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div className="space-y-1 min-w-0">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                     <span className="font-mono font-semibold text-amber-400">{result.profileCode}</span>
+                    {editingLabelCode === `header:${result.profileCode}` ? (
+                      <span className="inline-flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={editingLabelDraft}
+                          onChange={e => setEditingLabelDraft(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSaveLabelEdit(result.profileCode);
+                            } else if (e.key === 'Escape') {
+                              setEditingLabelCode(null);
+                            }
+                          }}
+                          placeholder="Symbolic label"
+                          className="bg-slate-950 border border-amber-500/50 rounded px-2 py-0.5 text-xs text-white focus:outline-none focus:border-amber-400 w-44"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          disabled={isSavingLabel}
+                          onClick={() => handleSaveLabelEdit(result.profileCode)}
+                          className="p-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                          title="Save label"
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingLabelCode(null)}
+                          className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                          title="Cancel"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingLabelCode(`header:${result.profileCode}`);
+                          setEditingLabelDraft(result.referenceLabel || '');
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-200 cursor-pointer transition"
+                        title="Mark or edit symbolic label (stored locally, never sent to LLM)"
+                      >
+                        <Tag className="w-3 h-3 text-amber-400" />
+                        <span>{result.referenceLabel ? result.referenceLabel : 'Add Symbolic Label'}</span>
+                        <Edit3 className="w-2.5 h-2.5 text-slate-400" />
+                      </button>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span className="font-mono truncate">{result.dumpFileRelativePath}</span>
                     <span aria-hidden="true">·</span>
@@ -517,7 +664,12 @@ export default function NatalV1Studio() {
               <div className="p-5">
                 {activeTab === 'd1_verify' && result.chart && (
                   <div className="space-y-6">
-                    <SouthIndianChartCard varga={result.chart.vargas['D1']} chart={result.chart} />
+                    <SouthIndianChartCard
+                      varga={result.chart.vargas['D1']}
+                      chart={result.chart}
+                      profileCode={result.profileCode}
+                      symbolicLabel={result.referenceLabel}
+                    />
                     <D1VerificationPanel chart={result.chart} />
                   </div>
                 )}
@@ -581,6 +733,8 @@ export default function NatalV1Studio() {
                               varga={vc}
                               chart={result.chart!}
                               compact
+                              profileCode={result.profileCode}
+                              symbolicLabel={result.referenceLabel}
                               onSelectChart={c => {
                                 setSelectedVargaCode(c);
                                 setVargaViewMode('single');
@@ -595,7 +749,12 @@ export default function NatalV1Studio() {
                         if (!vc) return null;
                         return (
                           <div className="space-y-5">
-                            <SouthIndianChartCard varga={vc} chart={result.chart} />
+                            <SouthIndianChartCard
+                              varga={vc}
+                              chart={result.chart}
+                              profileCode={result.profileCode}
+                              symbolicLabel={result.referenceLabel}
+                            />
                             <div className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl p-4">
                               <table className="w-full text-xs text-left border-collapse">
                                 <thead>

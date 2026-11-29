@@ -17,6 +17,7 @@ import {
   CALIBRATED_ASHTAKAVARGA_001ME,
   D1_YOGAS_AND_DOSHAS_001ME,
   SHADBALA_STRENGTHS_001ME,
+  ShadbalaEntry,
   VARGA_CHARTS_001ME,
   VargaChartDef,
   YogaDoshaData,
@@ -24,6 +25,9 @@ import {
   isChartSignature001ME,
   validateD1YogasAndDoshasAgainstD1
 } from '../data/vargaAndStrengthData';
+// === [ADDON: NATAL_V1_START] ===
+import type { SodhyaPindaEntryV1 } from '../natal_v1/types';
+// === [ADDON: NATAL_V1_END] ===
 import {
   computeSarvashtakavarga,
   AshtakavargaReport
@@ -132,9 +136,13 @@ export interface NatalPlacementRow {
 export interface NatalPersonProfileInput {
   person_id: string;
   person_name?: string;
-  age?: number;
+  age?: number | null;
   date_of_birth?: string;
   place_of_birth?: string;
+  // === [ADDON: NATAL_V1_START] ===
+  is_pii_stripped?: boolean;
+  redact_birth_boundary?: boolean;
+  // === [ADDON: NATAL_V1_END] ===
   birth_lagna: string;
   birth_rashi: string;
   birth_star: string;
@@ -145,6 +153,29 @@ export interface NatalPersonProfileInput {
   dasha_balance_days?: number;
   dasha_balance_text?: string;
 }
+
+// === [ADDON: NATAL_V1_START] ===
+export interface NatalV1EnrichmentInput {
+  vargas?: Record<string, VargaChartDef>;
+  vargaOrder?: string[];
+  shadbala?: ShadbalaEntry[];
+  ashtakavarga?: {
+    savTotalPoints: Record<number, number>;
+    savTotalSum: number;
+    bavByPlanet: Record<string, Record<number, number>>;
+    lagnaBav?: Record<number, number>;
+    sodhyaPindas?: SodhyaPindaEntryV1[];
+    allHousesOverview: Array<{
+      signIndex: number;
+      houseNumber: number;
+      signName: string;
+      points: number;
+      status: string;
+    }>;
+  };
+  yogasAndDoshas?: YogaDoshaData;
+}
+// === [ADDON: NATAL_V1_END] ===
 
 export interface NatalPdOption {
   index: number;
@@ -267,6 +298,10 @@ export interface NatalDashaPromiseEvaluation {
   planetsD1: Record<string, PlanetD1Summary>;
   vargas: Record<string, VargaChartDef>;
   ashtakavarga: AshtakavargaReport;
+  // === [ADDON: NATAL_V1_START] ===
+  shadbalaEntries?: ShadbalaEntry[];
+  sodhyaPindas?: SodhyaPindaEntryV1[];
+  // === [ADDON: NATAL_V1_END] ===
   yogasAndDoshas: YogaDoshaData;
   jaiminiKarakas: Array<{ rank: string; planet: string; degStr: string; hL: number; hM: number }>;
   karakamsa: { signName: string; hL: number; hM: number; hD9: number } | null;
@@ -1171,6 +1206,9 @@ export function evaluateNatalDashaPromise(params: {
   savedNotes?: DashaEvaluationRecord[];
   selectedMdIndex?: number;
   selectedAdIndex?: number;
+  // === [ADDON: NATAL_V1_START] ===
+  enrichment?: NatalV1EnrichmentInput;
+  // === [ADDON: NATAL_V1_END] ===
 }): {
   dashaTree: NatalMdOption[];
   evaluation: NatalDashaPromiseEvaluation;
@@ -1182,7 +1220,8 @@ export function evaluateNatalDashaPromise(params: {
     apiIntervals,
     savedNotes = [],
     selectedMdIndex,
-    selectedAdIndex
+    selectedAdIndex,
+    enrichment
   } = params;
 
   const d1Rows = placements.filter(p => !p.chart_type || p.chart_type === 'D1');
@@ -1199,6 +1238,7 @@ export function evaluateNatalDashaPromise(params: {
 
   const is001ME = personId === '001ME' || isChartSignature001ME(lagnaIdx, moonIdx, d1Rows);
 
+  // === [ADDON: NATAL_V1_START] ===
   const ashtakavarga: AshtakavargaReport = is001ME
     ? {
         savTotalPoints: CALIBRATED_ASHTAKAVARGA_001ME.savTotalPoints,
@@ -1208,10 +1248,24 @@ export function evaluateNatalDashaPromise(params: {
         targetHouseStrength: 'Strong (28-32)',
         allHousesOverview: CALIBRATED_ASHTAKAVARGA_001ME.allHousesOverview
       }
+    : enrichment?.ashtakavarga
+    ? {
+        savTotalPoints: enrichment.ashtakavarga.savTotalPoints,
+        savTotalSum: enrichment.ashtakavarga.savTotalSum,
+        bavByPlanet: enrichment.ashtakavarga.bavByPlanet,
+        targetHousePoints: 0,
+        targetHouseStrength: 'Strong (28-32)',
+        allHousesOverview: enrichment.ashtakavarga.allHousesOverview
+      }
     : computeSarvashtakavarga(lagnaIdx, undefined, d1Rows);
 
-  const vargas = computeAllVargasForPerson(personId, d1Rows, d9Rows, lagnaIdx, moonIdx);
-  const yogasAndDoshas = buildDynamicYogasAndDoshas(personId, d1Rows, lagnaIdx, moonIdx);
+  const vargas = !is001ME && enrichment?.vargas && Object.keys(enrichment.vargas).length > 0
+    ? enrichment.vargas
+    : computeAllVargasForPerson(personId, d1Rows, d9Rows, lagnaIdx, moonIdx);
+  const yogasAndDoshas = !is001ME && enrichment?.yogasAndDoshas
+    ? enrichment.yogasAndDoshas
+    : buildDynamicYogasAndDoshas(personId, d1Rows, lagnaIdx, moonIdx);
+  // === [ADDON: NATAL_V1_END] ===
 
   // D9 lookup
   const d9LagnaRow = d9Rows.find(r => cleanNatalPlanetName(r.body_name) === 'Lagna');
@@ -1253,9 +1307,14 @@ export function evaluateNatalDashaPromise(params: {
     occupantsBySign.set(sIdx, list);
   }
 
-  const shadbalaMap = new Map(
-    (is001ME ? SHADBALA_STRENGTHS_001ME : []).map(s => [s.planet, s])
-  );
+  // === [ADDON: NATAL_V1_START] ===
+  const resolvedShadbalaEntries = is001ME
+    ? SHADBALA_STRENGTHS_001ME
+    : enrichment?.shadbala && enrichment.shadbala.length > 0
+    ? enrichment.shadbala
+    : [];
+  const shadbalaMap = new Map(resolvedShadbalaEntries.map(s => [s.planet, s]));
+  // === [ADDON: NATAL_V1_END] ===
 
   // Build PlanetD1Summary map for all 9 Vimshottari lords
   const nineGrahas = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'];
@@ -1639,6 +1698,10 @@ export function evaluateNatalDashaPromise(params: {
       planetsD1: rawPlanets,
       vargas,
       ashtakavarga,
+      // === [ADDON: NATAL_V1_START] ===
+      shadbalaEntries: resolvedShadbalaEntries.length > 0 ? resolvedShadbalaEntries : undefined,
+      sodhyaPindas: !is001ME ? enrichment?.ashtakavarga?.sodhyaPindas : undefined,
+      // === [ADDON: NATAL_V1_END] ===
       yogasAndDoshas,
       jaiminiKarakas,
       karakamsa,

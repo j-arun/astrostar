@@ -131,6 +131,9 @@ export default function NatalV1Studio() {
       setActiveTab('d1_verify');
       setSelectedVargaCode('D1');
       await loadSavedProfiles();
+      // === [ADDON: NATAL_V1_START] ===
+      window.dispatchEvent(new CustomEvent('astro-persons-updated'));
+      // === [ADDON: NATAL_V1_END] ===
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unexpected error during local calculation.');
     } finally {
@@ -169,6 +172,9 @@ export default function NatalV1Studio() {
           setResult(null);
         }
         await loadSavedProfiles();
+        // === [ADDON: NATAL_V1_START] ===
+        window.dispatchEvent(new CustomEvent('astro-persons-updated'));
+        // === [ADDON: NATAL_V1_END] ===
       }
     } catch {}
   };

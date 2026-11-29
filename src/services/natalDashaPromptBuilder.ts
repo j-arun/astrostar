@@ -93,24 +93,37 @@ export function buildNatalDashaMasterPrompt(params: {
   const adLord = evaluation.selectedAd.cleanAdLord;
   const pdLord = focusedPd?.pdSummary.planet || '';
 
+  // === [ADDON: NATAL_V1_START] (Zero-PII guard & [BIRTH_ORIGIN] masking for NV1-* profiles) ===
+  const isPiiStripped = Boolean(evaluation.profile.is_pii_stripped || String(evaluation.personId).startsWith('NV1-'));
+  const redactBirthBoundary = isPiiStripped && evaluation.profile.redact_birth_boundary !== false;
+  const firstMdId = evaluation.selectedMd.index === 1;
+  const firstAdId = firstMdId && evaluation.selectedAd.index === 1;
+  const mdStartDisplay = redactBirthBoundary && firstMdId ? '[BIRTH_ORIGIN]' : evaluation.selectedMd.startDate;
+  const adStartDisplay = redactBirthBoundary && firstAdId ? '[BIRTH_ORIGIN]' : evaluation.selectedAd.startDate;
+  // === [ADDON: NATAL_V1_END] ===
+
   const scopeLabel =
     scope === 'md'
-      ? `${mdLord} Mahadasha (${evaluation.selectedMd.startDate} to ${evaluation.selectedMd.endDate})`
+      ? `${mdLord} Mahadasha (${mdStartDisplay} to ${evaluation.selectedMd.endDate})`
       : scope === 'ad'
-      ? `${mdLord} MD > ${adLord} Antardasha (${evaluation.selectedAd.startDate} to ${evaluation.selectedAd.endDate})`
+      ? `${mdLord} MD > ${adLord} Antardasha (${adStartDisplay} to ${evaluation.selectedAd.endDate})`
       : scope === 'pd' && focusedPd
-      ? `PD #${focusedPd.pdOption.index}: ${pdLord} inside ${mdLord}–${adLord} (${focusedPd.pdOption.startDate} to ${focusedPd.pdOption.endDate})`
+      ? `PD #${focusedPd.pdOption.index}: ${pdLord} inside ${mdLord}–${adLord} (${
+          redactBirthBoundary && firstAdId && focusedPd.pdOption.index === 1 ? '[BIRTH_ORIGIN]' : focusedPd.pdOption.startDate
+        } to ${focusedPd.pdOption.endDate})`
       : `${mdLord} MD > ${adLord} AD + All 9 PDs`;
 
   const cleanQuestion = (focusQuestion || '').replace(/[\r\n]+/g, ' ').trim();
   const effectiveQuestion = cleanQuestion
     ? cleanQuestion
     : scope === 'md'
-    ? `Write a complete Mahadasha Natal Promise Report for ${mdLord} Mahadasha (${evaluation.selectedMd.startDate} to ${evaluation.selectedMd.endDate}) across Career, Finance, Love, Family, Health, and Litigations, plus how its Antardasha sub-cycles unfold (purely natal, zero transits).`
+    ? `Write a complete Mahadasha Natal Promise Report for ${mdLord} Mahadasha (${mdStartDisplay} to ${evaluation.selectedMd.endDate}) across Career, Finance, Love, Family, Health, and Litigations, plus how its Antardasha sub-cycles unfold (purely natal, zero transits).`
     : scope === 'ad'
-    ? `Write a complete Antardasha Natal Promise Report for ${mdLord} MD > ${adLord} AD (${evaluation.selectedAd.startDate} to ${evaluation.selectedAd.endDate}) across Career, Finance, Love, Family, Health, and Litigations, summarizing the arc across its 9 Pratyantardashas (purely natal, zero transits).`
+    ? `Write a complete Antardasha Natal Promise Report for ${mdLord} MD > ${adLord} AD (${adStartDisplay} to ${evaluation.selectedAd.endDate}) across Career, Finance, Love, Family, Health, and Litigations, summarizing the arc across its 9 Pratyantardashas (purely natal, zero transits).`
     : scope === 'pd' && focusedPd
-    ? `Write a focused Pratyantardasha Natal Promise Report for PD #${focusedPd.pdOption.index} (${pdLord}, ${focusedPd.pdOption.startDate} to ${focusedPd.pdOption.endDate}, ${focusedPd.pdOption.totalDays} days) operating inside ${mdLord} MD > ${adLord} AD across Career, Finance, Love, Family, Health, and Litigations (purely natal, zero transits).`
+    ? `Write a focused Pratyantardasha Natal Promise Report for PD #${focusedPd.pdOption.index} (${pdLord}, ${
+        redactBirthBoundary && firstAdId && focusedPd.pdOption.index === 1 ? '[BIRTH_ORIGIN]' : focusedPd.pdOption.startDate
+      } to ${focusedPd.pdOption.endDate}, ${focusedPd.pdOption.totalDays} days) operating inside ${mdLord} MD > ${adLord} AD across Career, Finance, Love, Family, Health, and Litigations (purely natal, zero transits).`
     : aspectFilter === 'all'
     ? `Give a complete Natal + Dasha-Bhukti promise reading for ${mdLord} MD > ${adLord} AD and all 9 Pratyantardashas across Career, Finance, Love, Family, Health, and Litigations (purely natal, zero transits).`
     : `Evaluate ${NATAL_ASPECT_SPECS[aspectFilter].label} across ${mdLord} MD > ${adLord} AD and walk sequentially through all 9 Pratyantardashas using natal charts & Dasha-Bhukti only.`;
@@ -138,11 +151,15 @@ export function buildNatalDashaMasterPrompt(params: {
     'Calibration: Cite real planetary house seats, lordships, aspects, and Vargas directly from this dataset; never fabricate data.'
   ].join('\n');
 
-  // 3. [PERSON] (Anonymized ID, zero personal PII name/city)
+  // 3. [PERSON] (Anonymized ID, zero personal PII name/city; strictly zero DOB/Age for PII-stripped profiles)
+  // === [ADDON: NATAL_V1_START] ===
   const personBlock = [
-    `RefID:${evaluation.personId} | DOB:${evaluation.profile.date_of_birth || 'N/A'} | Age:${evaluation.profile.age ?? 'N/A'}`,
+    isPiiStripped
+      ? `RefID:${evaluation.personId} | PII:STRIPPED (Zero Name/DOB/TOB/Place/Age)`
+      : `RefID:${evaluation.personId} | DOB:${evaluation.profile.date_of_birth || 'N/A'} | Age:${evaluation.profile.age ?? 'N/A'}`,
     `Lagna:${evaluation.lagnaSign} (L1) | JanmaRashi:${evaluation.moonSign} (M1) | JanmaStar:${evaluation.janmaStar} | StartingDasha:${evaluation.profile.starting_dasha_lord || 'N/A'}`
   ].join('\n');
+  // === [ADDON: NATAL_V1_END] ===
 
   // 4. [LORDSHIPS] & 5. [HOUSE LORDS]
   const lordshipEntries = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'].map(p => {
@@ -197,14 +214,17 @@ export function buildNatalDashaMasterPrompt(params: {
   });
 
   // 8. [SHADBALA]
-  const shadbalaLines = is001
-    ? SHADBALA_STRENGTHS_001ME.map(
+  // === [ADDON: NATAL_V1_START] ===
+  const activeShadbala = is001 ? SHADBALA_STRENGTHS_001ME : (evaluation.shadbalaEntries || []);
+  const shadbalaLines = activeShadbala.length > 0
+    ? activeShadbala.map(
         s => `${s.planet} ${s.ratio.toFixed(2)} (${s.total.toFixed(1)}/${s.required}, ${s.percent.toFixed(1)}% ${s.status}) | Sth:${s.sthana.toFixed(1)}, Dig:${s.dig.toFixed(1)}, Kaa:${s.kaala.toFixed(1)}, Che:${s.cheshta.toFixed(1)}, Nai:${s.naisargika.toFixed(1)}, Dri:${s.drik.toFixed(1)} | Ishta:${s.ishtaPhala.toFixed(1)}, Kashta:${s.kashtaPhala.toFixed(1)} | Vimsopaka: Shadvarga ${s.shadvargaVimsopaka}(${s.shadvargaAmsa}), Shodashavarga ${s.shodashavargaVimsopaka}(${s.shodashavargaAmsa})`
       )
     : ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'].map(g => {
         const p = evaluation.planetsD1[g];
         return `${g} | D1:${p.dignity}${p.hasNeechaBhanga ? '+NB' : ''}${p.isCombust ? '+Comb' : ''}${p.isRetro ? '+Vakra' : ''} | D9:H${p.d9House}${p.isVargottama ? '(Vargottama)' : p.d9Dignity ? `(${p.d9Dignity})` : ''} | Nat:${p.functionalNature}`;
       });
+  // === [ADDON: NATAL_V1_END] ===
 
   // 9. [SAV] & [BAV] & [PINDAS]
   const savOverview = [...evaluation.ashtakavarga.allHousesOverview].sort((a, b) => a.houseNumber - b.houseNumber);
@@ -226,9 +246,12 @@ export function buildNatalDashaMasterPrompt(params: {
       bavRows.push(`${pl}(${total}): ${cols.join(', ')}`);
     }
   }
-  const pindasLine = is001
-    ? CALIBRATED_ASHTAKAVARGA_001ME.sodhyaPindas.map(p => `${p.planet}: R${p.rasiPinda}+G${p.grahaPinda}=${p.sodhyaPinda}(${p.pct}%)`).join(' | ')
+  // === [ADDON: NATAL_V1_START] ===
+  const activeSodhyaPindas = is001 ? CALIBRATED_ASHTAKAVARGA_001ME.sodhyaPindas : (evaluation.sodhyaPindas || []);
+  const pindasLine = activeSodhyaPindas.length > 0
+    ? activeSodhyaPindas.map(p => `${p.planet}: R${p.rasiPinda}+G${p.grahaPinda}=${p.sodhyaPinda}(${p.pct}%)`).join(' | ')
     : 'Sodhya Pindas: Computed dynamically from D1 BAV when calibrated table unavailable';
+  // === [ADDON: NATAL_V1_END] ===
 
   // 10. [YOGAS] & [DOSHAS]
   const yd = evaluation.yogasAndDoshas;
@@ -252,8 +275,12 @@ export function buildNatalDashaMasterPrompt(params: {
     return `${sp.shortLabel}: ${sp.houses.map(h => `L${h}`).join(',')}, Vargas:${sp.vargas.join('/')}, Karakas:${sp.karakas.join(',')}`;
   }).join('\n');
 
-  // 13. ALL DIVISIONAL VARGAS (D2..D30 + D60 if present)
-  const vargaCodesToEmit = ['D2', 'D3', 'D4', 'D6', 'D7', 'D8', 'D10', 'D11', 'D12', 'D16', 'D20', 'D24', 'D27', 'D30', 'D60'];
+  // 13. ALL DIVISIONAL VARGAS (D2..D144)
+  // === [ADDON: NATAL_V1_START] ===
+  const defaultVargaOrder = ['D2', 'D3', 'D4', 'D6', 'D7', 'D8', 'D10', 'D11', 'D12', 'D16', 'D20', 'D24', 'D27', 'D30', 'D60'];
+  const dynamicVargaCodes = Object.keys(evaluation.vargas || {}).filter(c => c !== 'D1' && c !== 'D9');
+  const vargaCodesToEmit = Array.from(new Set([...defaultVargaOrder, ...dynamicVargaCodes]));
+  // === [ADDON: NATAL_V1_END] ===
   const vargaBlocks: string[] = [];
   for (const code of vargaCodesToEmit) {
     const vc = evaluation.vargas[code];
@@ -286,7 +313,9 @@ export function buildNatalDashaMasterPrompt(params: {
   const mdAdRoadmapLines = evaluation.selectedMd.antardashas
     .map(
       subAd =>
-        `#${subAd.index} ${mdLord}-${subAd.cleanAdLord} AD (${subAd.startDate}..${subAd.endDate}, ${subAd.totalDays}d)`
+        `#${subAd.index} ${mdLord}-${subAd.cleanAdLord} AD (${
+          redactBirthBoundary && firstMdId && subAd.index === 1 ? '[BIRTH_ORIGIN]' : subAd.startDate
+        }..${subAd.endDate}, ${subAd.totalDays}d)`
     )
     .join('\n');
 
@@ -295,7 +324,8 @@ export function buildNatalDashaMasterPrompt(params: {
       const p = item.pdSummary;
       const aspShort = NATAL_ASPECT_ORDER.map(id => `${NATAL_ASPECT_SPECS[id].shortLabel}:${item.aspectEvaluations[id].score}%`).join(' ');
       const noteStr = item.pdOption.savedNote ? ` | RecordedNote:"${item.pdOption.savedNote}"` : '';
-      return `#${item.pdOption.index} ${item.pdOption.startDate}..${item.pdOption.endDate} (${item.pdOption.totalDays}d) PD:${p.planet} [L${p.hLagna}/M${p.hMoon}, ${p.dignity || 'Neutral'}, owns L${p.ownedHousesL.join('/L') || 'Node'}] | LinkAD:${item.linkToAd.patternLabel} | LinkMD:${item.linkToMd.patternLabel} | Vargas:${item.vargaHighlights.join(', ')} | Aspects:[${aspShort}]${noteStr}`;
+      const pdS = redactBirthBoundary && firstAdId && item.pdOption.index === 1 ? '[BIRTH_ORIGIN]' : item.pdOption.startDate;
+      return `#${item.pdOption.index} ${pdS}..${item.pdOption.endDate} (${item.pdOption.totalDays}d) PD:${p.planet} [L${p.hLagna}/M${p.hMoon}, ${p.dignity || 'Neutral'}, owns L${p.ownedHousesL.join('/L') || 'Node'}] | LinkAD:${item.linkToAd.patternLabel} | LinkMD:${item.linkToMd.patternLabel} | Vargas:${item.vargaHighlights.join(', ')} | Aspects:[${aspShort}]${noteStr}`;
     })
     .join('\n');
 
@@ -304,10 +334,10 @@ export function buildNatalDashaMasterPrompt(params: {
   let outputStructure = '';
 
   if (scope === 'md') {
-    dashaScopeHeader = `SCOPE: MAHADASHA LEVEL ONLY — ${mdLord} Mahadasha (${evaluation.selectedMd.startDate} to ${evaluation.selectedMd.endDate})`;
+    dashaScopeHeader = `SCOPE: MAHADASHA LEVEL ONLY — ${mdLord} Mahadasha (${mdStartDisplay} to ${evaluation.selectedMd.endDate})`;
     dashaBlock = [
       dashaScopeHeader,
-      `Selected MD: ${mdLord} (${evaluation.selectedMd.startDate} to ${evaluation.selectedMd.endDate}, ${evaluation.selectedMd.totalDays} days) — Seat L${md.hLagna}/M${md.hMoon} ${md.signName}, Nat:${md.functionalNature}, Dignity:${md.dignity}${md.hasNeechaBhanga ? '+NB' : ''}${md.isCombust ? '+Comb' : ''}${md.isRetro ? ' [R]' : ''}, D9 H${md.d9House} ${md.d9Sign}, SAV:${md.savAtSeat}, Owns L${md.ownedHousesL.join('/L') || 'Node'}`,
+      `Selected MD: ${mdLord} (${mdStartDisplay} to ${evaluation.selectedMd.endDate}, ${evaluation.selectedMd.totalDays} days) — Seat L${md.hLagna}/M${md.hMoon} ${md.signName}, Nat:${md.functionalNature}, Dignity:${md.dignity}${md.hasNeechaBhanga ? '+NB' : ''}${md.isCombust ? '+Comb' : ''}${md.isRetro ? ' [R]' : ''}, D9 H${md.d9House} ${md.d9Sign}, SAV:${md.savAtSeat}, Owns L${md.ownedHousesL.join('/L') || 'Node'}`,
       `Natal Baseline (6 Aspects):\n${baselineLines}`,
       `${mdLord} Mahadasha Deterministic Baseline (6 Aspects):\n${mdAspectLines}`,
       `Antardasha Roadmap Inside ${mdLord} Mahadasha:\n${mdAdRoadmapLines}`
@@ -315,7 +345,7 @@ export function buildNatalDashaMasterPrompt(params: {
 
     outputStructure = [
       'Respond in clean, well-structured Markdown prose & tables (NO JSON fences). Strictly DO NOT mention or invent any Gochara transits.',
-      `### 1. Executive Verdict for ${mdLord} Mahadasha (${evaluation.selectedMd.startDate} to ${evaluation.selectedMd.endDate})`,
+      `### 1. Executive Verdict for ${mdLord} Mahadasha (${mdStartDisplay} to ${evaluation.selectedMd.endDate})`,
       'Answer any Focus Question directly up front (Yes/Likely/Conditional/Unlikely) and summarize the core karmic agenda of this Mahadasha using D1 (L#/M#), D9 (H#), Shadbala, SAV, Yogas/Doshas, and Vargas.',
       '### 2. Six-Aspect Mahadasha Promise Report (Career, Finance, Love, Family, Health, Litigations)',
       'Dedicate a clear verdict + astrological proof (citing specific D1/D9/Varga seats and lordships) for EACH of the 6 life aspects during this Mahadasha.',
@@ -325,11 +355,11 @@ export function buildNatalDashaMasterPrompt(params: {
       'Close with a brief 2-line reminder that this reading reflects structural Natal + Mahadasha promise only, and exact external timing/amplitude is governed by Gochara transits.'
     ].join('\n');
   } else if (scope === 'ad') {
-    dashaScopeHeader = `SCOPE: ANTARDASHA LEVEL — ${mdLord} MD > ${adLord} AD (${evaluation.selectedAd.startDate} to ${evaluation.selectedAd.endDate})`;
+    dashaScopeHeader = `SCOPE: ANTARDASHA LEVEL — ${mdLord} MD > ${adLord} AD (${adStartDisplay} to ${evaluation.selectedAd.endDate})`;
     dashaBlock = [
       dashaScopeHeader,
-      `Parent MD: ${mdLord} (${evaluation.selectedMd.startDate} to ${evaluation.selectedMd.endDate}) — Seat L${md.hLagna}/M${md.hMoon} ${md.signName}, Nat:${md.functionalNature}, Dignity:${md.dignity}${md.hasNeechaBhanga ? '+NB' : ''}, D9 H${md.d9House}, Owns L${md.ownedHousesL.join('/L') || 'Node'}`,
-      `Selected AD: ${adLord} (${evaluation.selectedAd.startDate} to ${evaluation.selectedAd.endDate}, ${evaluation.selectedAd.totalDays} days) — Seat L${ad.hLagna}/M${ad.hMoon} ${ad.signName}, Nat:${ad.functionalNature}, Dignity:${ad.dignity}${ad.hasNeechaBhanga ? '+NB' : ''}, D9 H${ad.d9House}, SAV:${ad.savAtSeat}, Owns L${ad.ownedHousesL.join('/L') || 'Node'}`,
+      `Parent MD: ${mdLord} (${mdStartDisplay} to ${evaluation.selectedMd.endDate}) — Seat L${md.hLagna}/M${md.hMoon} ${md.signName}, Nat:${md.functionalNature}, Dignity:${md.dignity}${md.hasNeechaBhanga ? '+NB' : ''}, D9 H${md.d9House}, Owns L${md.ownedHousesL.join('/L') || 'Node'}`,
+      `Selected AD: ${adLord} (${adStartDisplay} to ${evaluation.selectedAd.endDate}, ${evaluation.selectedAd.totalDays} days) — Seat L${ad.hLagna}/M${ad.hMoon} ${ad.signName}, Nat:${ad.functionalNature}, Dignity:${ad.dignity}${ad.hasNeechaBhanga ? '+NB' : ''}, D9 H${ad.d9House}, SAV:${ad.savAtSeat}, Owns L${ad.ownedHousesL.join('/L') || 'Node'}`,
       `MD-AD Sambandha: ${evaluation.mdAdSambandha.summary} (${evaluation.mdAdSambandha.patternLabel}, ${evaluation.mdAdSambandha.friendshipLabel})`,
       `Natal Baseline (6 Aspects):\n${baselineLines}`,
       `MD–AD Deterministic Scores (6 Aspects):\n${adAspectLines}`,
@@ -338,7 +368,7 @@ export function buildNatalDashaMasterPrompt(params: {
 
     outputStructure = [
       'Respond in clean, well-structured Markdown prose & tables (NO JSON fences). Strictly DO NOT mention or invent any Gochara transits.',
-      `### 1. Executive Verdict for ${mdLord}–${adLord} Antardasha (${evaluation.selectedAd.startDate} to ${evaluation.selectedAd.endDate})`,
+      `### 1. Executive Verdict for ${mdLord}–${adLord} Antardasha (${adStartDisplay} to ${evaluation.selectedAd.endDate})`,
       'Answer any Focus Question directly up front and explain how the Antardasha lord channels the Mahadasha through their D1/D9 Sambandha.',
       '### 2. Six-Aspect Antardasha Promise Breakdown',
       'Provide clear verdicts and natal D1+D9+Varga reasoning for Career, Finance, Love, Family, Health, and Litigations.',
@@ -349,16 +379,17 @@ export function buildNatalDashaMasterPrompt(params: {
     ].join('\n');
   } else if (scope === 'pd' && focusedPd) {
     const p = focusedPd.pdSummary;
+    const focusedPdStart = redactBirthBoundary && firstAdId && focusedPd.pdOption.index === 1 ? '[BIRTH_ORIGIN]' : focusedPd.pdOption.startDate;
     const pdAspectLines = NATAL_ASPECT_ORDER.map(id => {
       const ev = focusedPd.aspectEvaluations[id];
       return `- ${NATAL_ASPECT_SPECS[id].label}: ${ev.score}% (${ev.tone}) — ${ev.verdict} | ${ev.rationale}`;
     }).join('\n');
 
-    dashaScopeHeader = `SCOPE: PRATYANTARDASHA LEVEL — PD #${focusedPd.pdOption.index}: ${p.planet} (${focusedPd.pdOption.startDate} to ${focusedPd.pdOption.endDate}, ${focusedPd.pdOption.totalDays} days) inside ${mdLord} MD > ${adLord} AD`;
+    dashaScopeHeader = `SCOPE: PRATYANTARDASHA LEVEL — PD #${focusedPd.pdOption.index}: ${p.planet} (${focusedPdStart} to ${focusedPd.pdOption.endDate}, ${focusedPd.pdOption.totalDays} days) inside ${mdLord} MD > ${adLord} AD`;
     dashaBlock = [
       dashaScopeHeader,
-      `Parent Corridor: ${mdLord} MD (${evaluation.selectedMd.startDate}..${evaluation.selectedMd.endDate}) > ${adLord} AD (${evaluation.selectedAd.startDate}..${evaluation.selectedAd.endDate}) | MD-AD Sambandha: ${evaluation.mdAdSambandha.patternLabel}`,
-      `Focused PD #${focusedPd.pdOption.index}: ${p.planet} (${focusedPd.pdOption.startDate} to ${focusedPd.pdOption.endDate}, ${focusedPd.pdOption.totalDays} days) — Seat L${p.hLagna}/M${p.hMoon} ${p.signName}, Nat:${p.functionalNature}, Dignity:${p.dignity || 'Neutral'}${p.hasNeechaBhanga ? '+NB' : ''}${p.isCombust ? '+Comb' : ''}${p.isRetro ? ' [R]' : ''}, D9 H${p.d9House} ${p.d9Sign}, SAV:${p.savAtSeat}, Owns L${p.ownedHousesL.join('/L') || 'Node'}`,
+      `Parent Corridor: ${mdLord} MD (${mdStartDisplay}..${evaluation.selectedMd.endDate}) > ${adLord} AD (${adStartDisplay}..${evaluation.selectedAd.endDate}) | MD-AD Sambandha: ${evaluation.mdAdSambandha.patternLabel}`,
+      `Focused PD #${focusedPd.pdOption.index}: ${p.planet} (${focusedPdStart} to ${focusedPd.pdOption.endDate}, ${focusedPd.pdOption.totalDays} days) — Seat L${p.hLagna}/M${p.hMoon} ${p.signName}, Nat:${p.functionalNature}, Dignity:${p.dignity || 'Neutral'}${p.hasNeechaBhanga ? '+NB' : ''}${p.isCombust ? '+Comb' : ''}${p.isRetro ? ' [R]' : ''}, D9 H${p.d9House} ${p.d9Sign}, SAV:${p.savAtSeat}, Owns L${p.ownedHousesL.join('/L') || 'Node'}`,
       `PD Ties: Link to AD(${adLord}): ${focusedPd.linkToAd.patternLabel} (${focusedPd.linkToAd.friendshipLabel}) | Link to MD(${mdLord}): ${focusedPd.linkToMd.patternLabel} (${focusedPd.linkToMd.friendshipLabel})`,
       `PD Divisional Varga Highlights: ${focusedPd.vargaHighlights.join(' | ')}`,
       focusedPd.pdOption.savedNote
@@ -370,7 +401,7 @@ export function buildNatalDashaMasterPrompt(params: {
 
     outputStructure = [
       'Respond in clean, well-structured Markdown prose & tables (NO JSON fences). Strictly DO NOT mention or invent any Gochara transits.',
-      `### 1. Focused Verdict for PD #${focusedPd.pdOption.index}: ${p.planet} (${focusedPd.pdOption.startDate} to ${focusedPd.pdOption.endDate})`,
+      `### 1. Focused Verdict for PD #${focusedPd.pdOption.index}: ${p.planet} (${focusedPdStart} to ${focusedPd.pdOption.endDate})`,
       `Directly state what ${p.planet} Pratyantardasha activates inside the ${mdLord}–${adLord} corridor (and answer any Focus Question directly up front), citing D1 (L#/M#), D9 (H#), PD–AD & PD–MD Sambandha, and Divisional Vargas.`,
       '### 2. Six-Aspect PD Window Report (Career, Finance, Love, Family, Health, Litigations)',
       'Deliver sharp, concrete natal-dasha expectations for EACH of the 6 aspects during these specific days.',
@@ -381,8 +412,8 @@ export function buildNatalDashaMasterPrompt(params: {
     dashaScopeHeader = `SCOPE: FULL CORRIDOR — ${mdLord} MD > ${adLord} AD + ALL 9 PDs`;
     dashaBlock = [
       dashaScopeHeader,
-      `Selected MD: ${mdLord} (${evaluation.selectedMd.startDate} to ${evaluation.selectedMd.endDate}) — Seat L${md.hLagna}/M${md.hMoon} ${md.signName}, Nat:${md.functionalNature}, Dignity:${md.dignity}${md.hasNeechaBhanga ? '+NB' : ''}, D9 H${md.d9House}, Owns L${md.ownedHousesL.join('/L') || 'Node'}`,
-      `Selected AD: ${adLord} (${evaluation.selectedAd.startDate} to ${evaluation.selectedAd.endDate}) — Seat L${ad.hLagna}/M${ad.hMoon} ${ad.signName}, Nat:${ad.functionalNature}, Dignity:${ad.dignity}${ad.hasNeechaBhanga ? '+NB' : ''}, D9 H${ad.d9House}, Owns L${ad.ownedHousesL.join('/L') || 'Node'}`,
+      `Selected MD: ${mdLord} (${mdStartDisplay} to ${evaluation.selectedMd.endDate}) — Seat L${md.hLagna}/M${md.hMoon} ${md.signName}, Nat:${md.functionalNature}, Dignity:${md.dignity}${md.hasNeechaBhanga ? '+NB' : ''}, D9 H${md.d9House}, Owns L${md.ownedHousesL.join('/L') || 'Node'}`,
+      `Selected AD: ${adLord} (${adStartDisplay} to ${evaluation.selectedAd.endDate}) — Seat L${ad.hLagna}/M${ad.hMoon} ${ad.signName}, Nat:${ad.functionalNature}, Dignity:${ad.dignity}${ad.hasNeechaBhanga ? '+NB' : ''}, D9 H${ad.d9House}, Owns L${ad.ownedHousesL.join('/L') || 'Node'}`,
       `MD-AD Sambandha: ${evaluation.mdAdSambandha.summary}`,
       `Natal Baseline (6 Aspects):\n${baselineLines}`,
       `MD-AD Summary (6 Aspects):\n${adAspectLines}`,

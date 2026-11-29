@@ -29,6 +29,9 @@ import {
 } from '../services/llm/adapters';
 import { samplePersonMaster, sampleNatalPlacements } from '../data/horoscopeData';
 import storedPersonsData from '../data/stored_persons.json';
+// === [ADDON: NATAL_V1_START] ===
+import { ingestedPersonsRegistry } from '../data/apiService';
+// === [ADDON: NATAL_V1_END] ===
 
 interface SettingsStudioProps {
   activePersonId?: string;
@@ -91,7 +94,12 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
 
   // Context generation to preview unified prompts using the active person's real D1 + D9
   const previewContext: VedicHouseContext = useMemo(() => {
-    const rawPerson = (storedPersonsData as any)[activePersonId] || (storedPersonsData as any)['001ME'];
+    // === [ADDON: NATAL_V1_START] ===
+    const rawPerson =
+      (ingestedPersonsRegistry as any)[activePersonId] ||
+      (storedPersonsData as any)[activePersonId] ||
+      (storedPersonsData as any)['001ME'];
+    // === [ADDON: NATAL_V1_END] ===
     const profile = rawPerson?.profile || samplePersonMaster;
     const allPlacements: any[] = rawPerson?.placements || sampleNatalPlacements;
     const d1 = rawPerson?.d1_placements || allPlacements.filter((p: any) => !p.chart_type || p.chart_type === 'D1');

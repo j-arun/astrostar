@@ -511,44 +511,17 @@ export function normalizeDateString(inputVal: string, defaultToEndOfMonth: boole
   return inputVal;
 }
 
-export const samplePersonKumar: PersonMaster = {
-  person_id: "002KUMAR",
-  person_name: "Kumar (Tamil Horoscope)",
-  age: 42,
-  date_of_birth: "1984-07-18",
-  place_of_birth: "Chennai, Tamil Nadu",
-  birth_lagna: "Mesham (Aries)",
-  birth_rashi: "Rishabam (Taurus)",
-  birth_star: "Rohini (Moon Lord)",
-  birth_star_pada: 1,
-  starting_dasha_lord: "Moon (Chandra)",
-  dasha_balance_years: 7,
-  dasha_balance_months: 5,
-  dasha_balance_days: 10,
-  dasha_balance_text: "7-வருஷம் 5-மாதம் 10-நாள்"
-};
-
-export const samplePlacementsKumar: NatalPlacement[] = [
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Lagna", rashi_name: "Mesham (Aries)", house_number: 1, nakshatra_name: "Ashwini", pada: 1, degree_sputa: "02° 15'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Moon (Chandra)", rashi_name: "Rishabam (Taurus)", house_number: 2, nakshatra_name: "Rohini", pada: 1, degree_sputa: "11° 40'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Venus (Sukra)", rashi_name: "Rishabam (Taurus)", house_number: 2, nakshatra_name: "Krittika", pada: 3, degree_sputa: "04° 10'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Sun (Surya)", rashi_name: "Katakam (Cancer)", house_number: 4, nakshatra_name: "Pushya", pada: 2, degree_sputa: "02° 22'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Mercury (Budha)", rashi_name: "Simham (Leo)", house_number: 5, nakshatra_name: "Magha", pada: 3, degree_sputa: "09° 12'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Mars (Sevvai)", rashi_name: "Thulaam (Libra)", house_number: 7, nakshatra_name: "Swati", pada: 2, degree_sputa: "15° 30'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Saturn (Sani)", rashi_name: "Thulaam (Libra)", house_number: 7, nakshatra_name: "Vishakha", pada: 1, degree_sputa: "20° 45'", is_retrograde: true },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Jupiter (Guru)", rashi_name: "Dhanus (Sagittarius)", house_number: 9, nakshatra_name: "Mula", pada: 4, degree_sputa: "12° 50'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Rahu", rashi_name: "Rishabam (Taurus)", house_number: 2, nakshatra_name: "Rohini", pada: 2, degree_sputa: "14° 05'", is_retrograde: false },
-  { person_id: "002KUMAR", chart_type: "D1", body_name: "Ketu", rashi_name: "Vrischigam (Scorpio)", house_number: 8, nakshatra_name: "Anuradha", pada: 4, degree_sputa: "14° 05'", is_retrograde: false }
-];
-
+// === [ADDON: NATAL_V1_START] (Removed samplePersonKumar/samplePlacementsKumar; prune removed IDs & sync NV1-* profiles) ===
 // Ingested Persons In-Memory Registry (authoritative DB data store)
 export const ingestedPersonsRegistry: Record<string, {
   profile: PersonMaster;
   placements: NatalPlacement[];
   dashaRecords?: [string, string, string, string, string][];
+  enrichment?: any;
 }> = {
   ...(storedPersonsData as any)
 };
+// === [ADDON: NATAL_V1_END] ===
 
 // Clear any old stale caches from browser storage so live data is always authoritative
 if (typeof window !== 'undefined') {
@@ -615,6 +588,7 @@ export async function registerIngestedPerson(
   return { success: true, message: 'Saved to local table registry' };
 }
 
+// === [ADDON: NATAL_V1_START] ===
 export async function syncPersonsFromBackend(): Promise<string[]> {
   try {
     const res = await fetch('/api/persons');
@@ -625,9 +599,20 @@ export async function syncPersonsFromBackend(): Promise<string[]> {
         for (const p of json.persons) {
           if (p.person_id) {
             ids.push(p.person_id);
-            if (!ingestedPersonsRegistry[p.person_id] || !ingestedPersonsRegistry[p.person_id].placements) {
+            const existing = ingestedPersonsRegistry[p.person_id];
+            if (
+              !existing ||
+              !existing.placements ||
+              (String(p.person_id).startsWith('NV1-') && !existing.enrichment)
+            ) {
               await fetchPersonDetailsFromBackend(p.person_id);
             }
+          }
+        }
+        // Remove any deleted NV1-* or removed legacy IDs from in-memory registry
+        for (const key of Object.keys(ingestedPersonsRegistry)) {
+          if (!ids.includes(key)) {
+            delete ingestedPersonsRegistry[key];
           }
         }
         return ids;
@@ -636,6 +621,7 @@ export async function syncPersonsFromBackend(): Promise<string[]> {
   } catch {}
   return Object.keys(ingestedPersonsRegistry);
 }
+// === [ADDON: NATAL_V1_END] ===
 
 export function getRegisteredPersonList(): { id: string; name: string; lagna: string; rashi: string; star?: string; dob?: string }[] {
   return Object.keys(ingestedPersonsRegistry).map(pid => {

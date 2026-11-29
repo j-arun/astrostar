@@ -579,6 +579,14 @@ export function buildTransitDumpText(params: {
   const is001 = personId === '001ME' || isChartSignature001ME(lagnaIdx, moonIdx, d1Rows);
 
   const tuples = resolvePersonTimelineTuples(personId, profile, placements, storedDashaRecords);
+  // === [ADDON: NATAL_V1_START] ===
+  const redactBirthBoundary = Boolean((profile as any)?.is_pii_stripped && (profile as any)?.redact_birth_boundary !== false);
+  const birthOriginStart = redactBirthBoundary && tuples[0]?.[3] ? tuples[0][3] : null;
+  const maskBirthBoundary = (iso: string) =>
+    birthOriginStart && (iso === birthOriginStart || iso.startsWith(birthOriginStart))
+      ? '[BIRTH_ORIGIN]'
+      : iso;
+  // === [ADDON: NATAL_V1_END] ===
   const dashaRecordsForCtx = tuples.map(([md, ad, pd, s, e]) => ({
     person_id: personId,
     mahadasha_lord: md,
@@ -694,7 +702,7 @@ export function buildTransitDumpText(params: {
   );
   if (uniqueActiveAds.length > 1) {
     lines.push(
-      `AntardashaTransitionAlert: Window spans ${uniqueActiveAds.length} distinct Antardashas (${uniqueActiveAds.map(a => `${a.mdLord}/${a.adLord} [${a.ovStart}..${a.ovEnd}]`).join(' -> ')}).`
+      `AntardashaTransitionAlert: Window spans ${uniqueActiveAds.length} distinct Antardashas (${uniqueActiveAds.map(a => `${a.mdLord}/${a.adLord} [${maskBirthBoundary(a.ovStart)}..${a.ovEnd}]`).join(' -> ')}).`
     );
   }
   if (overlappingTuples.length > 0) {
@@ -706,18 +714,18 @@ export function buildTransitDumpText(params: {
       const ov = clampIsoRange(s, e, startDate, endDate);
       const coveredMonths = formatCoveredMonthLabels(ov.start, ov.end);
       lines.push(
-        `- Phase ${idx + 1}: ${ov.start} to ${ov.end} (${diffDaysInclusive(ov.start, ov.end) + 1}d) -> ${cMd} MD > ${cAd} AD > ${cPd} PD [Covers: ${coveredMonths} | Full PD Span: ${s}..${e}]`
+        `- Phase ${idx + 1}: ${maskBirthBoundary(ov.start)} to ${ov.end} (${diffDaysInclusive(ov.start, ov.end) + 1}d) -> ${cMd} MD > ${cAd} AD > ${cPd} PD [Covers: ${coveredMonths} | Full PD Span: ${maskBirthBoundary(s)}..${e}]`
       );
     });
   }
   lines.push('Active Mahadasha(s):');
   for (const m of uniqueActiveMds) {
-    lines.push(`- MD: ${m.mdLord} | FullSpan: ${m.fullStart}..${m.fullEnd} | WindowOverlap: ${m.ovStart}..${m.ovEnd}`);
+    lines.push(`- MD: ${m.mdLord} | FullSpan: ${maskBirthBoundary(m.fullStart)}..${m.fullEnd} | WindowOverlap: ${maskBirthBoundary(m.ovStart)}..${m.ovEnd}`);
   }
   lines.push('Active Antardasha(s):');
   uniqueActiveAds.forEach((a, idx) => {
     lines.push(
-      `- AD #${idx + 1}: ${a.mdLord} MD > ${a.adLord} AD | FullSpan: ${a.fullStart}..${a.fullEnd} | WindowOverlap: ${a.ovStart}..${a.ovEnd}`
+      `- AD #${idx + 1}: ${a.mdLord} MD > ${a.adLord} AD | FullSpan: ${maskBirthBoundary(a.fullStart)}..${a.fullEnd} | WindowOverlap: ${maskBirthBoundary(a.ovStart)}..${a.ovEnd}`
     );
   });
   lines.push('Active Pratyantardasha Timeline (MD > AD > PD):');
@@ -734,14 +742,14 @@ export function buildTransitDumpText(params: {
       if (rec?.evaluation_rating !== null && rec?.evaluation_rating !== undefined) extra.push(`Rating:${rec.evaluation_rating}`);
       if (rec?.notes) extra.push(`Note:"${rec.notes}"`);
       lines.push(
-        `- PD #${idx + 1}: MD:${cMd} > AD:${cAd} > PD:${cPd} | FullPD: ${s}..${e} (${diffDaysInclusive(s, e)}d) | WindowOverlap: ${ov.start}..${ov.end}${extra.length ? ` | ${extra.join(' | ')}` : ''}`
+        `- PD #${idx + 1}: MD:${cMd} > AD:${cAd} > PD:${cPd} | FullPD: ${maskBirthBoundary(s)}..${e} (${diffDaysInclusive(s, e)}d) | WindowOverlap: ${maskBirthBoundary(ov.start)}..${ov.end}${extra.length ? ` | ${extra.join(' | ')}` : ''}`
       );
     });
   }
   if (sdSubPeriods.length > 0) {
     lines.push(`Active Sookshmadasha (SD) Sub-Periods (${sdSubPeriods.length} switches inside ${startDate}..${endDate}):`);
     for (const sd of sdSubPeriods) {
-      lines.push(`- SD: ${sd.md} > ${sd.ad} > ${sd.pd} > ${sd.sd} | ${sd.startUtc}..${sd.endUtc}`);
+      lines.push(`- SD: ${sd.md} > ${sd.ad} > ${sd.pd} > ${sd.sd} | ${maskBirthBoundary(sd.startUtc)}..${sd.endUtc}`);
     }
   } else if (totalSpanDays > 65) {
     lines.push('Sookshmadasha (SD): Query a single-month window (<= 65 days) for full hourly SD breakdown.');
@@ -850,7 +858,7 @@ export function buildTransitDumpText(params: {
         if (rec?.evaluation_rating !== null && rec?.evaluation_rating !== undefined) extra.push(`Rating:${rec.evaluation_rating}`);
         if (rec?.notes) extra.push(`Note:"${rec.notes}"`);
         lines.push(
-          `- ${mOv.start}..${mOv.end} (${spanTag}) -> MD:${cMd} > AD:${cAd} > PD:${cPd} | FullPD:${s}..${e}${monthPds.length > 1 ? ` [Segment ${idx + 1}/${monthPds.length}]` : ''}${extra.length ? ` | ${extra.join(' | ')}` : ''}`
+          `- ${maskBirthBoundary(mOv.start)}..${mOv.end} (${spanTag}) -> MD:${cMd} > AD:${cAd} > PD:${cPd} | FullPD:${maskBirthBoundary(s)}..${e}${monthPds.length > 1 ? ` [Segment ${idx + 1}/${monthPds.length}]` : ''}${extra.length ? ` | ${extra.join(' | ')}` : ''}`
         );
       });
     }

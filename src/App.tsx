@@ -221,22 +221,31 @@ export default function App() {
     setApiResponse(res);
   };
 
-  useEffect(() => {
+  // === [ADDON: NATAL_V1_START] ===
+  const refreshPersonsList = () => {
     syncPersonsFromBackend().then((ids) => {
       if (ids && ids.length > 0) {
         setAvailablePersonIds(ids);
-        if (!ids.includes(activePersonId)) {
-          handleSelectPerson(ids[0]);
-        }
+        setRegistryVersion(v => v + 1);
+        setActivePersonId(prev => {
+          if (!ids.includes(prev)) {
+            const fallbackId = ids[0];
+            setApiPersonId(fallbackId);
+            fetchPersonDetailsFromBackend(fallbackId).then(() => setRegistryVersion(v => v + 1));
+            return fallbackId;
+          }
+          return prev;
+        });
       }
     });
-  }, []);
-
-  const refreshPersonsList = () => {
-    syncPersonsFromBackend().then((ids) => {
-      if (ids && ids.length > 0) setAvailablePersonIds(ids);
-    });
   };
+
+  useEffect(() => {
+    refreshPersonsList();
+    window.addEventListener('astro-persons-updated', refreshPersonsList);
+    return () => window.removeEventListener('astro-persons-updated', refreshPersonsList);
+  }, []);
+  // === [ADDON: NATAL_V1_END] ===
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
@@ -842,7 +851,11 @@ export default function App() {
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-800/50">
                       <span className="text-slate-400">Calculated Age</span>
-                      <span className="font-semibold text-slate-200">{activeProfile.age} yrs</span>
+                      {/* === [ADDON: NATAL_V1_START] === */}
+                      <span className="font-semibold text-slate-200">
+                        {activeProfile.age != null ? `${activeProfile.age} yrs` : 'Redacted (PII-Free)'}
+                      </span>
+                      {/* === [ADDON: NATAL_V1_END] === */}
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-800/50">
                       <span className="text-slate-400">Birth Lagna</span>

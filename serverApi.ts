@@ -343,7 +343,9 @@ function computeVimshottariIntervals(profile: any): Array<[string, string, strin
   return rawIntervals;
 }
 
-function buildLlmMarkdownPrompt(payload: any): string {
+// === [ADDON: NATAL_V1_START] ===
+function buildLlmMarkdownPrompt(payload: any, birthOriginDate?: string): string {
+// === [ADDON: NATAL_V1_END] ===
   const profile = payload.person_profile || {};
   const refId = payload.person_id || 'ANON_NATIVE';
   const timeline = payload.requested_timeline || {};
@@ -360,6 +362,13 @@ function buildLlmMarkdownPrompt(payload: any): string {
   const lines: string[] = [];
   lines.push('# VEDIC ASTROLOGICAL REASONING MATRIX (ANONYMIZED)');
   lines.push(`**Reference:** \`${refId}\` | **Analysis Window:** \`${startD}\` to \`${endD}\` (${spanYrs} years)`);
+  // === [ADDON: NATAL_V1_START] ===
+  const isPiiStripped = Boolean(profile.is_pii_stripped || String(refId).startsWith('NV1-'));
+  const redactOrigin = isPiiStripped && profile.redact_birth_boundary !== false;
+  if (isPiiStripped) {
+    lines.push('**Privacy Mode:** `ZERO_PII (Name/DOB/TOB/Place/Age omitted)`');
+  }
+  // === [ADDON: NATAL_V1_END] ===
   lines.push(`**Lagna (Ascendant):** ${lagna} | **Janma Rashi (Moon Sign):** ${rashi} | **Birth Nakshatra:** ${star} (Pada ${pada}) | **Starting Dasha:** ${startLord}`);
   lines.push('');
 
@@ -384,9 +393,16 @@ function buildLlmMarkdownPrompt(payload: any): string {
   lines.push(`## 2. ACTIVE VIMSHOTTARI DASHA TIMELINE (${dashas.length} Sub-Intervals down to PD Level)`);
   lines.push('| # | Period Interval | Mahadasha (MD) | Antardasha (AD) | Pratyantardasha (PD) | Duration |');
   lines.push('| -: | :--- | :--- | :--- | :--- | -: |');
-  for (const d of dashas) {
+  for (let i = 0; i < dashas.length; i++) {
+    const d = dashas[i];
     const dur = d.duration_days ? `${d.duration_days}d` : '-';
-    lines.push(`| ${d.sequence_index} | ${d.start_date} to ${d.end_date} | ${d.mahadasha_lord_md} | ${d.antardasha_lord_ad} | ${d.pratyantardasha_lord_pd} | ${dur} |`);
+    // === [ADDON: NATAL_V1_START] ===
+    const dispStart =
+      redactOrigin && (birthOriginDate ? d.start_date === birthOriginDate : (i === 0 && d.sequence_index === 1))
+        ? '[BIRTH_ORIGIN]'
+        : d.start_date;
+    // === [ADDON: NATAL_V1_END] ===
+    lines.push(`| ${d.sequence_index} | ${dispStart} to ${d.end_date} | ${d.mahadasha_lord_md} | ${d.antardasha_lord_ad} | ${d.pratyantardasha_lord_pd} | ${dur} |`);
   }
   lines.push('');
 
@@ -998,10 +1014,15 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       res.setHeader('Access-Control-Allow-Origin', '*');
       const personsMap = new Map<string, any>();
 
+      // === [ADDON: NATAL_V1_START] ===
+      const adapterMod = await loadModule('/src/natal_v1/natalV1Adapter.ts');
+      const isRemovedLegacy = (id: string) => Boolean(adapterMod?.isLegacyRemovedPersonId?.(id));
+      // === [ADDON: NATAL_V1_END] ===
+
       try {
         const db = readStoredPersonsJson(rootDir);
         for (const item of Object.values(db)) {
-          if (item?.profile?.person_id) {
+          if (item?.profile?.person_id && !isRemovedLegacy(item.profile.person_id)) {
             personsMap.set(item.profile.person_id, item.profile);
           }
         }
@@ -1023,12 +1044,26 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
 
       if (pgRes.ok && Array.isArray(pgRes.value)) {
         for (const row of pgRes.value) {
+          if (isRemovedLegacy(row.person_id)) continue;
           if (row.date_of_birth) row.date_of_birth = String(row.date_of_birth).slice(0, 10);
           if (!personsMap.has(row.person_id)) {
             personsMap.set(row.person_id, row);
           }
         }
       }
+
+      // === [ADDON: NATAL_V1_START] ===
+      try {
+        const nv1List = adapterMod.listAdaptedNatalV1Profiles(rootDir);
+        for (const nv of nv1List) {
+          if (nv?.person_id && !personsMap.has(nv.person_id)) {
+            personsMap.set(nv.person_id, nv);
+          }
+        }
+      } catch (e: any) {
+        console.error('Error reading Natal v1 profiles:', e);
+      }
+      // === [ADDON: NATAL_V1_END] ===
 
       const persons = Array.from(personsMap.values());
       persons.sort((a: any, b: any) => {
@@ -1047,6 +1082,35 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       const pid = getPersonMatch[1];
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Access-Control-Allow-Origin', '*');
+
+      // === [ADDON: NATAL_V1_START] ===
+      const adapterMod = await loadModule('/src/natal_v1/natalV1Adapter.ts');
+      if (adapterMod.isLegacyRemovedPersonId(pid)) {
+        res.statusCode = 404;
+        res.end(JSON.stringify({ success: false, error: `Person ${pid} has been removed.` }));
+        return;
+      }
+      if (adapterMod.isNatalV1Code(pid)) {
+        const adapted = adapterMod.loadNatalV1AdaptedPerson(rootDir, pid);
+        if (!adapted) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ success: false, error: `Natal v1 profile ${pid} not found.` }));
+          return;
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          person: {
+            profile: adapted.profile,
+            placements: adapted.placements,
+            dashaRecords: adapted.dashaRecords,
+            enrichment: adapted.enrichment
+          }
+        }));
+        return;
+      }
+      // === [ADDON: NATAL_V1_END] ===
+
       try {
         const db = readStoredPersonsJson(rootDir);
         if (db[pid]) {
@@ -1259,10 +1323,25 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         const formatOpt = String(payload.format || urlObj.searchParams.get('format') || 'full').toLowerCase();
         const isMarkdown = formatOpt === 'llm_markdown' || formatOpt === 'markdown' || payload.markdown === true || urlObj.searchParams.has('markdown');
 
-        const db = readStoredPersonsJson(rootDir);
-        let personRecord = db[personId] || null;
+        // === [ADDON: NATAL_V1_START] ===
+        const adapterMod = await loadModule('/src/natal_v1/natalV1Adapter.ts');
+        if (adapterMod.isLegacyRemovedPersonId(personId)) {
+          res.setHeader('Content-Type', 'application/json');
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: `Person ${personId} has been removed.` }));
+          return;
+        }
 
-        if (!personRecord) {
+        let personRecord: any = null;
+        if (adapterMod.isNatalV1Code(personId)) {
+          personRecord = adapterMod.loadNatalV1AdaptedPerson(rootDir, personId);
+        } else {
+          const db = readStoredPersonsJson(rootDir);
+          personRecord = db[personId] || null;
+        }
+        // === [ADDON: NATAL_V1_END] ===
+
+        if (!personRecord && !adapterMod.isNatalV1Code(personId)) {
           const pgPerson = await withPgClient(rootDir, async client => {
             await ensurePgTables(client);
             const pRes = await client.query(`SELECT * FROM person_master WHERE person_id = $1`, [personId]);
@@ -1355,6 +1434,9 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
             intervals
           },
           transit_ephemeris_timeline: transitData,
+          // === [ADDON: NATAL_V1_START] ===
+          ...(personRecord.enrichment ? { natal_v1_enrichment: personRecord.enrichment } : {}),
+          // === [ADDON: NATAL_V1_END] ===
           server_timestamp: new Date().toISOString(),
           persisted_in_database: {
             table: 'user_queries',
@@ -1380,7 +1462,9 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         if (isMarkdown) {
           res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
           res.statusCode = 200;
-          res.end(buildLlmMarkdownPrompt(responseData));
+          // === [ADDON: NATAL_V1_START] ===
+          res.end(buildLlmMarkdownPrompt(responseData, rawIntervals[0]?.[3]));
+          // === [ADDON: NATAL_V1_END] ===
           return;
         }
 
@@ -1419,20 +1503,41 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         let natalLagna = 'Dhanus (Sagittarius)';
         let natalRashi = 'Vrischigam (Scorpio)';
 
-        const db = readStoredPersonsJson(rootDir);
-        if (db[personId]?.profile) {
-          natalLagna = db[personId].profile.birth_lagna || natalLagna;
-          natalRashi = db[personId].profile.birth_rashi || natalRashi;
-        } else {
-          const pgRow = await withPgClient(rootDir, async client => {
-            const q = await client.query('SELECT birth_lagna, birth_rashi FROM person_master WHERE person_id = $1', [personId]);
-            return q.rows[0] || null;
-          }, 800);
-          if (pgRow.ok && pgRow.value) {
-            natalLagna = pgRow.value.birth_lagna || natalLagna;
-            natalRashi = pgRow.value.birth_rashi || natalRashi;
-          }
+        // === [ADDON: NATAL_V1_START] ===
+        const adapterMod = await loadModule('/src/natal_v1/natalV1Adapter.ts');
+        if (adapterMod.isLegacyRemovedPersonId(personId)) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: `Person ${personId} has been removed.` }));
+          return;
         }
+        if (adapterMod.isNatalV1Code(personId)) {
+          const adapted = adapterMod.loadNatalV1AdaptedPerson(rootDir, personId);
+          if (!adapted) {
+            res.statusCode = 404;
+            res.end(JSON.stringify({ error: `Natal v1 profile ${personId} not found.` }));
+            return;
+          }
+          natalLagna = adapted.profile.birth_lagna || natalLagna;
+          natalRashi = adapted.profile.birth_rashi || natalRashi;
+        } else {
+        // === [ADDON: NATAL_V1_END] ===
+          const db = readStoredPersonsJson(rootDir);
+          if (db[personId]?.profile) {
+            natalLagna = db[personId].profile.birth_lagna || natalLagna;
+            natalRashi = db[personId].profile.birth_rashi || natalRashi;
+          } else {
+            const pgRow = await withPgClient(rootDir, async client => {
+              const q = await client.query('SELECT birth_lagna, birth_rashi FROM person_master WHERE person_id = $1', [personId]);
+              return q.rows[0] || null;
+            }, 800);
+            if (pgRow.ok && pgRow.value) {
+              natalLagna = pgRow.value.birth_lagna || natalLagna;
+              natalRashi = pgRow.value.birth_rashi || natalRashi;
+            }
+          }
+        // === [ADDON: NATAL_V1_START] ===
+        }
+        // === [ADDON: NATAL_V1_END] ===
 
         const lagnaIdx = parseSignToIndex(natalLagna, 9);
         const rashiIdx = parseSignToIndex(natalRashi, 8);
@@ -3793,8 +3898,22 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       let chartSource: any = undefined;
       const personIdParam = (urlObj.searchParams.get('personId') || '').trim();
       if (personIdParam) {
-        const db = readStoredPersonsJson(rootDir);
-        const matchedPerson = db[personIdParam] || null;
+        // === [ADDON: NATAL_V1_START] ===
+        const adapterMod = await loadModule('/src/natal_v1/natalV1Adapter.ts');
+        if (adapterMod.isLegacyRemovedPersonId(personIdParam)) {
+          res.statusCode = 404;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ success: false, error: `Person "${personIdParam}" has been removed.` }));
+          return;
+        }
+        let matchedPerson: any = null;
+        if (adapterMod.isNatalV1Code(personIdParam)) {
+          matchedPerson = adapterMod.loadNatalV1AdaptedPerson(rootDir, personIdParam);
+        } else {
+          const db = readStoredPersonsJson(rootDir);
+          matchedPerson = db[personIdParam] || null;
+        }
+        // === [ADDON: NATAL_V1_END] ===
         if (matchedPerson) {
           chartSource = {
             person: matchedPerson.profile,
@@ -3865,11 +3984,31 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     placements: any[];
     dashaRecords?: any[];
     savedNotes: any[];
+    nv1DumpText?: string;
   } | null> {
-    const db = readStoredPersonsJson(rootDir);
-    let personRecord: any = db[personId] || null;
+    // === [ADDON: NATAL_V1_START] ===
+    const adapterMod = await loadModule('/src/natal_v1/natalV1Adapter.ts');
+    if (adapterMod.isLegacyRemovedPersonId(personId)) {
+      return null;
+    }
+    let personRecord: any = null;
+    if (adapterMod.isNatalV1Code(personId)) {
+      const adapted = adapterMod.loadNatalV1AdaptedPerson(rootDir, personId);
+      if (adapted) {
+        personRecord = {
+          profile: adapted.profile,
+          placements: adapted.placements,
+          dashaRecords: adapted.dashaRecords,
+          nv1DumpText: adapted.dumpText
+        };
+      }
+    } else {
+      const db = readStoredPersonsJson(rootDir);
+      personRecord = db[personId] || null;
+    }
+    // === [ADDON: NATAL_V1_END] ===
 
-    if (!personRecord) {
+    if (!personRecord && !adapterMod.isNatalV1Code(personId)) {
       const pgPerson = await withPgClient(rootDir, async client => {
         await ensurePgTables(client);
         const pRes = await client.query(`SELECT * FROM person_master WHERE person_id = $1`, [personId]);
@@ -3922,7 +4061,8 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       profile: personRecord.profile,
       placements: personRecord.placements || [],
       dashaRecords: personRecord.dashaRecords,
-      savedNotes
+      savedNotes,
+      nv1DumpText: personRecord.nv1DumpText
     };
   }
 
@@ -3974,6 +4114,15 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         res.end(JSON.stringify({ success: false, error: `Person "${personId}" not found in database.` }));
         return;
       }
+
+      // === [ADDON: NATAL_V1_START] ===
+      if (loaded.nv1DumpText) {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end(loaded.nv1DumpText);
+        return;
+      }
+      // === [ADDON: NATAL_V1_END] ===
 
       const dumpMod = await loadModule('/src/services/natalAndTransitDumpBuilder.ts');
       const textDump = dumpMod.buildNatalDumpText({

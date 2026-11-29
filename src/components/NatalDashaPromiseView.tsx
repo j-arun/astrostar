@@ -31,7 +31,10 @@ import {
 import {
   DashaEvaluationRecord,
   DashaIntervalItem,
-  fetchDashaEvaluations
+  fetchDashaEvaluations,
+  // === [ADDON: NATAL_V1_START] ===
+  ingestedPersonsRegistry
+  // === [ADDON: NATAL_V1_END] ===
 } from '../data/apiService';
 import storedPersonsData from '../data/stored_persons.json';
 import { LLM_PROVIDERS, LLMProviderId } from '../services/llm/types';
@@ -42,6 +45,9 @@ import {
   NatalAspectId,
   NatalPersonProfileInput,
   NatalPlacementRow,
+  // === [ADDON: NATAL_V1_START] ===
+  NatalV1EnrichmentInput,
+  // === [ADDON: NATAL_V1_END] ===
   cleanNatalPlanetName,
   evaluateNatalDashaPromise
 } from '../services/natalDashaPromiseEngine';
@@ -80,6 +86,9 @@ interface LoadedPersonBundle {
   placements: NatalPlacementRow[];
   intervals: DashaIntervalItem[];
   savedNotes: DashaEvaluationRecord[];
+  // === [ADDON: NATAL_V1_START] ===
+  enrichment?: NatalV1EnrichmentInput;
+  // === [ADDON: NATAL_V1_END] ===
   restSource: 'live_rest' | 'local_fallback';
   restDurationMs: number;
 }
@@ -309,20 +318,32 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     }
   }, [personId]);
 
-  // 1. Fetch all available Person IDs from live REST API
+  // === [ADDON: NATAL_V1_START] ===
+  // 1. Fetch all available Person IDs from live REST API & stay synced with NatalV1Studio changes
   useEffect(() => {
     let active = true;
-    fetch('/api/persons')
-      .then(r => (r.ok ? r.json() : null))
-      .then(json => {
-        if (!active || !json?.persons?.length) return;
-        setPersonsList(json.persons);
-      })
-      .catch(() => {});
+    const fetchPersonsList = () => {
+      fetch('/api/persons')
+        .then(r => (r.ok ? r.json() : null))
+        .then(json => {
+          if (!active || !json?.persons?.length) return;
+          setPersonsList(json.persons);
+          setSelectedPersonId(prev =>
+            json.persons.some((p: any) => p.person_id === prev)
+              ? prev
+              : (json.persons[0]?.person_id || '001ME')
+          );
+        })
+        .catch(() => {});
+    };
+    fetchPersonsList();
+    window.addEventListener('astro-persons-updated', fetchPersonsList);
     return () => {
       active = false;
+      window.removeEventListener('astro-persons-updated', fetchPersonsList);
     };
   }, []);
+  // === [ADDON: NATAL_V1_END] ===
 
   // 2. Whenever selectedPersonId changes, execute live REST calls:
   //    GET /api/persons/:id + POST /api/horoscope/query + GET /api/dasha/notes
@@ -337,11 +358,16 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
     const loadPersonViaRest = async () => {
       const t0 = performance.now();
-      const localRecord = (storedPersonsData as Record<string, any>)[pid] || (storedPersonsData as Record<string, any>)['001ME'];
+      // === [ADDON: NATAL_V1_START] ===
+      const localRecord =
+        (ingestedPersonsRegistry as Record<string, any>)[pid] ||
+        (storedPersonsData as Record<string, any>)[pid] ||
+        (storedPersonsData as Record<string, any>)['001ME'];
 
       let profile: NatalPersonProfileInput = localRecord?.profile;
       let placements: NatalPlacementRow[] = localRecord?.placements || [];
       let intervals: DashaIntervalItem[] = [];
+      let enrichment: NatalV1EnrichmentInput | undefined = localRecord?.enrichment;
       let restSource: 'live_rest' | 'local_fallback' = 'local_fallback';
 
       try {
@@ -351,13 +377,17 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           if (personJson?.success && personJson?.person?.profile) {
             profile = personJson.person.profile;
             placements = personJson.person.placements || [];
+            if (personJson.person.enrichment) {
+              enrichment = personJson.person.enrichment;
+            }
             restSource = 'live_rest';
           }
         }
 
-        const dobYear = parseInt((profile?.date_of_birth || '1976-01-26').slice(0, 4), 10) || 1976;
-        const startIso = profile?.date_of_birth || `${dobYear}-01-01`;
-        const endIso = `${dobYear + 112}-12-31`;
+        const hasDob = Boolean(profile?.date_of_birth && /^\d{4}-\d{2}-\d{2}$/.test(profile.date_of_birth));
+        const dobYear = hasDob ? (parseInt(profile.date_of_birth!.slice(0, 4), 10) || 1976) : 1900;
+        const startIso = hasDob ? profile.date_of_birth! : '1900-01-01';
+        const endIso = hasDob ? `${dobYear + 112}-12-31` : '2150-12-31';
 
         const queryRes = await fetch('/api/horoscope/query', {
           method: 'POST',
@@ -384,6 +414,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           if (Array.isArray(queryJson?.vimshottari_dasha_intervals?.intervals)) {
             intervals = queryJson.vimshottari_dasha_intervals.intervals;
           }
+          if (queryJson?.natal_v1_enrichment) {
+            enrichment = queryJson.natal_v1_enrichment;
+          }
           restSource = 'live_rest';
         }
       } catch (err: any) {
@@ -403,10 +436,12 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         placements,
         intervals,
         savedNotes,
+        enrichment,
         restSource,
         restDurationMs: elapsed
       });
       setIsLoadingPerson(false);
+      // === [ADDON: NATAL_V1_END] ===
     };
 
     loadPersonViaRest();
@@ -424,7 +459,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
   // Compute deterministic purely-natal evaluation
   const { dashaTree, evaluation } = useMemo(() => {
-    const fallbackRecord = (storedPersonsData as Record<string, any>)[selectedPersonId] || (storedPersonsData as Record<string, any>)['001ME'];
+    const fallbackRecord =
+      (ingestedPersonsRegistry as Record<string, any>)[selectedPersonId] ||
+      (storedPersonsData as Record<string, any>)[selectedPersonId] ||
+      (storedPersonsData as Record<string, any>)['001ME'];
     const profile = bundle?.profile || fallbackRecord.profile;
     const placements = bundle?.placements || fallbackRecord.placements;
     return evaluateNatalDashaPromise({
@@ -433,13 +471,21 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       placements,
       apiIntervals: bundle?.intervals,
       savedNotes: bundle?.savedNotes || [],
+      // === [ADDON: NATAL_V1_START] ===
+      enrichment: bundle?.enrichment,
+      // === [ADDON: NATAL_V1_END] ===
       selectedMdIndex,
       selectedAdIndex
     });
   }, [bundle, selectedPersonId, selectedMdIndex, selectedAdIndex]);
 
   const rawPlacementsResolved = useMemo(() => {
-    return bundle?.placements || ((storedPersonsData as Record<string, any>)[selectedPersonId]?.placements ?? []);
+    return (
+      bundle?.placements ||
+      ((ingestedPersonsRegistry as Record<string, any>)[selectedPersonId]?.placements ??
+        (storedPersonsData as Record<string, any>)[selectedPersonId]?.placements ??
+        [])
+    );
   }, [bundle, selectedPersonId]);
 
   const makeSlotKey = (levelKey: ReportLevelKey): string => {
@@ -1554,51 +1600,62 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             </div>
 
             {/* Divisional Varga Browser */}
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  Divisional Varga Charts ({Object.keys(evaluation.vargas).length} Charts Loaded)
-                </span>
-                <div className="flex flex-wrap gap-1">
-                  {['D2', 'D3', 'D4', 'D6', 'D7', 'D8', 'D10', 'D11', 'D12', 'D16', 'D27', 'D30']
-                    .filter(code => Boolean(evaluation.vargas[code]))
-                    .map(code => (
-                      <button
-                        key={code}
-                        onClick={() => setActiveVargaTab(code)}
-                        className={`px-2 py-1 rounded text-[11px] font-mono font-bold cursor-pointer transition ${
-                          activeVargaTab === code
-                            ? 'bg-amber-500 text-slate-950'
-                            : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-600'
-                        }`}
-                      >
-                        {code}
-                      </button>
-                    ))}
-                </div>
-              </div>
+            {/* === [ADDON: NATAL_V1_START] === */}
+            {(() => {
+              const vargaKeys = Object.keys(evaluation.vargas)
+                .filter(code => code !== 'D1' && code !== 'D9')
+                .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+              const resolvedVargaTab = evaluation.vargas[activeVargaTab]
+                ? activeVargaTab
+                : (vargaKeys.includes('D10') ? 'D10' : vargaKeys[0] || Object.keys(evaluation.vargas)[0]);
+              const activeVarga = resolvedVargaTab ? evaluation.vargas[resolvedVargaTab] : undefined;
+              return (
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Divisional Varga Charts ({Object.keys(evaluation.vargas).length} Charts Loaded)
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {vargaKeys.map(code => (
+                        <button
+                          key={code}
+                          onClick={() => setActiveVargaTab(code)}
+                          className={`px-2 py-1 rounded text-[11px] font-mono font-bold cursor-pointer transition ${
+                            resolvedVargaTab === code
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-600'
+                          }`}
+                        >
+                          {code}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-              {evaluation.vargas[activeVargaTab] && (
-                <div>
-                  <div className="text-xs text-amber-300 font-semibold mb-2">
-                    {evaluation.vargas[activeVargaTab].code} ({evaluation.vargas[activeVargaTab].name}) &mdash; Lagna: {evaluation.vargas[activeVargaTab].lagnaSign} {evaluation.vargas[activeVargaTab].lagnaDeg}
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                    {evaluation.vargas[activeVargaTab].houses.map(h => (
-                      <div key={h.house} className="bg-slate-900/80 border border-slate-800 rounded-lg p-2 text-xs">
-                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-                          <span className="font-bold text-amber-300">H{h.house}</span>
-                          <span>{h.sign}</span>
-                        </div>
-                        <div className="mt-1 text-slate-200 font-medium">
-                          {h.planets.length > 0 ? h.planets.map(p => cleanNatalPlanetName(p)).join(', ') : <span className="text-slate-600">&mdash;</span>}
-                        </div>
+                  {activeVarga && (
+                    <div>
+                      <div className="text-xs text-amber-300 font-semibold mb-2">
+                        {activeVarga.code} ({activeVarga.name}) &mdash; Lagna: {activeVarga.lagnaSign} {activeVarga.lagnaDeg}
                       </div>
-                    ))}
-                  </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                        {activeVarga.houses.map(h => (
+                          <div key={h.house} className="bg-slate-900/80 border border-slate-800 rounded-lg p-2 text-xs">
+                            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                              <span className="font-bold text-amber-300">H{h.house}</span>
+                              <span>{h.sign}</span>
+                            </div>
+                            <div className="mt-1 text-slate-200 font-medium">
+                              {h.planets.length > 0 ? h.planets.map(p => cleanNatalPlanetName(p)).join(', ') : <span className="text-slate-600">&mdash;</span>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
+            {/* === [ADDON: NATAL_V1_END] === */}
           </div>
         )}
       </div>

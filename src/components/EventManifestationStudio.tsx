@@ -56,6 +56,9 @@ import {
   getVimshottariDashaForDate
 } from '../data/dashaCalculator';
 import storedPersonsData from '../data/stored_persons.json';
+// === [ADDON: NATAL_V1_START] ===
+import { ingestedPersonsRegistry } from '../data/apiService';
+// === [ADDON: NATAL_V1_END] ===
 import {
   RASHI_LIST_META,
   getGrahaTransitPosition
@@ -153,11 +156,15 @@ function normalizeLordKey(lordStr: string): string {
 }
 
 export const EventManifestationStudio: React.FC<EventManifestationStudioProps> = ({ personId }) => {
-  // Resolve active person profile from stored persons data
+  // Resolve active person profile from ingestedPersonsRegistry or stored persons data
+  // === [ADDON: NATAL_V1_START] ===
   const activeRecord = useMemo(() => {
+    const regMatch = (ingestedPersonsRegistry as Record<string, any>)[personId];
+    if (regMatch) return regMatch;
     const list = Object.values(storedPersonsData);
     return list.find((p: any) => p.profile?.person_id === personId) || list[0];
   }, [personId]);
+  // === [ADDON: NATAL_V1_END] ===
 
   const activeProfile = useMemo(() => {
     return (activeRecord as any)?.profile;

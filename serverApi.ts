@@ -4202,4 +4202,21 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       }));
     }
   });
+
+  // === [ADDON: NATAL_V1_START] (Revertible isolated mount — remove block to disable /api/natal/v1) ===
+  app.use('/api/natal/v1', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const mod = await loadModule('/src/natal_v1/natalV1Router.ts');
+      await mod.handleNatalV1Request(req, res, { rootDir, readRequestBody });
+    } catch (err: any) {
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Natal v1 addon error.' }));
+      } else {
+        next(err);
+      }
+    }
+  });
+  // === [ADDON: NATAL_V1_END] ===
 }

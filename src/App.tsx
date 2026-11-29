@@ -42,6 +42,9 @@ import SettingsStudio from './components/SettingsStudio';
 import { EventManifestationStudio } from './components/EventManifestationStudio';
 import { NatalDashaPromiseView } from './components/NatalDashaPromiseView';
 import { VedicHouseContext, LLMProviderId } from './services/llm/types';
+// === [ADDON: NATAL_V1_START] ===
+import NatalV1Studio from './components/NatalV1Studio';
+// === [ADDON: NATAL_V1_END] ===
 
 // Standard 12 South Indian chart cell coordinate mappings (row, col)
 // 0,0: Meenam (Pisces)   | 0,1: Mesham (Aries)   | 0,2: Rishabam (Taurus) | 0,3: Mithunam (Gemini)
@@ -76,15 +79,17 @@ const SOUTH_INDIAN_CELLS: ChartCellDef[] = [
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'report' | 'manifestation' | 'api' | 'settings'>(() => {
+  // === [ADDON: NATAL_V1_START] (Added 'natal_v1' to activeTab union) ===
+  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'report' | 'manifestation' | 'api' | 'settings'>(() => {
     try {
       const saved = typeof window !== 'undefined' ? sessionStorage.getItem('astro_active_tab_v1') : null;
-      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'report' || saved === 'manifestation' || saved === 'api' || saved === 'settings') {
+      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'report' || saved === 'manifestation' || saved === 'api' || saved === 'settings') {
         return saved;
       }
     } catch {}
     return 'charts';
   });
+  // === [ADDON: NATAL_V1_END] ===
 
   useEffect(() => {
     try {
@@ -367,6 +372,9 @@ export default function App() {
               { id: 'charts', label: 'Chart', icon: Compass },
               { id: 'monthly', label: 'Monthly View & Timeline Controls', icon: CalendarDays },
               { id: 'natal_dasha', label: 'Natal Dasha Promise', icon: BookOpen },
+              // === [ADDON: NATAL_V1_START] ===
+              { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },
+              // === [ADDON: NATAL_V1_END] ===
               { id: 'report', label: 'Prediction Studio', icon: FileText },
               { id: 'manifestation', label: 'Event Manifestation Studio', icon: Sparkles },
               { id: 'api', label: 'Query Studio', icon: Server },
@@ -964,6 +972,10 @@ export default function App() {
             defaultProvider={incomingPredictionProvider}
           />
         )}
+
+        {/* === [ADDON: NATAL_V1_START] === */}
+        {activeTab === 'natal_v1' && <NatalV1Studio />}
+        {/* === [ADDON: NATAL_V1_END] === */}
 
         {/* TAB 3: DEDICATED PREDICTION STUDIO (MULTI-PERIOD & 1-2 YEAR TIMELINE HORIZONS) */}
         {activeTab === 'report' && (

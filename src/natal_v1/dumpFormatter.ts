@@ -330,7 +330,10 @@ export function formatPiiFreeNatalDumpText(params: {
       dob: redactBirthBoundary ? inputForLeakCheck.dob : undefined,
       tob: inputForLeakCheck.tob,
       place: inputForLeakCheck.place,
-      referenceLabel: inputForLeakCheck.referenceLabel,
+      referenceLabel:
+        inputForLeakCheck.referenceLabel && inputForLeakCheck.referenceLabel.trim() !== profileCode
+          ? inputForLeakCheck.referenceLabel
+          : undefined,
       lat: inputForLeakCheck.lat,
       lon: inputForLeakCheck.lon
     });

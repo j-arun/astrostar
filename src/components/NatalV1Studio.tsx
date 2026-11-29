@@ -5,7 +5,6 @@ import {
   Copy,
   Download,
   FileText,
-  Layers,
   ShieldCheck,
   Trash2,
   SlidersHorizontal
@@ -18,8 +17,9 @@ import type {
   NodeMode,
   ResolvedPlaceLocation
 } from '../natal_v1/types';
+import { D1VerificationPanel, SouthIndianChartCard } from './NatalV1SouthIndianGrid';
 
-type OutputTab = 'dump' | 'vargas' | 'shadbala' | 'ashtakavarga' | 'yogas_dasha';
+type OutputTab = 'd1_verify' | 'all_south' | 'dump' | 'shadbala' | 'ashtakavarga' | 'yogas_dasha';
 
 interface GeneratedResponseState {
   profileCode: string;
@@ -49,8 +49,9 @@ export default function NatalV1Studio() {
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<GeneratedResponseState | null>(null);
-  const [activeTab, setActiveTab] = useState<OutputTab>('dump');
+  const [activeTab, setActiveTab] = useState<OutputTab>('d1_verify');
   const [selectedVargaCode, setSelectedVargaCode] = useState<string>('D1');
+  const [vargaViewMode, setVargaViewMode] = useState<'all_grid' | 'single'>('all_grid');
   const [savedProfiles, setSavedProfiles] = useState<NatalV1PrivateLinkRecord[]>([]);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -127,7 +128,7 @@ export default function NatalV1Studio() {
         chart: data.chart,
         resolvedPlace: data.resolvedPlace
       });
-      setActiveTab('dump');
+      setActiveTab('d1_verify');
       setSelectedVargaCode('D1');
       await loadSavedProfiles();
     } catch (err: any) {
@@ -140,19 +141,21 @@ export default function NatalV1Studio() {
   const handleLoadExistingDump = async (rec: NatalV1PrivateLinkRecord) => {
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/natal/v1/dump/${encodeURIComponent(rec.profileCode)}?format=json`);
+      const res = await fetch(`/api/natal/v1/profiles/${encodeURIComponent(rec.profileCode)}/chart`);
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data?.error || 'Could not load saved dump file.');
+        throw new Error(data?.error || 'Could not load saved profile.');
       }
       setResult({
         profileCode: data.profileCode,
-        dumpFileRelativePath: rec.dumpFileRelativePath,
-        dumpText: data.dumpText
+        dumpFileRelativePath: data.dumpFileRelativePath || rec.dumpFileRelativePath,
+        dumpText: data.dumpText,
+        chart: data.chart,
+        resolvedPlace: data.resolvedPlace
       });
-      setActiveTab('dump');
+      setActiveTab('d1_verify');
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to open saved dump.');
+      setErrorMsg(err?.message || 'Failed to open saved profile.');
     }
   };
 
@@ -481,8 +484,9 @@ export default function NatalV1Studio() {
               {/* Segmented Viewer Navigation */}
               <div className="px-5 py-3 border-b border-slate-800 bg-slate-950/50 flex flex-wrap items-center gap-1.5">
                 {[
+                  { id: 'd1_verify', label: 'D1 Chart & Verification', enabled: Boolean(result.chart) },
+                  { id: 'all_south', label: 'All 23 South Indian Charts', enabled: Boolean(result.chart) },
                   { id: 'dump', label: 'LLM Text Dump', enabled: true },
-                  { id: 'vargas', label: 'D1 & 23 Vargas (D1–D144)', enabled: Boolean(result.chart) },
                   { id: 'shadbala', label: '6-Fold Shadbala', enabled: Boolean(result.chart) },
                   { id: 'ashtakavarga', label: 'Ashtakavarga & Sodhya Pindas', enabled: Boolean(result.chart) },
                   { id: 'yogas_dasha', label: 'Yogas, Jaimini & Dasha', enabled: Boolean(result.chart) }
@@ -505,6 +509,118 @@ export default function NatalV1Studio() {
 
               {/* Tab Content */}
               <div className="p-5">
+                {activeTab === 'd1_verify' && result.chart && (
+                  <div className="space-y-6">
+                    <SouthIndianChartCard varga={result.chart.vargas['D1']} chart={result.chart} />
+                    <D1VerificationPanel chart={result.chart} />
+                  </div>
+                )}
+
+                {activeTab === 'all_south' && result.chart && (
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 p-1 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => setVargaViewMode('all_grid')}
+                          className={`px-3 py-1 rounded text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                            vargaViewMode === 'all_grid'
+                              ? 'bg-amber-500 text-slate-950 font-semibold'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          All {result.chart.vargaOrder.length} Charts Grid
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVargaViewMode('single')}
+                          className={`px-3 py-1 rounded text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                            vargaViewMode === 'single'
+                              ? 'bg-amber-500 text-slate-950 font-semibold'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          Single Chart Inspector
+                        </button>
+                      </div>
+
+                      {vargaViewMode === 'single' && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {result.chart.vargaOrder.map(code => (
+                            <button
+                              key={code}
+                              type="button"
+                              onClick={() => setSelectedVargaCode(code)}
+                              className={`px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer whitespace-nowrap ${
+                                selectedVargaCode === code
+                                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                                  : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-600'
+                              }`}
+                            >
+                              {code}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {vargaViewMode === 'all_grid' ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+                        {result.chart.vargaOrder.map(code => {
+                          const vc = result.chart!.vargas[code];
+                          if (!vc) return null;
+                          return (
+                            <SouthIndianChartCard
+                              key={code}
+                              varga={vc}
+                              chart={result.chart!}
+                              compact
+                              onSelectChart={c => {
+                                setSelectedVargaCode(c);
+                                setVargaViewMode('single');
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      (() => {
+                        const vc = result.chart.vargas[selectedVargaCode];
+                        if (!vc) return null;
+                        return (
+                          <div className="space-y-5">
+                            <SouthIndianChartCard varga={vc} chart={result.chart} />
+                            <div className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl p-4">
+                              <table className="w-full text-xs text-left border-collapse">
+                                <thead>
+                                  <tr className="border-b border-slate-800 text-slate-400">
+                                    <th className="py-2 pr-3 font-medium">House</th>
+                                    <th className="py-2 pr-3 font-medium">Sign</th>
+                                    <th className="py-2 font-medium">Placed Bodies & Varga Degrees</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-800/60">
+                                  {vc.houses.map(h => (
+                                    <tr key={h.house} className="hover:bg-slate-800/30">
+                                      <td className="py-2 pr-3 font-mono tabular-nums text-amber-400">H{h.house}</td>
+                                      <td className="py-2 pr-3 text-slate-200 whitespace-nowrap">{h.signName}</td>
+                                      <td className="py-2 font-mono tabular-nums text-slate-300">
+                                        {h.bodies.length === 0
+                                          ? '—'
+                                          : h.bodies.map(b => `${b.body}${b.isRetrograde ? '(R)' : ''} ${b.degStr}`).join(' · ')}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        );
+                      })()
+                    )}
+                  </div>
+                )}
+
                 {activeTab === 'dump' && (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between text-xs text-slate-400">
@@ -514,70 +630,6 @@ export default function NatalV1Studio() {
                     <pre className="bg-slate-950 border border-slate-800 rounded-lg p-4 text-xs font-mono text-slate-200 overflow-x-auto max-h-[680px] overflow-y-auto leading-relaxed whitespace-pre">
                       {result.dumpText}
                     </pre>
-                  </div>
-                )}
-
-                {activeTab === 'vargas' && result.chart && (
-                  <div className="space-y-5">
-                    <div className="flex flex-wrap gap-1.5">
-                      {result.chart.vargaOrder.map(code => (
-                        <button
-                          key={code}
-                          type="button"
-                          onClick={() => setSelectedVargaCode(code)}
-                          className={`px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer whitespace-nowrap ${
-                            selectedVargaCode === code
-                              ? 'bg-amber-500 text-slate-950 font-semibold'
-                              : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-600'
-                          }`}
-                        >
-                          {code}
-                        </button>
-                      ))}
-                    </div>
-
-                    {(() => {
-                      const vc = result.chart.vargas[selectedVargaCode];
-                      if (!vc) return null;
-                      return (
-                        <div className="space-y-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-                            <div className="text-sm font-semibold text-white flex items-center gap-2">
-                              <Layers className="w-4 h-4 text-amber-400" />
-                              <span>{vc.code} — {vc.name}</span>
-                            </div>
-                            <div className="text-xs font-mono tabular-nums text-slate-300">
-                              Lagna: {vc.lagnaSign} {vc.lagnaDegStr}
-                            </div>
-                          </div>
-
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-xs text-left border-collapse">
-                              <thead>
-                                <tr className="border-b border-slate-800 text-slate-400">
-                                  <th className="py-2 pr-3 font-medium">House</th>
-                                  <th className="py-2 pr-3 font-medium">Sign</th>
-                                  <th className="py-2 font-medium">Placed Bodies</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-800/60">
-                                {vc.houses.map(h => (
-                                  <tr key={h.house} className="hover:bg-slate-800/30">
-                                    <td className="py-2 pr-3 font-mono tabular-nums text-amber-400">H{h.house}</td>
-                                    <td className="py-2 pr-3 text-slate-200 whitespace-nowrap">{h.signName}</td>
-                                    <td className="py-2 font-mono tabular-nums text-slate-300">
-                                      {h.bodies.length === 0
-                                        ? '—'
-                                        : h.bodies.map(b => `${b.body}${b.isRetrograde ? '(R)' : ''} ${b.degStr}`).join(' · ')}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      );
-                    })()}
                   </div>
                 )}
 

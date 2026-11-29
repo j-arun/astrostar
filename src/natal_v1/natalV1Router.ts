@@ -4,6 +4,7 @@ import {
   deleteNatalV1Record,
   listNatalV1PrivateLinks,
   readNatalV1DumpFile,
+  readPrivateLinkRegistry,
   sanitizeProfileCode,
   saveNatalV1Artifacts
 } from './storageStore';
@@ -179,6 +180,58 @@ export async function handleNatalV1Request(
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(JSON.stringify({ success: true, count: links.length, profiles: links }));
+    return;
+  }
+
+  // 3b. GET /api/natal/v1/profiles/:profileCode/chart (Local Studio UI visualization of saved link)
+  if (pathname.startsWith('/api/natal/v1/profiles/') && pathname.endsWith('/chart') && req.method === 'GET') {
+    try {
+      const middle = pathname.slice('/api/natal/v1/profiles/'.length, -'/chart'.length);
+      const code = sanitizeProfileCode(middle);
+      const reg = readPrivateLinkRegistry(ctx.rootDir);
+      const link = reg[code];
+      if (!link) {
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ success: false, error: `Profile link "${code}" not found.` }));
+        return;
+      }
+
+      const recomputed = runNatalV1LocalCpuPipeline(
+        {
+          dob: link.dob,
+          tob: link.tob,
+          place: link.place,
+          lat: link.lat,
+          lon: link.lon,
+          timezoneOffsetMin: link.utcOffsetMin,
+          ianaTimezone: link.ianaTimezone,
+          ayanamsa: link.ayanamsa,
+          nodeMode: link.nodeMode,
+          referenceLabel: link.referenceLabel === code ? '' : link.referenceLabel,
+          redactBirthBoundary: link.redactBirthBoundary
+        },
+        code
+      );
+      const storedText = readNatalV1DumpFile(ctx.rootDir, code) || recomputed.dumpText;
+
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(
+        JSON.stringify({
+          success: true,
+          profileCode: code,
+          dumpFileRelativePath: link.dumpFileRelativePath,
+          dumpText: storedText,
+          chart: recomputed.chart,
+          resolvedPlace: recomputed.resolvedPlace
+        })
+      );
+    } catch (err: any) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to load chart view.' }));
+    }
     return;
   }
 

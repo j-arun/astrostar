@@ -44,8 +44,8 @@ export interface NatalDashaPdfExportInput {
   extraProviderResult?: NatalDashaAiSynthesisResult | null;
   activeReportLevel?: NatalDashaPdfLevelKey;
   lifetimeEval?: LifetimeNatalEvaluation;
-  lifetimeReports?: Partial<Record<NatalDashaDualProviderId, NatalDashaAiSynthesisResult>>;
-  lifetimeFollowUps?: Partial<Record<NatalDashaDualProviderId, NatalDashaPdfFollowUpTurn[]>>;
+  lifetimeReports?: Partial<Record<LLMProviderId, NatalDashaAiSynthesisResult>>;
+  lifetimeFollowUps?: Partial<Record<LLMProviderId, NatalDashaPdfFollowUpTurn[]>>;
   lifetimeQuestion?: string;
 }
 
@@ -1625,9 +1625,16 @@ export function buildNatalDashaCompletePdfDoc(input: NatalDashaPdfExportInput): 
       });
     }
 
-    if (lifetimeReports) {
-      for (const providerId of ['gemini_pro', 'claude_fable'] as NatalDashaDualProviderId[]) {
-        const lRep = lifetimeReports[providerId];
+    const lifetimeProviders = Array.from(
+      new Set([
+        ...Object.keys(lifetimeReports || {}),
+        ...Object.keys(lifetimeFollowUps || {})
+      ])
+    ) as LLMProviderId[];
+
+    if (lifetimeProviders.length > 0) {
+      for (const providerId of lifetimeProviders) {
+        const lRep = lifetimeReports?.[providerId];
         const lFups = lifetimeFollowUps?.[providerId] || [];
         if (!lRep && lFups.length === 0) continue;
         renderAiReportAndFollowUps(writer, {
@@ -1785,7 +1792,7 @@ export function exportLifetimeGeneralReportPdf(input: {
   evaluation: NatalDashaPromiseEvaluation;
   profile?: Partial<NatalPersonProfileInput>;
   lifetimeEval: LifetimeNatalEvaluation;
-  providerId: NatalDashaDualProviderId;
+  providerId: LLMProviderId;
   report?: NatalDashaAiSynthesisResult;
   followUps: NatalDashaPdfFollowUpTurn[];
   question?: string;
@@ -1880,7 +1887,18 @@ export function exportLifetimeGeneralReportPdf(input: {
   );
 
   const ts = createReportFilenameTimestamp();
-  const provTag = providerId === 'gemini_pro' ? 'Gemini' : 'Claude-Fable';
+  const provTag =
+    providerId === 'gemini_pro'
+      ? 'Gemini'
+      : providerId === 'claude_fable'
+      ? 'Claude-Fable'
+      : providerId === 'claude_sonnet'
+      ? 'Claude-Sonnet'
+      : providerId === 'claude_haiku'
+      ? 'Claude-Haiku'
+      : providerId === 'local_qwen'
+      ? 'Local-Qwen'
+      : 'Claude';
   const filename = `${evaluation.personId}_Lifetime_General_Natal_${provTag}_${ts}.pdf`;
   writer.doc.save(filename);
   return filename;

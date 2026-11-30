@@ -334,26 +334,31 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   const [lifetimeCategory, setLifetimeCategory] = useState<LifetimeCategoryId>('marriage');
   const [lifetimeListMode, setLifetimeListMode] = useState<'top4_upcoming_first' | 'all_upcoming' | 'all_life_upcoming_first'>('top4_upcoming_first');
   const [lifetimeQuestion, setLifetimeQuestion] = useState<string>('');
-  const [lifetimeActiveProvider, setLifetimeActiveProvider] = useState<DualProviderId>('gemini_pro');
+  const [lifetimeAdapter, setLifetimeAdapter] = useState<LLMProviderId>(() => {
+    try {
+      const saved = localStorage.getItem('astro_lifetime_llm_provider') as LLMProviderId | null;
+      return saved && LLM_PROVIDERS[saved] ? saved : defaultProvider;
+    } catch {
+      return defaultProvider;
+    }
+  });
   const [lifetimeReportsByPerson, setLifetimeReportsByPerson] = useState<
-    Record<string, Partial<Record<DualProviderId, NatalDashaAiSynthesisResult>>>
+    Record<string, Partial<Record<LLMProviderId, NatalDashaAiSynthesisResult>>>
   >({});
   const [lifetimeLoadingByPerson, setLifetimeLoadingByPerson] = useState<
-    Record<string, Partial<Record<DualProviderId, boolean>>>
+    Record<string, Partial<Record<LLMProviderId, boolean>>>
   >({});
   const [lifetimeFollowUpsByPerson, setLifetimeFollowUpsByPerson] = useState<
-    Record<string, Partial<Record<DualProviderId, FollowUpTurn[]>>>
+    Record<string, Partial<Record<LLMProviderId, FollowUpTurn[]>>>
   >({});
   const [lifetimeFollowUpLoadingByPerson, setLifetimeFollowUpLoadingByPerson] = useState<
-    Record<string, Partial<Record<DualProviderId, boolean>>>
+    Record<string, Partial<Record<LLMProviderId, boolean>>>
   >({});
   const [lifetimeFollowUpDrafts, setLifetimeFollowUpDrafts] = useState<Record<string, string>>({});
   const [lifetimeInspectedPrompt, setLifetimeInspectedPrompt] = useState<NatalDashaPromptResult | null>(null);
   const [lifetimeExpandedPromptByProvider, setLifetimeExpandedPromptByProvider] = useState<
-    Partial<Record<DualProviderId, boolean>>
+    Partial<Record<LLMProviderId, boolean>>
   >({});
-  const [lifetimeExtraResult, setLifetimeExtraResult] = useState<NatalDashaAiSynthesisResult | null>(null);
-  const [isRunningLifetimeExtra, setIsRunningLifetimeExtra] = useState<boolean>(false);
 
   // Sync incoming personId prop
   useEffect(() => {
@@ -930,20 +935,20 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
     const lReports = lifetimeReportsByPerson[evaluation.personId] || {};
     const lFollowUps = lifetimeFollowUpsByPerson[evaluation.personId] || {};
-    if (lReports.gemini_pro?.success || lReports.claude_fable?.success) {
+    const lProvidersWithSuccess = (Object.keys(lReports) as LLMProviderId[]).filter(
+      p => Boolean(lReports[p]?.success)
+    );
+    if (lProvidersWithSuccess.length > 0) {
       blocks.push(`---\n## General Lifetime Natal Predictions (Entire Life Stream — Upcoming First, Past Last)\n`);
-      if (lReports.gemini_pro?.success) {
+      for (const provId of lProvidersWithSuccess) {
+        const rep = lReports[provId]!;
+        const provLabel = LLM_PROVIDERS[provId]?.name || provId;
         count++;
-        blocks.push(`### Google Gemini Pro (${lReports.gemini_pro.modelUsed})\n\n${lReports.gemini_pro.answerMarkdown}\n`);
-        for (const t of lFollowUps.gemini_pro || []) {
-          if (t.result.success) blocks.push(`#### Lifetime Follow-Up (Gemini): ${t.question}\n\n${t.result.answerMarkdown}\n`);
-        }
-      }
-      if (lReports.claude_fable?.success) {
-        count++;
-        blocks.push(`### Claude Fable 5.1 (${lReports.claude_fable.modelUsed})\n\n${lReports.claude_fable.answerMarkdown}\n`);
-        for (const t of lFollowUps.claude_fable || []) {
-          if (t.result.success) blocks.push(`#### Lifetime Follow-Up (Fable): ${t.question}\n\n${t.result.answerMarkdown}\n`);
+        blocks.push(`### ${provLabel} (${rep.modelUsed})\n\n${rep.answerMarkdown}\n`);
+        for (const t of lFollowUps[provId] || []) {
+          if (t.result.success) {
+            blocks.push(`#### Lifetime Follow-Up (${provLabel}): ${t.question}\n\n${t.result.answerMarkdown}\n`);
+          }
         }
       }
     }
@@ -959,11 +964,21 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleSelectLifetimeAdapter = (nextAdapter: LLMProviderId) => {
+    setLifetimeAdapter(nextAdapter);
+    try {
+      localStorage.setItem('astro_lifetime_llm_provider', nextAdapter);
+    } catch {
+      // ignore storage failure
+    }
+  };
+
   const handleAskLifetimeGeneral = async (
-    providers: DualProviderId[],
-    overrideQuestion?: string
+    overrideQuestion?: string,
+    overrideAdapter?: LLMProviderId
   ) => {
     const pid = evaluation.personId;
+    const providerId = overrideAdapter || lifetimeAdapter;
     const qToAsk = overrideQuestion !== undefined ? overrideQuestion : lifetimeQuestion;
     if (overrideQuestion !== undefined) {
       setLifetimeQuestion(overrideQuestion);
@@ -975,55 +990,47 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       lifetimeEval,
       focusQuestion: qToAsk
     });
-    if (providers.length === 1) {
-      setLifetimeActiveProvider(providers[0]);
-    }
-    setLifetimeExtraResult(null);
 
     setLifetimeLoadingByPerson(prev => ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        ...Object.fromEntries(providers.map(p => [p, true]))
+        [providerId]: true
       }
     }));
 
-    await Promise.all(
-      providers.map(async providerId => {
-        const res = await runNatalDashaAISynthesis({
-          providerId,
-          prompt: promptResult.prompt,
-          systemInstruction: promptResult.systemInstruction
-        });
-        setLifetimeReportsByPerson(prev => ({
-          ...prev,
-          [pid]: {
-            ...(prev[pid] || {}),
-            [providerId]: res
-          }
-        }));
-        setLifetimeLoadingByPerson(prev => ({
-          ...prev,
-          [pid]: {
-            ...(prev[pid] || {}),
-            [providerId]: false
-          }
-        }));
-      })
-    );
+    const res = await runNatalDashaAISynthesis({
+      providerId,
+      prompt: promptResult.prompt,
+      systemInstruction: promptResult.systemInstruction
+    });
+
+    setLifetimeReportsByPerson(prev => ({
+      ...prev,
+      [pid]: {
+        ...(prev[pid] || {}),
+        [providerId]: res
+      }
+    }));
+    setLifetimeLoadingByPerson(prev => ({
+      ...prev,
+      [pid]: {
+        ...(prev[pid] || {}),
+        [providerId]: false
+      }
+    }));
   };
 
   const handleAskLifetimeFollowUp = async (
-    providers: DualProviderId[],
+    providerId: LLMProviderId,
     questionText: string,
     draftKeyToClear?: string
   ) => {
     const cleanQ = questionText.trim();
     if (!cleanQ) return;
     const pid = evaluation.personId;
-    const personReports = lifetimeReportsByPerson[pid] || {};
-    const eligible = providers.filter(p => Boolean(personReports[p]?.success));
-    if (eligible.length === 0) return;
+    const targetRep = lifetimeReportsByPerson[pid]?.[providerId];
+    if (!targetRep?.success) return;
 
     if (draftKeyToClear) {
       setLifetimeFollowUpDrafts(prev => ({ ...prev, [draftKeyToClear]: '' }));
@@ -1033,81 +1040,54 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        ...Object.fromEntries(eligible.map(p => [p, true]))
+        [providerId]: true
       }
     }));
 
-    await Promise.all(
-      eligible.map(async providerId => {
-        const targetRep = personReports[providerId];
-        if (!targetRep?.success) return;
-        const otherProv: DualProviderId = providerId === 'gemini_pro' ? 'claude_fable' : 'gemini_pro';
-        const otherRep = personReports[otherProv];
-        const priorFups = (lifetimeFollowUpsByPerson[pid]?.[providerId] || [])
-          .filter(t => t.result.success)
-          .map(t => ({ question: t.question, answerMarkdown: t.result.answerMarkdown }));
+    const priorFups = (lifetimeFollowUpsByPerson[pid]?.[providerId] || [])
+      .filter(t => t.result.success)
+      .map(t => ({ question: t.question, answerMarkdown: t.result.answerMarkdown }));
 
-        const fuPrompt = buildNatalLifetimeFollowUpPrompt({
-          evaluation,
-          rawPlacements: rawPlacementsResolved,
-          dashaTree,
-          lifetimeEval,
-          followUpQuestion: cleanQ,
-          followUpContext: {
-            targetProviderLabel: providerId === 'gemini_pro' ? 'Google Gemini Pro' : 'Claude Fable 5.1 (Phabble)',
-            priorPredictionMarkdown: targetRep.answerMarkdown,
-            alternatePrediction:
-              compareWithCompanion && otherRep?.success
-                ? {
-                    providerLabel: otherProv === 'gemini_pro' ? 'Google Gemini Pro' : 'Claude Fable 5.1 (Phabble)',
-                    markdown: otherRep.answerMarkdown
-                  }
-                : undefined,
-            priorFollowUps: priorFups
-          }
-        });
-
-        const res = await runNatalDashaAISynthesis({
-          providerId,
-          prompt: fuPrompt.prompt,
-          systemInstruction: fuPrompt.systemInstruction
-        });
-
-        const turn: FollowUpTurn = {
-          id: `lt-${Date.now()}-${providerId}-${Math.random().toString(36).slice(2, 6)}`,
-          question: cleanQ,
-          result: res,
-          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-
-        setLifetimeFollowUpsByPerson(prev => ({
-          ...prev,
-          [pid]: {
-            ...(prev[pid] || {}),
-            [providerId]: [...(prev[pid]?.[providerId] || []), turn]
-          }
-        }));
-        setLifetimeFollowUpLoadingByPerson(prev => ({
-          ...prev,
-          [pid]: {
-            ...(prev[pid] || {}),
-            [providerId]: false
-          }
-        }));
-      })
-    );
-  };
-
-  const handleRunLifetimeExtraProvider = async () => {
-    setIsRunningLifetimeExtra(true);
-    setLifetimeExtraResult(null);
-    const res = await runNatalDashaAISynthesis({
-      providerId: extraProvider,
-      prompt: activeLifetimePrompt.prompt,
-      systemInstruction: activeLifetimePrompt.systemInstruction
+    const fuPrompt = buildNatalLifetimeFollowUpPrompt({
+      evaluation,
+      rawPlacements: rawPlacementsResolved,
+      dashaTree,
+      lifetimeEval,
+      followUpQuestion: cleanQ,
+      followUpContext: {
+        targetProviderLabel: LLM_PROVIDERS[providerId]?.name || providerId,
+        priorPredictionMarkdown: targetRep.answerMarkdown,
+        priorFollowUps: priorFups
+      }
     });
-    setLifetimeExtraResult(res);
-    setIsRunningLifetimeExtra(false);
+
+    const res = await runNatalDashaAISynthesis({
+      providerId,
+      prompt: fuPrompt.prompt,
+      systemInstruction: fuPrompt.systemInstruction
+    });
+
+    const turn: FollowUpTurn = {
+      id: `lt-${Date.now()}-${providerId}-${Math.random().toString(36).slice(2, 6)}`,
+      question: cleanQ,
+      result: res,
+      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+
+    setLifetimeFollowUpsByPerson(prev => ({
+      ...prev,
+      [pid]: {
+        ...(prev[pid] || {}),
+        [providerId]: [...(prev[pid]?.[providerId] || []), turn]
+      }
+    }));
+    setLifetimeFollowUpLoadingByPerson(prev => ({
+      ...prev,
+      [pid]: {
+        ...(prev[pid] || {}),
+        [providerId]: false
+      }
+    }));
   };
 
   const handleDownloadCompletePdf = () => {
@@ -2764,13 +2744,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             <button
               onClick={() => {
                 const pid = evaluation.personId;
-                const rep = lifetimeReportsByPerson[pid]?.[lifetimeActiveProvider];
-                const fUps = lifetimeFollowUpsByPerson[pid]?.[lifetimeActiveProvider] || [];
+                const rep = lifetimeReportsByPerson[pid]?.[lifetimeAdapter];
+                const fUps = lifetimeFollowUpsByPerson[pid]?.[lifetimeAdapter] || [];
                 exportLifetimeGeneralReportPdf({
                   evaluation,
                   profile: bundle?.profile,
                   lifetimeEval,
-                  providerId: lifetimeActiveProvider,
+                  providerId: lifetimeAdapter,
                   report: rep,
                   followUps: fUps,
                   question: lifetimeQuestion
@@ -2955,7 +2935,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           })()}
         </div>
 
-        {/* Global Life-Stream Question Input & Presets */}
+        {/* Global Life-Stream Question Input, Single Adapter Chooser & Presets */}
         <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
           <div className="flex flex-col lg:flex-row gap-2.5">
             <input
@@ -2963,8 +2943,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               value={lifetimeQuestion}
               onChange={(e) => setLifetimeQuestion(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  handleAskLifetimeGeneral(['gemini_pro', 'claude_fable']);
+                if (e.key === 'Enter' && !lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter]) {
+                  handleAskLifetimeGeneral();
                 }
               }}
               placeholder='Ask any entire-life question (e.g., "When is the benefit period for marriage?" or "When is the benefit period for buying a house?") or leave blank for Full General Life Report...'
@@ -2972,32 +2952,36 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             />
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Adapter:</span>
+                <select
+                  value={lifetimeAdapter}
+                  onChange={(e) => handleSelectLifetimeAdapter(e.target.value as LLMProviderId)}
+                  className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+                  aria-label="Choose LLM Adapter for Lifetime Report"
+                >
+                  <option value="gemini_pro" className="bg-slate-900 text-white">{LLM_PROVIDERS.gemini_pro.name}</option>
+                  <option value="claude_fable" className="bg-slate-900 text-white">{LLM_PROVIDERS.claude_fable.name}</option>
+                  <option value="claude_sonnet" className="bg-slate-900 text-white">{LLM_PROVIDERS.claude_sonnet.name}</option>
+                  <option value="claude_haiku" className="bg-slate-900 text-white">{LLM_PROVIDERS.claude_haiku.name}</option>
+                  <option value="local_qwen" className="bg-slate-900 text-white">{LLM_PROVIDERS.local_qwen.name}</option>
+                </select>
+              </div>
               <button
-                onClick={() => handleAskLifetimeGeneral(['gemini_pro'])}
-                disabled={Boolean(lifetimeLoadingByPerson[evaluation.personId]?.gemini_pro)}
-                className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Ask Gemini</span>
-              </button>
-              <button
-                onClick={() => handleAskLifetimeGeneral(['claude_fable'])}
-                disabled={Boolean(lifetimeLoadingByPerson[evaluation.personId]?.claude_fable)}
-                className="px-3.5 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/45 text-purple-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Ask Fable</span>
-              </button>
-              <button
-                onClick={() => handleAskLifetimeGeneral(['gemini_pro', 'claude_fable'])}
-                disabled={
-                  Boolean(lifetimeLoadingByPerson[evaluation.personId]?.gemini_pro) ||
-                  Boolean(lifetimeLoadingByPerson[evaluation.personId]?.claude_fable)
-                }
+                onClick={() => handleAskLifetimeGeneral()}
+                disabled={Boolean(lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter])}
                 className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Ask Both (Lifetime)</span>
+                {lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter] ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter]
+                    ? 'Synthesizing...'
+                    : 'Run Lifetime Report'}
+                </span>
               </button>
             </div>
           </div>
@@ -3011,8 +2995,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             ].map((q, idx) => (
               <button
                 key={idx}
-                onClick={() => handleAskLifetimeGeneral(['gemini_pro', 'claude_fable'], q)}
-                className="text-left px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 hover:text-emerald-300 transition cursor-pointer"
+                onClick={() => handleAskLifetimeGeneral(q)}
+                disabled={Boolean(lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter])}
+                className="text-left px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 hover:text-emerald-300 transition cursor-pointer disabled:opacity-50"
               >
                 {q.split('?')[0]}{q.includes('?') ? '?' : ''}
               </button>
@@ -3059,243 +3044,164 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           </div>
         )}
 
-        {/* Lifetime AI Report Tabs (Gemini Pro | Claude Fable 5.1) + Follow-Up Thread */}
+        {/* Single Selected Adapter Lifetime AI Report + Follow-Up Thread */}
         {(() => {
           const pid = evaluation.personId;
-          const personReports = lifetimeReportsByPerson[pid] || {};
-          const personLoading = lifetimeLoadingByPerson[pid] || {};
-          const providerId = lifetimeActiveProvider;
-          const report = personReports[providerId];
-          const isLoading = Boolean(personLoading[providerId]);
+          const providerId = lifetimeAdapter;
+          const report = lifetimeReportsByPerson[pid]?.[providerId];
+          const isLoading = Boolean(lifetimeLoadingByPerson[pid]?.[providerId]);
           const isGemini = providerId === 'gemini_pro';
-          const displayName = isGemini ? 'Google Gemini Pro' : 'Claude Fable 5.1 (Phabble)';
+          const isFable = providerId === 'claude_fable';
+          const displayName = LLM_PROVIDERS[providerId]?.name || providerId;
           const followUps = lifetimeFollowUpsByPerson[pid]?.[providerId] || [];
           const isFuLoading = Boolean(lifetimeFollowUpLoadingByPerson[pid]?.[providerId]);
           const fuDraftKey = `lt|${pid}|${providerId}`;
           const fuDraft = lifetimeFollowUpDrafts[fuDraftKey] || '';
-          const companionProvider: DualProviderId = isGemini ? 'claude_fable' : 'gemini_pro';
-          const hasCompanion = Boolean(personReports[companionProvider]?.success);
           const isPromptShown = Boolean(lifetimeExpandedPromptByProvider[providerId]);
 
+          const cardBorderCls = isGemini
+            ? 'border-amber-500/40'
+            : isFable
+            ? 'border-purple-500/40'
+            : 'border-emerald-500/40';
+          const titleColorCls = isGemini
+            ? 'text-amber-300'
+            : isFable
+            ? 'text-purple-300'
+            : 'text-emerald-300';
+          const actionBtnCls = isGemini
+            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+            : isFable
+            ? 'bg-purple-500 hover:bg-purple-400 text-white'
+            : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950';
+          const spinnerColorCls = isGemini
+            ? 'text-amber-400'
+            : isFable
+            ? 'text-purple-400'
+            : 'text-emerald-400';
+
           return (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {(['gemini_pro', 'claude_fable'] as DualProviderId[]).map(tabProv => {
-                  const tRep = personReports[tabProv];
-                  const tLoad = Boolean(personLoading[tabProv]);
-                  const tSelected = lifetimeActiveProvider === tabProv;
-                  const tGem = tabProv === 'gemini_pro';
-                  return (
-                    <button
-                      key={tabProv}
-                      onClick={() => setLifetimeActiveProvider(tabProv)}
-                      className={`text-left px-4 py-3 rounded-xl border transition cursor-pointer flex items-center justify-between gap-3 ${
-                        tSelected
-                          ? tGem
-                            ? 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400/40'
-                            : 'bg-purple-500/15 border-purple-400 ring-1 ring-purple-400/40'
-                          : 'bg-slate-950 border-slate-800 hover:border-slate-600'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className={`text-sm font-extrabold ${tGem ? 'text-amber-300' : 'text-purple-300'}`}>
-                          {tGem ? 'Google Gemini Pro — Lifetime' : 'Claude Fable 5.1 — Lifetime'}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400">
-                          {tLoad
-                            ? 'Synthesizing full life stream...'
-                            : tRep?.success
-                            ? `Delivered in ${(tRep.executionTimeMs / 1000).toFixed(2)}s`
-                            : tRep
-                            ? 'Error'
-                            : 'Ready'}
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
-                        {tLoad ? 'Running...' : tRep?.success ? 'Ready' : tRep ? 'Issue' : 'Not Run'}
-                      </span>
-                    </button>
-                  );
-                })}
+            <div className={`bg-slate-950 border rounded-xl p-4 sm:p-5 space-y-4 ${cardBorderCls}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                <div>
+                  <div className={`text-base font-extrabold ${titleColorCls}`}>
+                    {displayName} &mdash; General Lifetime Report
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400">
+                    {report
+                      ? `Execution: ${(report.executionTimeMs / 1000).toFixed(2)}s${report.tokenTelemetry ? ` • Tokens: ${report.tokenTelemetry.inputTokens.toLocaleString()} in / ${report.tokenTelemetry.outputTokens.toLocaleString()} out` : ''}`
+                      : `Selected Adapter: ${displayName} • Evaluates full life stream (Upcoming First, Past Last + PD sub-windows)`}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {report?.success && (
+                    <>
+                      <button
+                        onClick={() => handleCopyText(`lt-${pid}-${providerId}`, report.answerMarkdown)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedKey === `lt-${pid}-${providerId}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedKey === `lt-${pid}-${providerId}` ? 'Copied' : 'Copy Report'}</span>
+                      </button>
+                      <button
+                        onClick={() =>
+                          setLifetimeExpandedPromptByProvider(prev => ({ ...prev, [providerId]: !prev[providerId] }))
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-amber-400" />
+                        <span>{isPromptShown ? 'Hide Prompt' : 'Prompt Sent'}</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    onClick={() => handleAskLifetimeGeneral()}
+                    disabled={isLoading}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow ${actionBtnCls}`}
+                  >
+                    {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    <span>{isLoading ? 'Synthesizing...' : report ? 'Regenerate Lifetime Report' : 'Generate Lifetime Report'}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className={`bg-slate-950 border rounded-xl p-4 sm:p-5 space-y-4 ${isGemini ? 'border-amber-500/40' : 'border-purple-500/40'}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                  <div>
-                    <div className={`text-base font-extrabold ${isGemini ? 'text-amber-300' : 'text-purple-300'}`}>
-                      {displayName} — General Lifetime Report
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-400">
-                      {report
-                        ? `Execution: ${(report.executionTimeMs / 1000).toFixed(2)}s${report.tokenTelemetry ? ` • Tokens: ${report.tokenTelemetry.inputTokens.toLocaleString()} in / ${report.tokenTelemetry.outputTokens.toLocaleString()} out` : ''}`
-                        : 'Evaluates full life stream (Upcoming First, Past Last + PD sub-windows)'}
-                    </div>
+              {isLoading ? (
+                <div className="py-10 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-300">
+                  <Loader2 className={`w-7 h-7 animate-spin ${spinnerColorCls}`} />
+                  <div className="text-sm font-bold">Analyzing Entire Life Stream ({lifetimeEval.chronologicalAds.length} ADs + PDs)</div>
+                  <div className="text-slate-400 max-w-xl">
+                    Sending complete natal charts + lifetime Vimshottari timeline (Upcoming First, Past Last) to {displayName}...
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {report?.success && (
-                      <>
-                        <button
-                          onClick={() => handleCopyText(`lt-${pid}-${providerId}`, report.answerMarkdown)}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
-                        >
-                          {copiedKey === `lt-${pid}-${providerId}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedKey === `lt-${pid}-${providerId}` ? 'Copied' : 'Copy Report'}</span>
-                        </button>
-                        <button
-                          onClick={() =>
-                            setLifetimeExpandedPromptByProvider(prev => ({ ...prev, [providerId]: !prev[providerId] }))
-                          }
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-amber-400" />
-                          <span>{isPromptShown ? 'Hide Prompt' : 'Prompt Sent'}</span>
-                        </button>
-                      </>
+                </div>
+              ) : report ? (
+                report.success ? (
+                  <div className="space-y-5">
+                    {isPromptShown && (
+                      <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+                        {`${report.systemInstruction}\n\n${report.promptSent}`}
+                      </pre>
                     )}
-                    <button
-                      onClick={() => handleAskLifetimeGeneral([providerId])}
-                      disabled={isLoading}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow ${
-                        isGemini ? 'bg-amber-500 hover:bg-amber-400 text-slate-950' : 'bg-purple-500 hover:bg-purple-400 text-white'
-                      }`}
-                    >
-                      {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                      <span>{isLoading ? 'Synthesizing...' : report ? 'Regenerate Lifetime Report' : 'Generate Lifetime Report'}</span>
-                    </button>
-                  </div>
-                </div>
+                    <div>{renderSimpleMarkdown(report.answerMarkdown)}</div>
 
-                {isLoading ? (
-                  <div className="py-10 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-300">
-                    <Loader2 className={`w-7 h-7 animate-spin ${isGemini ? 'text-amber-400' : 'text-purple-400'}`} />
-                    <div className="text-sm font-bold">Analyzing Entire Life Stream ({lifetimeEval.chronologicalAds.length} ADs + PDs)</div>
-                    <div className="text-slate-400 max-w-xl">
-                      Sending complete natal charts + lifetime Vimshottari timeline (Upcoming First, Past Last) to {displayName}...
-                    </div>
-                  </div>
-                ) : report ? (
-                  report.success ? (
-                    <div className="space-y-5">
-                      {isPromptShown && (
-                        <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
-                          {`${report.systemInstruction}\n\n${report.promptSent}`}
-                        </pre>
-                      )}
-                      <div>{renderSimpleMarkdown(report.answerMarkdown)}</div>
+                    {/* Follow-Up Questions on Lifetime Report */}
+                    <div className="border-t border-slate-800 pt-4 space-y-3">
+                      <div className="text-sm font-extrabold text-emerald-300 flex items-center gap-2">
+                        <MessageSquare className="w-4 h-4" />
+                        <span>Ask Follow-Up on General Lifetime Report ({displayName})</span>
+                      </div>
 
-                      {/* Follow-Up Questions on Lifetime Report */}
-                      <div className="border-t border-slate-800 pt-4 space-y-3">
-                        <div className="text-sm font-extrabold text-emerald-300 flex items-center gap-2">
-                          <MessageSquare className="w-4 h-4" />
-                          <span>Ask Follow-Up on General Lifetime Report</span>
-                        </div>
-
-                        {followUps.length > 0 && (
-                          <div className="space-y-2.5">
-                            {followUps.map((t, tIdx) => (
-                              <div key={t.id} className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-2">
-                                <div className="flex items-center justify-between text-xs font-bold text-amber-200 border-b border-slate-800/80 pb-1.5">
-                                  <span>Follow-Up Q{tIdx + 1}: {t.question}</span>
-                                  <span className="text-[11px] font-mono text-slate-500">{t.createdAt}</span>
-                                </div>
-                                {t.result.success ? (
-                                  <div>{renderSimpleMarkdown(t.result.answerMarkdown)}</div>
-                                ) : (
-                                  <div className="text-xs text-rose-300">{t.result.error}</div>
-                                )}
+                      {followUps.length > 0 && (
+                        <div className="space-y-2.5">
+                          {followUps.map((t, tIdx) => (
+                            <div key={t.id} className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-2">
+                              <div className="flex items-center justify-between text-xs font-bold text-amber-200 border-b border-slate-800/80 pb-1.5">
+                                <span>Follow-Up Q{tIdx + 1}: {t.question}</span>
+                                <span className="text-[11px] font-mono text-slate-500">{t.createdAt}</span>
                               </div>
-                            ))}
-                          </div>
-                        )}
-
-                        <div className="flex flex-col lg:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={fuDraft}
-                            onChange={(e) => setLifetimeFollowUpDrafts(prev => ({ ...prev, [fuDraftKey]: e.target.value }))}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !isFuLoading && fuDraft.trim()) {
-                                handleAskLifetimeFollowUp([providerId], fuDraft, fuDraftKey);
-                              }
-                            }}
-                            placeholder="Ask a follow-up comparing percentages, PD windows, or specific life events..."
-                            className="flex-1 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
-                          />
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              onClick={() => handleAskLifetimeFollowUp([providerId], fuDraft, fuDraftKey)}
-                              disabled={isFuLoading || !fuDraft.trim()}
-                              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                            >
-                              {isFuLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                              <span>Ask Follow-Up</span>
-                            </button>
-                            {hasCompanion && (
-                              <button
-                                onClick={() => handleAskLifetimeFollowUp(['gemini_pro', 'claude_fable'], fuDraft, fuDraftKey)}
-                                disabled={isFuLoading || !fuDraft.trim()}
-                                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                                <span>Ask Both</span>
-                              </button>
-                            )}
-                          </div>
+                              {t.result.success ? (
+                                <div>{renderSimpleMarkdown(t.result.answerMarkdown)}</div>
+                              ) : (
+                                <div className="text-xs text-rose-300">{t.result.error}</div>
+                              )}
+                            </div>
+                          ))}
                         </div>
+                      )}
+
+                      <div className="flex flex-col lg:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={fuDraft}
+                          onChange={(e) => setLifetimeFollowUpDrafts(prev => ({ ...prev, [fuDraftKey]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !isFuLoading && fuDraft.trim()) {
+                              handleAskLifetimeFollowUp(providerId, fuDraft, fuDraftKey);
+                            }
+                          }}
+                          placeholder="Ask a follow-up comparing percentages, PD windows, or specific life events..."
+                          className="flex-1 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                        />
+                        <button
+                          onClick={() => handleAskLifetimeFollowUp(providerId, fuDraft, fuDraftKey)}
+                          disabled={isFuLoading || !fuDraft.trim()}
+                          className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {isFuLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                          <span>Ask Follow-Up</span>
+                        </button>
                       </div>
                     </div>
-                  ) : (
-                    <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-3">
-                      {report.error}
-                    </div>
-                  )
+                  </div>
                 ) : (
-                  <div className="py-8 text-center text-xs text-slate-400">
-                    Click a preset question above (Marriage, Buying a House, Entire-Life Watch-Out) or <strong className="text-emerald-300">Generate Lifetime Report</strong> to run the entire-life natal analysis.
+                  <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-3">
+                    {report.error}
                   </div>
-                )}
-              </div>
-
-              {/* Alternate Engine Runner for Lifetime Section */}
-              <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Alternate Engine Runner (Lifetime General Report)
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={extraProvider}
-                      onChange={(e) => setExtraProvider(e.target.value as LLMProviderId)}
-                      className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-200 cursor-pointer"
-                    >
-                      <option value="claude_sonnet">{LLM_PROVIDERS.claude_sonnet.name}</option>
-                      <option value="claude_haiku">{LLM_PROVIDERS.claude_haiku.name}</option>
-                      <option value="local_qwen">{LLM_PROVIDERS.local_qwen.name}</option>
-                      <option value="gemini_pro">{LLM_PROVIDERS.gemini_pro.name}</option>
-                      <option value="claude_fable">{LLM_PROVIDERS.claude_fable.name}</option>
-                    </select>
-                    <button
-                      onClick={handleRunLifetimeExtraProvider}
-                      disabled={isRunningLifetimeExtra}
-                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      {isRunningLifetimeExtra ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-emerald-400" />}
-                      <span>{isRunningLifetimeExtra ? 'Synthesizing...' : 'Run Selected Engine'}</span>
-                    </button>
-                  </div>
+                )
+              ) : (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  Choose your adapter above and click a preset question (Marriage, Buying a House, Entire-Life Watch-Out) or <strong className="text-emerald-300">Run Lifetime Report</strong>.
                 </div>
-                {lifetimeExtraResult && (
-                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs border-b border-slate-800 pb-1.5">
-                      <span className="font-bold text-emerald-300">
-                        {lifetimeExtraResult.success ? `Lifetime Alternate Report — ${lifetimeExtraResult.modelUsed}` : 'Engine Issue'}
-                      </span>
-                      <span className="text-slate-400 font-mono">{(lifetimeExtraResult.executionTimeMs / 1000).toFixed(2)}s</span>
-                    </div>
-                    {lifetimeExtraResult.success ? renderSimpleMarkdown(lifetimeExtraResult.answerMarkdown) : <div className="text-xs text-rose-300">{lifetimeExtraResult.error}</div>}
-                  </div>
-                )}
-              </div>
+              )}
             </div>
           );
         })()}

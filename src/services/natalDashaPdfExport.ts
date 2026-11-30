@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import {
+  LifetimeNatalEvaluation,
   NATAL_ASPECT_ORDER,
   NATAL_ASPECT_SPECS,
   NatalAspectId,
@@ -42,6 +43,10 @@ export interface NatalDashaPdfExportInput {
   followUpsBySlot: NatalDashaFollowUpsBySlotMap;
   extraProviderResult?: NatalDashaAiSynthesisResult | null;
   activeReportLevel?: NatalDashaPdfLevelKey;
+  lifetimeEval?: LifetimeNatalEvaluation;
+  lifetimeReports?: Partial<Record<NatalDashaDualProviderId, NatalDashaAiSynthesisResult>>;
+  lifetimeFollowUps?: Partial<Record<NatalDashaDualProviderId, NatalDashaPdfFollowUpTurn[]>>;
+  lifetimeQuestion?: string;
 }
 
 export interface NatalDashaSinglePdfInput {
@@ -1049,7 +1054,11 @@ export function buildNatalDashaCompletePdfDoc(input: NatalDashaPdfExportInput): 
     reportsBySlot,
     followUpsBySlot,
     extraProviderResult,
-    activeReportLevel = 'ad'
+    activeReportLevel = 'ad',
+    lifetimeEval,
+    lifetimeReports,
+    lifetimeFollowUps,
+    lifetimeQuestion
   } = input;
 
   const writer = new PdfLayoutWriter();
@@ -1572,6 +1581,67 @@ export function buildNatalDashaCompletePdfDoc(input: NatalDashaPdfExportInput): 
     writer.y += 16;
   }
 
+  // =========================================================================
+  // FINAL SECTION: LIFETIME GENERAL NATAL PREDICTIONS (UPCOMING FIRST, PAST LAST)
+  // =========================================================================
+  if (lifetimeEval) {
+    writer.renderSectionHeading(
+      'LIFETIME GENERAL NATAL PREDICTIONS (ENTIRE LIFE STREAM)',
+      'All Natal Artifacts | Upcoming First, Past Last | PD Sub-Windows'
+    );
+
+    const catLabels: Array<{ id: 'marriage' | 'house' | 'watchout'; title: string; metric: string }> = [
+      { id: 'marriage', title: 'Top 4 Marriage & Partnership Windows', metric: 'Possibility %' },
+      { id: 'house', title: 'Top 4 Buying a House / Property Windows', metric: 'Possibility %' },
+      { id: 'watchout', title: 'Top 4 Entire-Life Watch-Out Periods', metric: 'Risk %' }
+    ];
+
+    for (const c of catLabels) {
+      const list = lifetimeEval.top4WithPastLast[c.id] || [];
+      if (list.length === 0) continue;
+      writer.renderRichParagraph(`**${c.title}** (Upcoming/Active ranked first by %; Past/Elapsed ranked last):`, writer.margin, writer.contentWidth, {
+        fontSize: 8.2,
+        lineHeight: 3.9,
+        baseColor: COLORS.slate950
+      });
+      const rows = list.map((w, idx) => {
+        const st = w.horizon === 'active' ? 'ACTIVE' : w.horizon === 'upcoming' ? 'UPCOMING' : 'PAST (LAST)';
+        const pdTxt = w.topPds
+          .map(p => `PD#${p.pdIndex} ${p.pdLord} (${p.startDate}..${p.endDate}, ${p.score}%)`)
+          .join('\n');
+        return [
+          `#${idx + 1}\n${st}`,
+          `${w.mdLord} MD > ${w.adLord} AD\n${w.startDate} to ${w.endDate}`,
+          `${w.score}%`,
+          pdTxt || '-',
+          `${w.sambandhaLabel}\n${w.rationale}`
+        ];
+      });
+      writer.renderTable(['Rank', 'MD > AD Window', c.metric, 'Top PD Sub-Windows', 'Natal Proof'], rows, {
+        colWeights: [11, 21, 9, 27, 32],
+        fontSize: 6.9,
+        headerBg: COLORS.slate100,
+        headerText: COLORS.slate950
+      });
+    }
+
+    if (lifetimeReports) {
+      for (const providerId of ['gemini_pro', 'claude_fable'] as NatalDashaDualProviderId[]) {
+        const lRep = lifetimeReports[providerId];
+        const lFups = lifetimeFollowUps?.[providerId] || [];
+        if (!lRep && lFups.length === 0) continue;
+        renderAiReportAndFollowUps(writer, {
+          levelLabel: 'General Lifetime Natal Reading (All Life Stream)',
+          dateSpan: 'Full Life (Upcoming First, Past Last)',
+          providerId,
+          report: lRep,
+          followUps: lFups,
+          defaultFocusQuestion: lifetimeQuestion
+        });
+      }
+    }
+  }
+
   applyHeadersAndFooters(
     writer,
     `${evaluation.personId} | ${mdLord} MD > ${adLord} AD`,
@@ -1708,5 +1778,110 @@ export function exportSingleNatalDashaReportPdf(input: NatalDashaSinglePdfInput)
   const levelTag = input.levelKey.toUpperCase();
   const filename = `${input.evaluation.personId}_${input.evaluation.selectedMd.cleanMdLord}_${input.evaluation.selectedAd.cleanAdLord}_${levelTag}_${provTag}_Natal_Report_${ts}.pdf`;
   doc.save(filename);
+  return filename;
+}
+
+export function exportLifetimeGeneralReportPdf(input: {
+  evaluation: NatalDashaPromiseEvaluation;
+  profile?: Partial<NatalPersonProfileInput>;
+  lifetimeEval: LifetimeNatalEvaluation;
+  providerId: NatalDashaDualProviderId;
+  report?: NatalDashaAiSynthesisResult;
+  followUps: NatalDashaPdfFollowUpTurn[];
+  question?: string;
+}): string {
+  const { evaluation, profile, lifetimeEval, providerId, report, followUps, question } = input;
+  const writer = new PdfLayoutWriter();
+  const provName = providerDisplayName(providerId);
+  const generatedAt = new Date().toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+
+  writer.doc.setFillColor(...COLORS.slate950);
+  writer.doc.roundedRect(writer.margin, writer.y, writer.contentWidth, 22, 1.8, 1.8, 'F');
+  writer.doc.setFillColor(...COLORS.emerald500);
+  writer.doc.rect(writer.margin, writer.y, 3, 22, 'F');
+
+  writer.doc.setFont('helvetica', 'bold');
+  writer.doc.setFontSize(12.2);
+  writer.doc.setTextColor(...COLORS.white);
+  writer.doc.text(pdfSafe(`LIFETIME GENERAL NATAL PREDICTIONS - ${provName.toUpperCase()}`), writer.margin + 6, writer.y + 8);
+
+  writer.doc.setFont('helvetica', 'normal');
+  writer.doc.setFontSize(7.8);
+  writer.doc.setTextColor(167, 243, 208);
+  writer.doc.text(
+    pdfSafe(`${evaluation.personId}${profile?.person_name ? ` (${profile.person_name})` : ''}  |  All Natal Artifacts Only  |  Upcoming First, Past Last`),
+    writer.margin + 6,
+    writer.y + 13.8
+  );
+
+  writer.doc.setFontSize(7.1);
+  writer.doc.setTextColor(203, 213, 225);
+  writer.doc.text(
+    pdfSafe(`Lagna: ${evaluation.lagnaSign} | Rashi: ${evaluation.moonSign} | Zero Transits | ${followUps.length} Follow-Up(s)`),
+    writer.margin + 6,
+    writer.y + 18.8
+  );
+  writer.y += 26;
+
+  writer.renderSectionHeading(
+    '1. TOP 4 RANKED LIFETIME WINDOWS (UPCOMING FIRST, PAST LAST + PD SUB-WINDOWS)',
+    `Reference Date: ${lifetimeEval.referenceDateIso}`
+  );
+
+  const cats: Array<{ id: 'marriage' | 'house' | 'watchout'; title: string; metric: string }> = [
+    { id: 'marriage', title: 'Marriage & Partnership', metric: 'Possibility %' },
+    { id: 'house', title: 'Buying a House / Property', metric: 'Possibility %' },
+    { id: 'watchout', title: 'Entire-Life Watch-Out Windows', metric: 'Risk %' }
+  ];
+  for (const c of cats) {
+    const rows = (lifetimeEval.top4WithPastLast[c.id] || []).map((w, idx) => [
+      `#${idx + 1} (${w.horizon === 'active' ? 'ACTIVE' : w.horizon === 'upcoming' ? 'UPCOMING' : 'PAST LAST'})`,
+      `${w.mdLord} MD > ${w.adLord} AD\n${w.startDate}..${w.endDate}`,
+      `${w.score}%`,
+      w.topPds.map(p => `PD#${p.pdIndex} ${p.pdLord} (${p.startDate}..${p.endDate}, ${p.score}%)`).join('\n') || '-',
+      w.rationale
+    ]);
+    writer.renderRichParagraph(`**${c.title}**`, writer.margin, writer.contentWidth, { fontSize: 8.1, lineHeight: 3.8, baseColor: COLORS.slate950 });
+    writer.renderTable(['Rank & Status', 'MD > AD Window', c.metric, 'Top PD Sub-Windows', 'Natal Proof'], rows, {
+      colWeights: [15, 20, 9, 26, 30],
+      fontSize: 6.9,
+      headerBg: COLORS.slate100,
+      headerText: COLORS.slate950
+    });
+  }
+
+  if (report || followUps.length > 0) {
+    writer.renderSectionHeading(
+      `2. ${provName.toUpperCase()} LIFETIME REPORT & FOLLOW-UP Q&As`,
+      question?.trim() ? `Question: ${question.trim()}` : 'General Life Blueprint'
+    );
+    renderAiReportAndFollowUps(writer, {
+      levelLabel: 'General Lifetime Natal Reading',
+      dateSpan: 'Entire Life Stream (Upcoming First, Past Last)',
+      providerId,
+      report,
+      followUps,
+      defaultFocusQuestion: question
+    });
+  }
+
+  applyHeadersAndFooters(
+    writer,
+    `${evaluation.personId} | Lifetime General Natal Predictions | ${provName}`,
+    `Purely Natal Synthesis (Zero Gochara Transits) | ${generatedAt}`,
+    `${evaluation.personId} | Lifetime`
+  );
+
+  const ts = createReportFilenameTimestamp();
+  const provTag = providerId === 'gemini_pro' ? 'Gemini' : 'Claude-Fable';
+  const filename = `${evaluation.personId}_Lifetime_General_Natal_${provTag}_${ts}.pdf`;
+  writer.doc.save(filename);
   return filename;
 }

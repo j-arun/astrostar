@@ -1719,3 +1719,468 @@ export function evaluateNatalDashaPromise(params: {
     }
   };
 }
+
+export type LifetimeCategoryId = 'marriage' | 'house' | 'watchout' | 'career' | 'finance';
+
+export interface LifetimePdSubWindow {
+  pdIndex: number;
+  pdLord: string;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  score: number;
+  horizon: 'active' | 'upcoming' | 'past';
+  isPast: boolean;
+  headline: string;
+}
+
+export interface LifetimeWindowCandidate {
+  category: LifetimeCategoryId;
+  mdIndex: number;
+  adIndex: number;
+  mdLord: string;
+  adLord: string;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  score: number;
+  horizon: 'active' | 'upcoming' | 'past';
+  isPast: boolean;
+  sambandhaLabel: string;
+  rationale: string;
+  vargaNote: string;
+  topPds: LifetimePdSubWindow[];
+  aspectScores: Record<NatalAspectId, number>;
+  houseScore: number;
+  watchOutScore: number;
+}
+
+export interface LifetimeChronologicalAdSummary {
+  mdIndex: number;
+  adIndex: number;
+  mdLord: string;
+  adLord: string;
+  startDate: string;
+  endDate: string;
+  horizon: 'active' | 'upcoming' | 'past';
+  isPast: boolean;
+  sambandhaLabel: string;
+  marriageScore: number;
+  houseScore: number;
+  careerScore: number;
+  financeScore: number;
+  watchOutScore: number;
+  topMarriagePds: LifetimePdSubWindow[];
+  topHousePds: LifetimePdSubWindow[];
+  topWatchOutPds: LifetimePdSubWindow[];
+}
+
+export interface LifetimeNatalEvaluation {
+  personId: string;
+  referenceDateIso: string;
+  houseBaselineScore: number;
+  houseBaselineSummary: string;
+  watchOutBaselineSummary: string;
+  rankedByCategory: Record<LifetimeCategoryId, LifetimeWindowCandidate[]>;
+  top4WithPastLast: Record<LifetimeCategoryId, LifetimeWindowCandidate[]>;
+  chronologicalAds: LifetimeChronologicalAdSummary[];
+}
+
+function getD4PropertySupport(
+  lord: PlanetD1Summary,
+  vargas: Record<string, VargaChartDef>
+): { bonus: number; note: string } {
+  let bonus = 0;
+  const parts: string[] = [];
+
+  if (lord.ownedHousesL.includes(4)) {
+    bonus += 10;
+    parts.push(`owns L4`);
+  }
+  if (lord.ownedHousesL.includes(2) || lord.ownedHousesL.includes(11)) {
+    bonus += 5;
+    parts.push(`owns L${lord.ownedHousesL.filter(h => h === 2 || h === 11).join('/L')}`);
+  }
+  if (lord.hLagna === 4) {
+    bonus += 9;
+    parts.push(`occupies L4`);
+  } else if (lord.hLagna === 11 || lord.hLagna === 2 || lord.hLagna === 9) {
+    bonus += 4;
+    parts.push(`placed in L${lord.hLagna}`);
+  }
+  if (lord.aspectTargetsL.includes(4)) {
+    bonus += 5;
+    parts.push(`aspects L4`);
+  }
+  if (lord.planet === 'Mars' || lord.planet === 'Venus' || lord.planet === 'Moon') {
+    bonus += 5;
+    parts.push(`property karaka ${lord.planet}`);
+  }
+
+  const d4 = vargas['D4'];
+  let d4Note = '';
+  if (d4) {
+    const seat = d4.houses.find(h => h.planets.some(p => cleanNatalPlanetName(p) === lord.planet));
+    if (seat) {
+      const vSignIdx = getSignIdxFromAny(seat.sign, 1);
+      const vDig = getSignDignity(lord.planet, vSignIdx);
+      if (vDig === 'Exalted' || vDig === 'Own') {
+        bonus += 8;
+        d4Note = `D4 H${seat.house}(${vDig})`;
+      } else if (vDig === 'Debilitated') {
+        bonus -= 6;
+        d4Note = `D4 H${seat.house}(Debil)`;
+      } else if ([1, 4, 5, 7, 9, 10, 11].includes(seat.house)) {
+        bonus += 4;
+        d4Note = `D4 H${seat.house}`;
+      } else {
+        d4Note = `D4 H${seat.house}`;
+      }
+      parts.push(d4Note);
+    }
+  }
+
+  return { bonus, note: parts.join(' | ') || d4Note || `D9 H${lord.d9House}` };
+}
+
+function getWatchOutMetrics(
+  lord: PlanetD1Summary,
+  healthScore: number,
+  litScore: number,
+  financeScore: number,
+  sambandha?: DashaSambandhaInfo
+): { riskScore: number; reasons: string[] } {
+  const lowestSafety = Math.min(healthScore, litScore, Math.round((healthScore + litScore + financeScore) / 3));
+  let riskScore = Math.max(24, Math.min(92, 108 - lowestSafety));
+  const reasons: string[] = [];
+
+  if ([6, 8, 12].includes(lord.hLagna)) {
+    riskScore += 6;
+    reasons.push(`${lord.planet} sits in Dusthana L${lord.hLagna}`);
+  }
+  const dustOwned = lord.ownedHousesL.filter(h => [6, 8, 12].includes(h));
+  if (dustOwned.length > 0) {
+    riskScore += 5;
+    reasons.push(`owns L${dustOwned.join('/L')}`);
+  }
+  if (lord.ownedHousesL.some(h => h === 2 || h === 7)) {
+    riskScore += 3;
+    reasons.push(`Maraka L2/L7 sensitivity`);
+  }
+  if (lord.isDebilitated && !lord.hasNeechaBhanga) {
+    riskScore += 7;
+    reasons.push(`Debilitated without NB`);
+  }
+  if (lord.isCombust) {
+    riskScore += 5;
+    reasons.push(`Combust`);
+  }
+  if (sambandha?.patternTone === 'Testing-6/8') {
+    riskScore += 8;
+    reasons.push(`6/8 Shadashtaka tension`);
+  } else if (sambandha?.patternTone === 'Friction-2/12') {
+    riskScore += 5;
+    reasons.push(`2/12 Dwirdwadasha drain`);
+  }
+
+  riskScore = Math.max(22, Math.min(95, riskScore));
+  return {
+    riskScore,
+    reasons: reasons.length > 0 ? reasons : [`H:${healthScore}% / Lit:${litScore}% caution monitor`]
+  };
+}
+
+function classifyHorizon(startDate: string, endDate: string, todayIso: string): {
+  horizon: 'active' | 'upcoming' | 'past';
+  isPast: boolean;
+} {
+  if (endDate < todayIso) return { horizon: 'past', isPast: true };
+  if (startDate <= todayIso && endDate >= todayIso) return { horizon: 'active', isPast: false };
+  return { horizon: 'upcoming', isPast: false };
+}
+
+function compareUpcomingFirstThenPct<T extends { isPast: boolean; score: number; startDate: string }>(
+  a: T,
+  b: T
+): number {
+  if (a.isPast !== b.isPast) return a.isPast ? 1 : -1;
+  if (b.score !== a.score) return b.score - a.score;
+  return a.startDate.localeCompare(b.startDate);
+}
+
+function pickTop4UpcomingFirstPastLast(sortedList: LifetimeWindowCandidate[]): LifetimeWindowCandidate[] {
+  const upcomingOrActive = sortedList.filter(item => !item.isPast);
+  const past = sortedList.filter(item => item.isPast);
+
+  if (upcomingOrActive.length === 0) {
+    return past.slice(0, 4);
+  }
+  if (past.length === 0) {
+    return upcomingOrActive.slice(0, 4);
+  }
+  // Always keep Upcoming/Active periods FIRST (up to 3), and place top Past/Elapsed period LAST in Top 4
+  const topUpcoming = upcomingOrActive.slice(0, 3);
+  const remaining = Math.max(1, 4 - topUpcoming.length);
+  return [...topUpcoming, ...past.slice(0, remaining)];
+}
+
+/**
+ * Evaluates ALL Mahadashas -> Antardashas -> Pratyantardashas across the entire Vimshottari
+ * life-stream using strictly natal artifacts (ZERO Gochara transits).
+ * Enforces: Upcoming/Active periods ordered FIRST by %, Past/Elapsed periods ordered LAST by %.
+ */
+export function evaluateLifetimeNatalWindows(
+  evaluation: NatalDashaPromiseEvaluation,
+  dashaTree: NatalMdOption[],
+  todayIsoArg?: string
+): LifetimeNatalEvaluation {
+  const todayIso = todayIsoArg || new Date().toISOString().slice(0, 10);
+  const isPiiStripped = Boolean(evaluation.profile.is_pii_stripped || String(evaluation.personId).startsWith('NV1-'));
+  const redactBirthBoundary = isPiiStripped && evaluation.profile.redact_birth_boundary !== false;
+
+  const planets = evaluation.planetsD1;
+  const vargas = evaluation.vargas;
+  const base = evaluation.baselineAspects;
+
+  const houseBaselineScore = Math.max(
+    24,
+    Math.min(95, Math.round(base.family.score * 0.65 + base.finance.score * 0.35))
+  );
+  const houseBaselineSummary = `L4/L2/L11 Property Baseline: ${houseBaselineScore}% (Family ${base.family.score}% + Finance ${base.finance.score}% | Vargas D4/D2/D11)`;
+  const watchOutBaselineSummary = `Health ${base.health.score}% • Litigations ${base.litigations.score}% — highest caution triggers during Dusthana (L6/L8/L12) or 6/8 & 2/12 corridors.`;
+
+  const allByCategory: Record<LifetimeCategoryId, LifetimeWindowCandidate[]> = {
+    marriage: [],
+    house: [],
+    watchout: [],
+    career: [],
+    finance: []
+  };
+  const chronologicalAds: LifetimeChronologicalAdSummary[] = [];
+
+  for (const md of dashaTree) {
+    const mdSum = planets[md.cleanMdLord] || planets['Venus'];
+    const mdAspectMap = {} as Record<NatalAspectId, AspectPeriodEval>;
+    for (const aspectId of NATAL_ASPECT_ORDER) {
+      mdAspectMap[aspectId] = evaluateAspectForLord(aspectId, mdSum, base[aspectId].score, vargas);
+    }
+    const mdHouseBonus = getD4PropertySupport(mdSum, vargas);
+
+    for (const ad of md.antardashas) {
+      const adSum = planets[ad.cleanAdLord] || planets['Saturn'];
+      const sambandha = getMutualSambandha(mdSum, adSum);
+
+      const adAspectMap = {} as Record<NatalAspectId, AspectPeriodEval>;
+      for (const aspectId of NATAL_ASPECT_ORDER) {
+        const blended = Math.round((base[aspectId].score + mdAspectMap[aspectId].score) / 2);
+        adAspectMap[aspectId] = evaluateAspectForLord(aspectId, adSum, blended, vargas, mdSum, sambandha);
+      }
+
+      const adHouseSupport = getD4PropertySupport(adSum, vargas);
+      const rawHouseScore = Math.round(
+        adAspectMap.family.score * 0.55 +
+        adAspectMap.finance.score * 0.30 +
+        houseBaselineScore * 0.15 +
+        (adHouseSupport.bonus * 0.45) +
+        (mdHouseBonus.bonus * 0.20)
+      );
+      const adHouseScore = Math.max(20, Math.min(95, rawHouseScore));
+
+      // Refine marriage score slightly with D9/D7/L7/Venus emphasis
+      const d9MarriageBoost =
+        (adSum.ownedHousesL.includes(7) || adSum.hLagna === 7 || adSum.aspectTargetsL.includes(7) ? 4 : 0) +
+        (adSum.planet === 'Venus' || adSum.planet === 'Jupiter' ? 3 : 0);
+      const adMarriageScore = Math.max(20, Math.min(95, adAspectMap.love.score + d9MarriageBoost));
+
+      const adWatch = getWatchOutMetrics(
+        adSum,
+        adAspectMap.health.score,
+        adAspectMap.litigations.score,
+        adAspectMap.finance.score,
+        sambandha
+      );
+
+      const adMaskedStart =
+        redactBirthBoundary && md.index === 1 && ad.index === 1 ? '[BIRTH_ORIGIN]' : ad.startDate;
+      const adHorizonInfo = classifyHorizon(ad.startDate, ad.endDate, todayIso);
+
+      // Score all 9 PDs inside this AD across every category
+      const pdsByCat: Record<LifetimeCategoryId, LifetimePdSubWindow[]> = {
+        marriage: [],
+        house: [],
+        watchout: [],
+        career: [],
+        finance: []
+      };
+
+      for (const pd of ad.pds) {
+        const pdSum = planets[pd.cleanPdLord] || planets['Sun'];
+        const linkToAd = getMutualSambandha(adSum, pdSum);
+        const pdAspectMap = {} as Record<NatalAspectId, AspectPeriodEval>;
+        for (const aspectId of NATAL_ASPECT_ORDER) {
+          const blendedPd = Math.round(adAspectMap[aspectId].score * 0.55 + base[aspectId].score * 0.45);
+          pdAspectMap[aspectId] = evaluateAspectForLord(aspectId, pdSum, blendedPd, vargas, adSum, linkToAd);
+        }
+
+        const pdHouseSupp = getD4PropertySupport(pdSum, vargas);
+        const pdHouseScore = Math.max(
+          20,
+          Math.min(
+            95,
+            Math.round(
+              pdAspectMap.family.score * 0.5 +
+              pdAspectMap.finance.score * 0.28 +
+              adHouseScore * 0.22 +
+              pdHouseSupp.bonus * 0.45
+            )
+          )
+        );
+        const pdMarBoost =
+          (pdSum.ownedHousesL.includes(7) || pdSum.hLagna === 7 || pdSum.aspectTargetsL.includes(7) ? 4 : 0) +
+          (pdSum.planet === 'Venus' || pdSum.planet === 'Jupiter' ? 3 : 0);
+        const pdMarriageScore = Math.max(20, Math.min(95, pdAspectMap.love.score + pdMarBoost));
+        const pdWatch = getWatchOutMetrics(
+          pdSum,
+          pdAspectMap.health.score,
+          pdAspectMap.litigations.score,
+          pdAspectMap.finance.score,
+          linkToAd
+        );
+
+        const pdStartDisplay =
+          redactBirthBoundary && md.index === 1 && ad.index === 1 && pd.index === 1 ? '[BIRTH_ORIGIN]' : pd.startDate;
+        const pdH = classifyHorizon(pd.startDate, pd.endDate, todayIso);
+
+        const pushPd = (cat: LifetimeCategoryId, score: number, headline: string) => {
+          pdsByCat[cat].push({
+            pdIndex: pd.index,
+            pdLord: pdSum.planet,
+            startDate: pdStartDisplay,
+            endDate: pd.endDate,
+            totalDays: pd.totalDays,
+            score,
+            horizon: pdH.horizon,
+            isPast: pdH.isPast,
+            headline
+          });
+        };
+
+        pushPd('marriage', pdMarriageScore, pdAspectMap.love.verdict);
+        pushPd('house', pdHouseScore, `D4/L4 cue: ${pdHouseSupp.note}`);
+        pushPd('watchout', pdWatch.riskScore, pdWatch.reasons.join('; '));
+        pushPd('career', pdAspectMap.career.score, pdAspectMap.career.verdict);
+        pushPd('finance', pdAspectMap.finance.score, pdAspectMap.finance.verdict);
+      }
+
+      for (const cat of ['marriage', 'house', 'watchout', 'career', 'finance'] as LifetimeCategoryId[]) {
+        pdsByCat[cat].sort(compareUpcomingFirstThenPct);
+      }
+
+      const aspectScores: Record<NatalAspectId, number> = {
+        career: adAspectMap.career.score,
+        finance: adAspectMap.finance.score,
+        love: adMarriageScore,
+        family: adAspectMap.family.score,
+        health: adAspectMap.health.score,
+        litigations: adAspectMap.litigations.score
+      };
+
+      const pushAd = (
+        cat: LifetimeCategoryId,
+        score: number,
+        rationale: string,
+        vargaNote: string
+      ) => {
+        allByCategory[cat].push({
+          category: cat,
+          mdIndex: md.index,
+          adIndex: ad.index,
+          mdLord: mdSum.planet,
+          adLord: adSum.planet,
+          startDate: adMaskedStart,
+          endDate: ad.endDate,
+          totalDays: ad.totalDays,
+          score,
+          horizon: adHorizonInfo.horizon,
+          isPast: adHorizonInfo.isPast,
+          sambandhaLabel: `${sambandha.patternLabel} (${sambandha.friendshipLabel})`,
+          rationale,
+          vargaNote,
+          topPds: pdsByCat[cat].slice(0, 3),
+          aspectScores,
+          houseScore: adHouseScore,
+          watchOutScore: adWatch.riskScore
+        });
+      };
+
+      pushAd(
+        'marriage',
+        adMarriageScore,
+        adAspectMap.love.rationale,
+        `D9 H${adSum.d9House} ${adSum.d9Sign}${adSum.isVargottama ? ' (Vargottama)' : ''}`
+      );
+      pushAd(
+        'house',
+        adHouseScore,
+        `${adSum.planet} (L${adSum.hLagna}/M${adSum.hMoon}, ${adSum.dignity || 'Neutral'}): ${adHouseSupport.note}. Family ${adAspectMap.family.score}% | Finance ${adAspectMap.finance.score}%.`,
+        adHouseSupport.note
+      );
+      pushAd(
+        'watchout',
+        adWatch.riskScore,
+        `${mdSum.planet}-${adSum.planet} (${sambandha.patternLabel}): ${adWatch.reasons.join(' | ')}.`,
+        `Health ${adAspectMap.health.score}% | Litigations ${adAspectMap.litigations.score}%`
+      );
+      pushAd(
+        'career',
+        adAspectMap.career.score,
+        adAspectMap.career.rationale,
+        `D10 / L10 alignment (${sambandha.patternLabel})`
+      );
+      pushAd(
+        'finance',
+        adAspectMap.finance.score,
+        adAspectMap.finance.rationale,
+        `D2/D11/L2-L11 (${sambandha.patternLabel})`
+      );
+
+      chronologicalAds.push({
+        mdIndex: md.index,
+        adIndex: ad.index,
+        mdLord: mdSum.planet,
+        adLord: adSum.planet,
+        startDate: adMaskedStart,
+        endDate: ad.endDate,
+        horizon: adHorizonInfo.horizon,
+        isPast: adHorizonInfo.isPast,
+        sambandhaLabel: sambandha.patternLabel,
+        marriageScore: adMarriageScore,
+        houseScore: adHouseScore,
+        careerScore: adAspectMap.career.score,
+        financeScore: adAspectMap.finance.score,
+        watchOutScore: adWatch.riskScore,
+        topMarriagePds: pdsByCat.marriage.slice(0, 2),
+        topHousePds: pdsByCat.house.slice(0, 2),
+        topWatchOutPds: pdsByCat.watchout.slice(0, 2)
+      });
+    }
+  }
+
+  const top4WithPastLast = {} as Record<LifetimeCategoryId, LifetimeWindowCandidate[]>;
+  for (const cat of ['marriage', 'house', 'watchout', 'career', 'finance'] as LifetimeCategoryId[]) {
+    allByCategory[cat].sort(compareUpcomingFirstThenPct);
+    top4WithPastLast[cat] = pickTop4UpcomingFirstPastLast(allByCategory[cat]);
+  }
+
+  return {
+    personId: evaluation.personId,
+    referenceDateIso: todayIso,
+    houseBaselineScore,
+    houseBaselineSummary,
+    watchOutBaselineSummary,
+    rankedByCategory: allByCategory,
+    top4WithPastLast,
+    chronologicalAds
+  };
+}
+

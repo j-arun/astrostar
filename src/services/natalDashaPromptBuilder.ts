@@ -17,16 +17,19 @@ import { persistLLMPromptLog } from '../services/llm/adapters';
 import { getPreferredGeminiModel } from '../services/llm/geminiModels';
 import { LLM_PROVIDERS, LLMProviderId } from '../services/llm/types';
 import {
+  LifetimeNatalEvaluation,
+  LifetimeWindowCandidate,
   NATAL_ASPECT_ORDER,
   NATAL_ASPECT_SPECS,
   NatalAspectId,
   NatalDashaPromiseEvaluation,
+  NatalMdOption,
   NatalPlacementRow,
   cleanNatalPlanetName,
   cleanNatalSignName
 } from './natalDashaPromiseEngine';
 
-export type NatalDashaLevelScope = 'md' | 'ad' | 'pd' | 'all_levels';
+export type NatalDashaLevelScope = 'md' | 'ad' | 'pd' | 'all_levels' | 'general_lifetime';
 
 export interface NatalDashaPromptResult {
   prompt: string;
@@ -592,6 +595,292 @@ export function buildNatalDashaFollowUpPrompt(params: {
     ...baseResult,
     prompt: fullPrompt,
     sectionSummary,
+    charCount: fullPrompt.length,
+    approxTokens: Math.round(fullPrompt.length / 4),
+    zeroTransitsVerified:
+      !fullPrompt.includes('[LUNAR]') && !fullPrompt.includes('[TRIGGER WINDOWS]') && !fullPrompt.includes('GOCHARA')
+  };
+}
+
+function formatLifetimeCandidateLine(rank: number, item: LifetimeWindowCandidate): string {
+  const statusTag =
+    item.horizon === 'active'
+      ? 'ACTIVE NOW'
+      : item.horizon === 'upcoming'
+      ? 'UPCOMING'
+      : 'PAST / ELAPSED (Ranked Last)';
+  const pdList = item.topPds
+    .map(
+      p =>
+        `PD#${p.pdIndex} ${p.pdLord} (${p.startDate}..${p.endDate}, ${p.score}%${p.isPast ? ' [PAST]' : ''})`
+    )
+    .join(' | ');
+  return `#${rank} [${statusTag}] ${item.mdLord} MD > ${item.adLord} AD (${item.startDate}..${item.endDate}, ${item.totalDays}d) => ${item.score}% | ${item.sambandhaLabel} | ${item.vargaNote} | Proof: ${item.rationale}${pdList ? ` | Top PDs: ${pdList}` : ''}`;
+}
+
+/**
+ * Transit-Free Lifetime General Natal Prompt Builder (Irrespective of any single selected Dasha-Bhukti).
+ * Feeds ALL natal artifacts + complete Vimshottari MD -> AD -> PD life-stream,
+ * strictly enforcing Upcoming/Active windows FIRST by % and Past/Elapsed windows LAST.
+ */
+export function buildNatalLifetimeGeneralPrompt(params: {
+  evaluation: NatalDashaPromiseEvaluation;
+  rawPlacements: NatalPlacementRow[];
+  dashaTree: NatalMdOption[];
+  lifetimeEval: LifetimeNatalEvaluation;
+  focusQuestion?: string;
+}): NatalDashaPromptResult {
+  const { evaluation, rawPlacements, dashaTree, lifetimeEval, focusQuestion } = params;
+
+  // Reuse the complete 16 natal chart sections built by buildNatalDashaMasterPrompt
+  const baseMaster = buildNatalDashaMasterPrompt({
+    evaluation,
+    rawPlacements,
+    scope: 'ad',
+    aspectFilter: 'all'
+  });
+
+  const marker = '\n\n[DASHA BHUKTI NATAL PROMISE]\n';
+  const markerIdx = baseMaster.prompt.indexOf(marker);
+  const natalCorePrompt = markerIdx >= 0 ? baseMaster.prompt.slice(0, markerIdx) : baseMaster.prompt;
+
+  const isPiiStripped = Boolean(evaluation.profile.is_pii_stripped || String(evaluation.personId).startsWith('NV1-'));
+  const redactBirthBoundary = isPiiStripped && evaluation.profile.redact_birth_boundary !== false;
+  const cleanQuestion = (focusQuestion || '').replace(/[\r\n]+/g, ' ').trim();
+  const isDefaultGeneral = !cleanQuestion;
+
+  const effectiveQuestion = cleanQuestion
+    ? cleanQuestion
+    : 'Give a complete Lifetime General Natal Prediction irrespective of any single Dasha-Bhukti: cover Marriage, Buying a House/Property, Career & Wealth peaks, and Entire-Life Watch-Out Periods. Provide Top 3-4 highest-possibility windows with % scores and exact PD sub-windows (Upcoming/Active FIRST by %, Past/Elapsed LAST).';
+
+  const lifetimeSystemInstruction =
+    'You are a Classical Parashara & Jaimini Vedic Astrologer conducting a LIFETIME NATAL PROMISE ANALYSIS across the entire Vimshottari life-stream. Use ONLY the complete natal artifacts (D1, D9, Divisional Vargas D2..D60, Shadbala, SAV/BAV, Yogas/Doshas, Jaimini) and the full lifetime MD/AD/PD dataset provided. Strictly ZERO Gochara transits may be invented or assumed. Enforce the mandatory ordering rule: Upcoming/Active windows (endDate >= Reference Date) MUST appear FIRST sorted by highest %, and Past/Elapsed windows (endDate < Reference Date, including childhood) MUST be placed LAST—even if a past window has a higher raw %. Always list exact Pratyantardasha (PD) sub-windows inside each window.';
+
+  const natalBaselineSummary = NATAL_ASPECT_ORDER.map(id => {
+    const b = evaluation.baselineAspects[id];
+    return `- ${b.label}: ${b.score}% [${b.band}] — ${b.verdict} | ${b.focusHousesSummary} | ${b.vargaSummary}`;
+  }).join('\n');
+
+  const mdOverviewLines = dashaTree
+    .map(m => {
+      const mStart = redactBirthBoundary && m.index === 1 ? '[BIRTH_ORIGIN]' : m.startDate;
+      const status = m.endDate < lifetimeEval.referenceDateIso ? 'PAST' : m.startDate <= lifetimeEval.referenceDateIso ? 'ACTIVE' : 'UPCOMING';
+      return `MD#${m.index} ${m.cleanMdLord} (${mStart}..${m.endDate}) [${status}]`;
+    })
+    .join(' | ');
+
+  const topMarriageBlock = lifetimeEval.top4WithPastLast.marriage
+    .map((w, i) => formatLifetimeCandidateLine(i + 1, w))
+    .join('\n');
+  const topHouseBlock = lifetimeEval.top4WithPastLast.house
+    .map((w, i) => formatLifetimeCandidateLine(i + 1, w))
+    .join('\n');
+  const topWatchOutBlock = lifetimeEval.top4WithPastLast.watchout
+    .map((w, i) => formatLifetimeCandidateLine(i + 1, w))
+    .join('\n');
+  const topCareerBlock = lifetimeEval.top4WithPastLast.career
+    .map((w, i) => formatLifetimeCandidateLine(i + 1, w))
+    .join('\n');
+  const topFinanceBlock = lifetimeEval.top4WithPastLast.finance
+    .map((w, i) => formatLifetimeCandidateLine(i + 1, w))
+    .join('\n');
+
+  const fullStreamLines = lifetimeEval.chronologicalAds
+    .map(ad => {
+      const st = ad.horizon === 'active' ? 'ACTIVE' : ad.horizon === 'upcoming' ? 'UPCOMING' : 'PAST';
+      const bestMarPd = ad.topMarriagePds[0]
+        ? `${ad.topMarriagePds[0].pdLord}(${ad.topMarriagePds[0].startDate}..${ad.topMarriagePds[0].endDate},${ad.topMarriagePds[0].score}%)`
+        : '-';
+      const bestHousePd = ad.topHousePds[0]
+        ? `${ad.topHousePds[0].pdLord}(${ad.topHousePds[0].startDate}..${ad.topHousePds[0].endDate},${ad.topHousePds[0].score}%)`
+        : '-';
+      const bestWatchPd = ad.topWatchOutPds[0]
+        ? `${ad.topWatchOutPds[0].pdLord}(${ad.topWatchOutPds[0].startDate}..${ad.topWatchOutPds[0].endDate},${ad.topWatchOutPds[0].score}%)`
+        : '-';
+      return `[${st}] ${ad.mdLord}-${ad.adLord} (${ad.startDate}..${ad.endDate}) [${ad.sambandhaLabel}] | Mar:${ad.marriageScore}%[PD:${bestMarPd}] House:${ad.houseScore}%[PD:${bestHousePd}] Car:${ad.careerScore}% Fin:${ad.financeScore}% Risk:${ad.watchOutScore}%[PD:${bestWatchPd}]`;
+    })
+    .join('\n');
+
+  const lifetimeStreamBody = [
+    `REFERENCE TODAY DATE: ${lifetimeEval.referenceDateIso}`,
+    `MANDATORY ORDERING LAW (UPCOMING-FIRST / PAST-LAST): Always rank UPCOMING or ACTIVE windows (endDate >= ${lifetimeEval.referenceDateIso}) FIRST by highest % probability. Place PAST / ELAPSED / CHILDHOOD windows (endDate < ${lifetimeEval.referenceDateIso}) LAST at the bottom of any Top 3-4 list—EVEN IF a past period had a higher raw % score. Every recommended window MUST also cite its key Pratyantardasha (PD) sub-windows with exact dates and %.`,
+    `Full Life Mahadasha Spine:\n${mdOverviewLines}`,
+    `Complete Natal Baseline (6 Aspects + Property & Watch-Out):\n${natalBaselineSummary}\n- Buying a House / Fixed Property: ${lifetimeEval.houseBaselineSummary}\n- Watch-Out Vulnerability Baseline: ${lifetimeEval.watchOutBaselineSummary}`,
+    `Pre-Ranked Top 4 Marriage / Partnership Candidates (Upcoming First, Past Last + PD Sub-Windows):\n${topMarriageBlock}`,
+    `Pre-Ranked Top 4 Buying a House / Property Candidates (Upcoming First, Past Last + PD Sub-Windows):\n${topHouseBlock}`,
+    `Pre-Ranked Top 4 Entire-Life Watch-Out / Caution Candidates (Upcoming First, Past Last + PD Sub-Windows):\n${topWatchOutBlock}`,
+    `Pre-Ranked Top 4 Career Peak Candidates (Upcoming First, Past Last + PD Sub-Windows):\n${topCareerBlock}`,
+    `Pre-Ranked Top 4 Wealth & Finance Candidates (Upcoming First, Past Last + PD Sub-Windows):\n${topFinanceBlock}`,
+    `Complete Chronological Life-Stream MD -> AD Matrix (${lifetimeEval.chronologicalAds.length} Periods):\n${fullStreamLines}`
+  ].join('\n\n');
+
+  const outputStructure = isDefaultGeneral
+    ? [
+        'Respond in clean, well-structured Markdown prose & tables (NO JSON fences). Strictly DO NOT mention or invent any Gochara transits.',
+        'MANDATORY RULE: For every Top 3-4 list below, put UPCOMING / ACTIVE periods FIRST (highest % first), and put PAST / ELAPSED periods LAST—even if a past period has a higher %. Always name exact MD > AD dates AND exact PD sub-windows with % inside every period.',
+        '### 1. Lifetime Natal Promise Summary (All Natal Artifacts, Zero Transits)',
+        'Summarize overall structural promise from D1, D9, Divisional Vargas (D4, D7, D9, D10, D2/D11), Shadbala, SAV/BAV, Yogas/Doshas & Jaimini.',
+        '### 2. Top 3-4 Windows for Marriage & Partnership (% Possibility + PD Sub-Windows)',
+        'Provide a ranked Markdown table + brief proof for the top 3-4 windows (Upcoming/Active FIRST by %, Past/Elapsed LAST even if higher %), showing Status, MD > AD & Dates, Exact Top PD Sub-Windows & Dates, % Possibility, and D1/D9/D7 proof.',
+        '### 3. Top 3-4 Windows for Buying a House / Property (% Possibility + PD Sub-Windows)',
+        'Provide a ranked Markdown table + brief proof citing D1 L4/L2/L11, D4 (Chaturthamsa), and property karakas (Upcoming/Active FIRST by %, Past/Elapsed LAST), including exact PD sub-windows & %.',
+        '### 4. Top Career & Wealth Peak Windows (% Possibility + PD Sub-Windows)',
+        'Highlight Top 3-4 Upcoming-first windows with % scores and PD sub-windows using D10/D2/D11.',
+        '### 5. Top 3-4 Lifetime Watch-Out & Caution Periods (Entire Life — % Risk + Sensitive PDs)',
+        'Rank the highest-caution corridors across life (Upcoming/Active FIRST by risk %, Past/Elapsed LAST), citing exact MD > AD dates, critical PD sub-windows, health/legal/financial vulnerabilities, and practical precautions.',
+        '### 6. Transit (Gochara) Delivery Disclaimer',
+        'Close with a 2-line reminder that this general lifetime reading reflects pure natal chart + Vimshottari promise only, and external delivery timing depends on Gochara transits.'
+      ].join('\n')
+    : [
+        'Respond in clean, well-structured Markdown prose & tables (NO JSON fences). Strictly DO NOT mention or invent any Gochara transits.',
+        'MANDATORY RULE: Rank UPCOMING / ACTIVE windows (endDate >= Reference Date) FIRST ordered by highest % possibility, and place PAST / ELAPSED / CHILDHOOD windows LAST at the bottom of the Top 3-4 list—EVEN IF a past period has a higher %. Always include exact Pratyantardasha (PD) sub-windows inside every window.',
+        '### 1. Direct Life-Stream Answer & Natal Chart Promise',
+        'Answer [FOCUS QUESTION] directly up front across the entire life stream using complete natal artifacts (D1, D9, relevant Divisional Vargas D2..D60, SAV/BAV, Shadbala, Yogas/Doshas, Jaimini). State the overall structural promise clearly.',
+        '### 2. Top 3-4 Highest-Possibility / Key Windows Across Life (Upcoming First, Past Last + PD Sub-Windows)',
+        'Emit a Markdown table + concise natal-proof bullet per rank showing: Rank (#1..#4), Horizon Status (ACTIVE / UPCOMING first, PAST last), MD > AD Window & Dates, Key PD Sub-Windows (exact PD dates & %), % Possibility / Risk Score, and D1/D9/Varga/Sambandha Proof.',
+        '### 3. Companion Entire-Life Watch-Out Note & Key Precautions',
+        'Briefly highlight the primary watch-out corridor(s) and key sensitive PD sub-windows related to this life question (Upcoming first, Past last).',
+        '### 4. Transit (Gochara) Delivery Disclaimer',
+        'Close with a 2-line reminder that this global reading evaluates strictly Natal Artifacts + Vimshottari Dasha/AD/PD promise with zero Gochara transits.'
+      ].join('\n');
+
+  const lifetimeSections: Array<{ tag: string; label: string; body: string }> = [
+    ...baseMaster.sectionSummary
+      .filter(s => s.tag !== '[DASHA BHUKTI NATAL PROMISE]' && s.tag !== '[OUTPUT STRUCTURE]' && s.tag !== '[FOCUS QUESTION]')
+      .map(s => ({ ...s, body: '' })),
+    {
+      tag: '[LIFETIME VIMSHOTTARI LIFE-STREAM & PD WINDOWS]',
+      label: `Entire Life Stream (${lifetimeEval.chronologicalAds.length} ADs + PDs, Upcoming First)`,
+      body: lifetimeStreamBody
+    },
+    {
+      tag: '[OUTPUT STRUCTURE]',
+      label: 'Lifetime General Report Output Structure',
+      body: outputStructure
+    },
+    {
+      tag: '[FOCUS QUESTION]',
+      label: 'Global Life-Stream Question',
+      body: effectiveQuestion
+    }
+  ];
+
+  const prompt = [
+    natalCorePrompt,
+    `[LIFETIME VIMSHOTTARI LIFE-STREAM & PD WINDOWS]\n${lifetimeStreamBody}`,
+    `[OUTPUT STRUCTURE]\n${outputStructure}`,
+    `[FOCUS QUESTION]\n${effectiveQuestion}`
+  ].join('\n\n');
+
+  const sectionSummary = [
+    ...baseMaster.sectionSummary.filter(
+      s => s.tag !== '[DASHA BHUKTI NATAL PROMISE]' && s.tag !== '[OUTPUT STRUCTURE]' && s.tag !== '[FOCUS QUESTION]'
+    ),
+    ...lifetimeSections.slice(-3).map(s => ({
+      tag: s.tag,
+      label: s.label,
+      lines: s.body.split('\n').length
+    }))
+  ];
+
+  return {
+    prompt,
+    systemInstruction: lifetimeSystemInstruction,
+    scope: 'general_lifetime',
+    scopeLabel: 'General Lifetime Natal Reading (All Natal Artifacts • Entire Life Stream • Zero Transits)',
+    sectionSummary,
+    charCount: prompt.length,
+    approxTokens: Math.round(prompt.length / 4),
+    zeroTransitsVerified:
+      !prompt.includes('[LUNAR]') && !prompt.includes('[TRIGGER WINDOWS]') && !prompt.includes('GOCHARA')
+  };
+}
+
+export function buildNatalLifetimeFollowUpPrompt(params: {
+  evaluation: NatalDashaPromiseEvaluation;
+  rawPlacements: NatalPlacementRow[];
+  dashaTree: NatalMdOption[];
+  lifetimeEval: LifetimeNatalEvaluation;
+  followUpQuestion: string;
+  followUpContext: NatalDashaFollowUpContext;
+}): NatalDashaPromptResult {
+  const { evaluation, rawPlacements, dashaTree, lifetimeEval, followUpQuestion, followUpContext } = params;
+
+  const baseResult = buildNatalLifetimeGeneralPrompt({
+    evaluation,
+    rawPlacements,
+    dashaTree,
+    lifetimeEval,
+    focusQuestion: followUpQuestion
+  });
+
+  const outputMarker = '\n\n[OUTPUT STRUCTURE]\n';
+  const markerIdx = baseResult.prompt.indexOf(outputMarker);
+  const coreLifetimePrompt = markerIdx >= 0 ? baseResult.prompt.slice(0, markerIdx) : baseResult.prompt;
+
+  const extraBlocks: Array<{ tag: string; label: string; body: string }> = [
+    {
+      tag: `[PRIOR LIFETIME REPORT — ${followUpContext.targetProviderLabel.toUpperCase()}]`,
+      label: `Prior ${followUpContext.targetProviderLabel} Lifetime Report`,
+      body: followUpContext.priorPredictionMarkdown.trim()
+    }
+  ];
+
+  if (followUpContext.alternatePrediction?.markdown?.trim()) {
+    extraBlocks.push({
+      tag: `[COMPANION LIFETIME REPORT — ${followUpContext.alternatePrediction.providerLabel.toUpperCase()}]`,
+      label: `Companion ${followUpContext.alternatePrediction.providerLabel} Lifetime Report`,
+      body: followUpContext.alternatePrediction.markdown.trim()
+    });
+  }
+
+  if (followUpContext.priorFollowUps && followUpContext.priorFollowUps.length > 0) {
+    const historyBody = followUpContext.priorFollowUps
+      .map((turn, idx) => `Follow-Up #${idx + 1} Q: ${turn.question}\nFollow-Up #${idx + 1} A:\n${turn.answerMarkdown.trim()}`)
+      .join('\n\n---\n\n');
+    extraBlocks.push({
+      tag: '[PRIOR FOLLOW-UP CONVERSATION]',
+      label: `Prior Follow-Up Turns (${followUpContext.priorFollowUps.length})`,
+      body: historyBody
+    });
+  }
+
+  const followUpOutputStructure = [
+    'Respond in clean, well-structured Markdown prose & comparison tables (NO JSON fences). Strictly DO NOT mention or invent any Gochara transits.',
+    'Keep the Upcoming-First / Past-Last ordering law and cite exact MD > AD dates, % scores, and PD sub-windows.',
+    '### 1. Direct Answer & Percentage Comparison Across Life Windows',
+    'Directly answer the follow-up question referencing the prior lifetime report, comparing exact % probabilities and PD sub-windows.',
+    '### 2. Complete Natal & Divisional Varga Evidence',
+    'Trace exact D1, D9, Vargas (D4/D7/D10/D2/D11/D6/D8), SAV, Shadbala, Yogas/Doshas, and Dasha Sambandha.',
+    '### 3. Practical Next-Window Takeaways (Upcoming First, Past Last)',
+    'Summarize actionable timing prioritization (noting Gochara transits govern final external timing).'
+  ].join('\n');
+
+  extraBlocks.push(
+    { tag: '[OUTPUT STRUCTURE]', label: 'Lifetime Follow-Up Output Structure', body: followUpOutputStructure },
+    { tag: '[FOLLOW-UP QUESTION]', label: 'User Lifetime Follow-Up Question', body: followUpQuestion.trim() }
+  );
+
+  const fullPrompt = [
+    coreLifetimePrompt,
+    ...extraBlocks.map(b => `${b.tag}\n${b.body}`)
+  ].join('\n\n');
+
+  const baseCoreSummary = baseResult.sectionSummary.filter(
+    s => s.tag !== '[OUTPUT STRUCTURE]' && s.tag !== '[FOCUS QUESTION]'
+  );
+
+  return {
+    ...baseResult,
+    prompt: fullPrompt,
+    sectionSummary: [
+      ...baseCoreSummary,
+      ...extraBlocks.map(b => ({
+        tag: b.tag,
+        label: b.label,
+        lines: b.body.split('\n').length
+      }))
+    ],
     charCount: fullPrompt.length,
     approxTokens: Math.round(fullPrompt.length / 4),
     zeroTransitsVerified:

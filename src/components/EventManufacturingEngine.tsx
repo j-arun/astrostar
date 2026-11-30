@@ -497,8 +497,9 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
   const [promptCopied, setPromptCopied] = useState<boolean>(false);
   const [showDownloadMenu, setShowDownloadMenu] = useState<boolean>(false);
 
-  // Timer for active synthesis
+  // Timer & AbortController for active synthesis
   const timerRef = useRef<any>(null);
+  const synthesisAbortRef = useRef<AbortController | null>(null);
 
   // 2. Compute the 3 Nakshatra Entry Gates with COMPLETE Planetary Passages (Transit + Spans + Natal)
   const gateDetails = useMemo<NakshatraGateInfo[]>(() => {
@@ -709,8 +710,30 @@ Return ONLY a valid JSON object matching this schema:
     }
   };
 
+  const handleCancelSynthesis = () => {
+    if (synthesisAbortRef.current) {
+      try {
+        synthesisAbortRef.current.abort();
+      } catch {}
+      synthesisAbortRef.current = null;
+    }
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+    }
+    setIsSynthesizing(false);
+    setSynthesisError('Synthesis request cancelled by user.');
+  };
+
   // Generic LLM Synthesis Execution supporting Gemini, Claude, and Ollama
   const handleSynthesizeEvents = async () => {
+    if (synthesisAbortRef.current) {
+      try {
+        synthesisAbortRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    synthesisAbortRef.current = controller;
+
     setIsSynthesizing(true);
     setSynthesisError(null);
     setSynthesisSeconds(0);
@@ -747,17 +770,25 @@ Return ONLY a valid JSON object matching this schema:
           res = await fetch('/api/llm/ollama-generate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ endpoint: localEndpoint, ...reqBody })
-          }).catch(() => null as any);
+            body: JSON.stringify({ endpoint: localEndpoint, ...reqBody }),
+            signal: controller.signal
+          }).catch((err) => {
+            if (err?.name === 'AbortError' || controller.signal.aborted) throw err;
+            return null as any;
+          });
 
-          if (!res || res.status === 404) {
+          if ((!res || res.status === 404) && !controller.signal.aborted) {
             res = await fetch(localEndpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(reqBody)
+              body: JSON.stringify(reqBody),
+              signal: controller.signal
             });
           }
         } catch (fetchErr: any) {
+          if (fetchErr?.name === 'AbortError' || controller.signal.aborted) {
+            throw fetchErr;
+          }
           const msg = `Cannot connect to local Ollama on port 11434 (${fetchErr.message}). Please ensure Ollama is running locally with 'ollama serve' and model '${localModel}', or switch to Claude / Gemini above.`;
           setSynthesisError(msg);
           throw new Error(msg);
@@ -808,7 +839,8 @@ Return ONLY a valid JSON object matching this schema:
             'Content-Type': 'application/json',
             ...(activeClaudeKey ? { 'x-api-key': activeClaudeKey } : {})
           },
-          body: JSON.stringify(payloadBody)
+          body: JSON.stringify(payloadBody),
+          signal: controller.signal
         });
 
         const data = await res.json().catch(() => ({}));
@@ -851,7 +883,8 @@ Return ONLY a valid JSON object matching this schema:
             'Content-Type': 'application/json',
             ...(activeGeminiKey ? { 'x-goog-api-key': activeGeminiKey, 'x-api-key': activeGeminiKey } : {})
           },
-          body: JSON.stringify(payloadBody)
+          body: JSON.stringify(payloadBody),
+          signal: controller.signal
         });
 
         const data = await res.json().catch(() => ({}));
@@ -872,8 +905,15 @@ Return ONLY a valid JSON object matching this schema:
         setLastExecutionTimeMs(Date.now() - startMs);
       }
     } catch (err: any) {
-      console.error('Event Manufacturing Engine Synthesis Error:', err);
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        setSynthesisError('Synthesis request cancelled by user.');
+      } else {
+        console.error('Event Manufacturing Engine Synthesis Error:', err);
+      }
     } finally {
+      if (synthesisAbortRef.current === controller) {
+        synthesisAbortRef.current = null;
+      }
       if (timerRef.current) {
         clearInterval(timerRef.current);
       }
@@ -1144,6 +1184,16 @@ Return ONLY a valid JSON object matching this schema:
           )}
 
           {/* Primary Action Button: MANUFACTURE EVENTS IN LLM */}
+          {isSynthesizing && (
+            <button
+              type="button"
+              onClick={handleCancelSynthesis}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer active:scale-95"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Cancel Request</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleSynthesizeEvents()}
@@ -1642,7 +1692,7 @@ Return ONLY a valid JSON object matching this schema:
 
         {/* LOADING STATE */}
         {isSynthesizing && (
-          <div className="bg-slate-950 border-2 border-dashed border-purple-500/50 rounded-xl p-8 text-center space-y-3 animate-pulse">
+          <div className="bg-slate-950 border-2 border-dashed border-purple-500/50 rounded-xl p-8 text-center space-y-3">
             <RefreshCw className="w-8 h-8 text-purple-400 animate-spin mx-auto" />
             <div className="space-y-1">
               <h4 className="text-sm font-bold text-white">
@@ -1652,6 +1702,14 @@ Return ONLY a valid JSON object matching this schema:
                 Synthesizing entry gate passages, Lagna somatic seats, and Rashi fortune conditions for Delivering Hand: <strong className="text-purple-300">{toCleanEnglishPlanet(selectedHandKey)}</strong> with customized icon perspectives.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={handleCancelSynthesis}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Cancel Request</span>
+            </button>
           </div>
         )}
 

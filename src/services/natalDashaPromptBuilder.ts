@@ -45,6 +45,7 @@ export interface NatalDashaPromptResult {
 
 export interface NatalDashaAiSynthesisResult {
   success: boolean;
+  cancelled?: boolean;
   answerMarkdown: string;
   providerUsed: LLMProviderId;
   modelUsed: string;
@@ -892,10 +893,25 @@ export async function runNatalDashaAISynthesis(params: {
   providerId: LLMProviderId;
   prompt: string;
   systemInstruction: string;
+  abortSignal?: AbortSignal;
 }): Promise<NatalDashaAiSynthesisResult> {
-  const { providerId, prompt, systemInstruction } = params;
+  const { providerId, prompt, systemInstruction, abortSignal } = params;
   const startMs = Date.now();
   const provMeta = LLM_PROVIDERS[providerId] || LLM_PROVIDERS.gemini_pro;
+
+  if (abortSignal?.aborted) {
+    return {
+      success: false,
+      cancelled: true,
+      answerMarkdown: '',
+      providerUsed: providerId,
+      modelUsed: provMeta.model,
+      executionTimeMs: 0,
+      promptSent: prompt,
+      systemInstruction,
+      error: 'Request cancelled by user.'
+    };
+  }
 
   const geminiKey =
     (typeof window !== 'undefined' ? localStorage.getItem('astro_gemini_api_key') : null) || '';
@@ -921,7 +937,8 @@ export async function runNatalDashaAISynthesis(params: {
           systemInstruction,
           responseMimeType: 'text/plain',
           apiKey: geminiKey.trim() || undefined
-        })
+        }),
+        signal: abortSignal
       });
       const json = await res.json().catch(() => ({}));
       const elapsed = Date.now() - startMs;
@@ -999,7 +1016,8 @@ export async function runNatalDashaAISynthesis(params: {
           thinkingMode,
           maxTokens: 16000,
           apiKey: anthropicKey.trim() || undefined
-        })
+        }),
+        signal: abortSignal
       });
       const json = await res.json().catch(() => ({}));
       const elapsed = Date.now() - startMs;
@@ -1073,7 +1091,8 @@ export async function runNatalDashaAISynthesis(params: {
         system: systemInstruction,
         prompt,
         options: { temperature: 0.25, num_predict: 3200, num_ctx: 12288 }
-      })
+      }),
+      signal: abortSignal
     });
     const json = await res.json().catch(() => ({}));
     const elapsed = Date.now() - startMs;
@@ -1111,15 +1130,19 @@ export async function runNatalDashaAISynthesis(params: {
       systemInstruction
     };
   } catch (err: any) {
+    const isCancelled = err?.name === 'AbortError' || Boolean(abortSignal?.aborted);
     return {
       success: false,
+      cancelled: isCancelled,
       answerMarkdown: '',
       providerUsed: providerId,
       modelUsed: provMeta.model,
       executionTimeMs: Date.now() - startMs,
       promptSent: prompt,
       systemInstruction,
-      error: err?.message || 'Unexpected network error during Natal Dasha synthesis.'
+      error: isCancelled
+        ? 'Request cancelled by user.'
+        : (err?.message || 'Unexpected network error during Natal Dasha synthesis.')
     };
   }
 }

@@ -28,7 +28,8 @@ import {
   Sliders,
   Globe,
   Database,
-  ExternalLink
+  ExternalLink,
+  X
 } from 'lucide-react';
 import {
   CachedPredictionSummary,
@@ -293,6 +294,7 @@ export const PrivatePredictionChatbot: React.FC<PrivatePredictionChatbotProps> =
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
   const [userInput, setUserInput] = useState<string>('');
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
 
@@ -568,10 +570,28 @@ Ask me specific questions comparing personal situations, like:
       `You can ask me to compare specific job opportunities, interview outcomes, income brackets, or where any planet was transiting during this cycle!`;
   };
 
+  const handleCancelGeneration = () => {
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort();
+      } catch {}
+      abortControllerRef.current = null;
+    }
+    setIsGenerating(false);
+  };
+
   // Submit User Message to Local Ollama (via CORS-free proxy or direct) with deterministic fallback
   const handleSendMessage = async (textToSend?: string) => {
     const query = (textToSend || userInput).trim();
     if (!query || isGenerating) return;
+
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     const userMsg: ChatMessage = {
       id: `usr-${Date.now()}`,
@@ -590,6 +610,10 @@ Ask me specific questions comparing personal situations, like:
 
     // 1. Check / attempt Local Ollama when online (or auto-probe once if not scanned)
     const canTryOllama = ollamaStatus.isOnline || (await pingOllamaHealth(ollamaEndpoint)).isOnline;
+    if (controller.signal.aborted) {
+      setIsGenerating(false);
+      return;
+    }
     if (canTryOllama) {
       try {
         const languageDirective =
@@ -644,8 +668,14 @@ INSTRUCTIONS:
             temperature: 0.3,
             num_predict: 2000,
             num_ctx: numCtx
-          }
+          },
+          abortSignal: controller.signal
         });
+
+        if (controller.signal.aborted) {
+          setIsGenerating(false);
+          return;
+        }
 
         const responseText = (data.response || '').trim();
         if (responseText) {
@@ -666,18 +696,34 @@ INSTRUCTIONS:
               modelUsed: `${displayModel} [${langTag}] • ${elapsedSec}s${tokInfo}`
             }
           ]);
+          if (abortControllerRef.current === controller) abortControllerRef.current = null;
           setIsGenerating(false);
           return;
         }
         fallbackReason = 'Empty response from Ollama';
       } catch (err: any) {
+        if (err?.name === 'AbortError' || controller.signal.aborted) {
+          if (abortControllerRef.current === controller) abortControllerRef.current = null;
+          setIsGenerating(false);
+          return;
+        }
         fallbackReason = err?.message || 'Ollama request failed';
         console.warn('Ollama query failed, falling back to deterministic screen analyzer:', err);
       }
     }
 
+    if (controller.signal.aborted) {
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
+      setIsGenerating(false);
+      return;
+    }
+
     // 2. Deterministic Astrological Engine Fallback (Instant, 100% offline, guaranteed)
     setTimeout(() => {
+      if (controller.signal.aborted) {
+        setIsGenerating(false);
+        return;
+      }
       const answer = generateDeterministicAnswer(query);
       const fallbackNote = fallbackReason ? `Fallback (${fallbackReason.slice(0, 70)})` : 'Screen Ground Truth Analyzer (Ollama Offline)';
       setMessages(prev => [
@@ -690,6 +736,7 @@ INSTRUCTIONS:
           modelUsed: fallbackNote
         }
       ]);
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
       setIsGenerating(false);
     }, 300);
   };
@@ -1416,13 +1463,21 @@ INSTRUCTIONS:
                   <Bot className="w-3.5 h-3.5 text-purple-400 animate-spin" />
                   <span>Evaluating screen astrological geometry...</span>
                 </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-purple-500/40 text-xs text-purple-200 flex items-center gap-3 shadow-lg">
+                <div className="p-4 rounded-2xl bg-slate-900 border border-purple-500/40 text-xs text-purple-200 flex flex-wrap items-center gap-3 shadow-lg">
                   <div className="flex space-x-1.5">
                     <div className="w-2.5 h-2.5 bg-purple-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
                     <div className="w-2.5 h-2.5 bg-amber-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
                     <div className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-bounce" />
                   </div>
                   <span className="font-medium">Synthesizing transits, active gates, and matching your scenarios...</span>
+                  <button
+                    type="button"
+                    onClick={handleCancelGeneration}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Cancel</span>
+                  </button>
                 </div>
               </div>
             )}
@@ -1465,14 +1520,25 @@ INSTRUCTIONS:
               disabled={isGenerating}
               className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-purple-500 transition shadow-inner font-sans"
             />
-            <button
-              type="submit"
-              disabled={!userInput.trim() || isGenerating}
-              className="flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-amber-600 hover:from-purple-500 hover:to-amber-500 text-white font-bold text-xs sm:text-sm transition cursor-pointer shadow-lg shadow-purple-500/20 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-            >
-              <Send className="w-4 h-4" />
-              <span className="hidden sm:inline">Ask Local Q&A</span>
-            </button>
+            {isGenerating ? (
+              <button
+                type="button"
+                onClick={handleCancelGeneration}
+                className="flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs sm:text-sm transition cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+                <span>Cancel</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!userInput.trim() || isGenerating}
+                className="flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-amber-600 hover:from-purple-500 hover:to-amber-500 text-white font-bold text-xs sm:text-sm transition cursor-pointer shadow-lg shadow-purple-500/20 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              >
+                <Send className="w-4 h-4" />
+                <span className="hidden sm:inline">Ask Local Q&A</span>
+              </button>
+            )}
           </form>
 
           {/* OLLAMA LOCAL SETUP NOTICE IF OFFLINE */}

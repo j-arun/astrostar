@@ -348,6 +348,7 @@ export async function compileBaselinePromptWithPrivateLLM(params: {
   vedicSpecialEvents?: VedicWindowAnalysis;
   localOllamaEndpoint?: string;
   localModelName?: string;
+  abortSignal?: AbortSignal;
 }): Promise<{
   prompt: string;
   modelUsed: string;
@@ -373,8 +374,13 @@ export async function compileBaselinePromptWithPrivateLLM(params: {
     adChamberDynamics,
     vedicSpecialEvents,
     localOllamaEndpoint = 'http://localhost:11434',
-    localModelName = 'qwen2.5:14b'
+    localModelName = 'qwen2.5:14b',
+    abortSignal
   } = params;
+
+  if (abortSignal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
 
   const dateSpanDisplay = targetFromDate && targetToDate
     ? `From ${targetFromDate} To ${targetToDate}`
@@ -470,7 +476,8 @@ Write out ONLY the complete prompt text for the public LLM. Do NOT wrap it in co
           temperature: 0.3,
           num_predict: 3500
         }
-      })
+      }),
+      signal: abortSignal
     });
 
     if (res.ok) {
@@ -493,6 +500,9 @@ Write out ONLY the complete prompt text for the public LLM. Do NOT wrap it in co
       error: `Ollama returned HTTP ${res.status}: ${res.statusText}`
     };
   } catch (err: any) {
+    if (err?.name === 'AbortError' || abortSignal?.aborted) {
+      throw err;
+    }
     return {
       prompt: constructBaselinePromptTemplate(params),
       modelUsed: 'Vedic Prompt Compiler (Offline Fallback)',
@@ -522,6 +532,7 @@ export async function evolvePromptWithPrivateLLM(params: {
   }[];
   localOllamaEndpoint?: string;
   localModelName?: string;
+  abortSignal?: AbortSignal;
 }): Promise<EvolvedPromptRecord> {
   const {
     previousPrompt,
@@ -530,8 +541,13 @@ export async function evolvePromptWithPrivateLLM(params: {
     nextYear,
     nextMonthGates,
     localOllamaEndpoint = 'http://localhost:11434',
-    localModelName = 'qwen2.5:14b'
+    localModelName = 'qwen2.5:14b',
+    abortSignal
   } = params;
+
+  if (abortSignal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
 
   const nextVersionNum = previousPrompt.version + 1;
   const versionTag = nextVersionNum === 2
@@ -597,7 +613,8 @@ Write the complete, evolved Version ${nextVersionNum}.0 prompt.
           temperature: 0.3,
           num_predict: 3500
         }
-      })
+      }),
+      signal: abortSignal
     });
 
     if (res.ok) {
@@ -608,7 +625,10 @@ Write the complete, evolved Version ${nextVersionNum}.0 prompt.
         evolutionLog = `Successfully evolved via Private Local ${localModelName}. Integrated ${dampedItems.length} dampings and ${amplifiedItems.length} amplifications.`;
       }
     }
-  } catch {
+  } catch (err: any) {
+    if (err?.name === 'AbortError' || abortSignal?.aborted) {
+      throw err;
+    }
     // Local Ollama offline or unreachable; fall back to deterministic prompt synthesis
   }
 

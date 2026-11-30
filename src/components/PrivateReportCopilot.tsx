@@ -19,7 +19,8 @@ import {
   MessageSquare,
   Sliders,
   Compass,
-  Globe
+  Globe,
+  X
 } from 'lucide-react';
 import { VedicHouseContext, LLMThreePartNarrative } from '../services/llm/types';
 import {
@@ -240,6 +241,18 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
     });
   };
 
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const handleCancelAsking = () => {
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort();
+      } catch {}
+      abortControllerRef.current = null;
+    }
+    setIsAsking(false);
+  };
+
   const handleAskPrivateLLM = async (
     e?: React.FormEvent,
     overrideQuestion?: string
@@ -247,6 +260,14 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
     if (e) e.preventDefault();
     const trimmed = (overrideQuestion !== undefined ? overrideQuestion : questionInput).trim();
     if (!trimmed || isAsking) return;
+
+    if (abortControllerRef.current) {
+      try {
+        abortControllerRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     const userMsg: CopilotMessage = {
       id: `u_${Date.now()}`,
@@ -312,8 +333,11 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
           num_ctx: numCtx,
           temperature,
           num_predict: 1600
-        }
+        },
+        abortSignal: controller.signal
       });
+
+      if (controller.signal.aborted) return;
 
       const elapsed = Math.round(performance.now() - startMs);
       const replyText = (data?.response || '').trim();
@@ -336,6 +360,9 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
         }
       ]);
     } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       const elapsed = Math.round(performance.now() - startMs);
       const errMsg = err?.message || 'Connection failed';
       setMessages(prev => [
@@ -351,6 +378,9 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
         }
       ]);
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsAsking(false);
     }
   };
@@ -883,11 +913,21 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                 ))}
 
                 {isAsking && (
-                  <div className="rounded-xl p-3 bg-slate-900/90 border border-purple-500/40 flex items-center gap-2.5 text-purple-200 animate-pulse mr-6">
-                    <RefreshCw className="w-4 h-4 text-purple-400 animate-spin" />
-                    <span className="text-xs font-mono">
-                      Consulting local model <strong>{effectiveModel}</strong> against cached prediction JSON &amp; ephemeris windows...
-                    </span>
+                  <div className="rounded-xl p-3 bg-slate-900/90 border border-purple-500/40 flex flex-wrap items-center justify-between gap-2.5 text-purple-200 mr-6">
+                    <div className="flex items-center gap-2.5">
+                      <RefreshCw className="w-4 h-4 text-purple-400 animate-spin" />
+                      <span className="text-xs font-mono">
+                        Consulting local model <strong>{effectiveModel}</strong> against cached prediction JSON &amp; ephemeris windows...
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCancelAsking}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Cancel Request</span>
+                    </button>
                   </div>
                 )}
                 <div ref={threadEndRef} />
@@ -942,14 +982,26 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                 <span className="text-[10.5px] text-slate-400">
                   Engine: <strong className="text-amber-300 font-mono">{effectiveModel}</strong> &bull; Endpoint: <code className="text-slate-300">{ollamaEndpoint}</code> &bull; Press <kbd className="px-1 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px]">Ctrl+Enter</kbd> to send
                 </span>
-                <button
-                  type="submit"
-                  disabled={!questionInput.trim() || isAsking}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg disabled:opacity-40 cursor-pointer transition active:scale-95"
-                >
-                  {isAsking ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  <span>{isAsking ? 'Thinking Locally...' : 'Ask Private LLM'}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {isAsking && (
+                    <button
+                      type="button"
+                      onClick={handleCancelAsking}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs cursor-pointer transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Cancel Request</span>
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={!questionInput.trim() || isAsking}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg disabled:opacity-40 cursor-pointer transition active:scale-95"
+                  >
+                    {isAsking ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    <span>{isAsking ? 'Thinking Locally...' : 'Ask Private LLM'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           </>

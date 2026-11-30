@@ -1339,6 +1339,7 @@ export async function callLocalOllamaGenerate(params: {
   options?: Record<string, any>;
   format?: string;
   keep_alive?: string | number;
+  abortSignal?: AbortSignal;
 }): Promise<{
   response: string;
   model?: string;
@@ -1346,6 +1347,10 @@ export async function callLocalOllamaGenerate(params: {
   prompt_eval_count?: number;
   total_duration?: number;
 }> {
+  if (params.abortSignal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
   const cleanEndpoint = (params.endpoint || 'http://localhost:11434')
     .trim()
     .replace(/\/+$/, '')
@@ -1366,7 +1371,8 @@ export async function callLocalOllamaGenerate(params: {
     const proxyRes = await fetch('/api/llm/ollama-generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: params.abortSignal
     });
 
     if (proxyRes.status !== 404) {
@@ -1384,6 +1390,9 @@ export async function callLocalOllamaGenerate(params: {
       };
     }
   } catch (err: any) {
+    if (err?.name === 'AbortError' || params.abortSignal?.aborted) {
+      throw err;
+    }
     // If the proxy explicitly returned an HTTP error from Ollama, propagate it cleanly
     if (err?.message && err.message.startsWith('HTTP ')) {
       throw err;
@@ -1402,7 +1411,8 @@ export async function callLocalOllamaGenerate(params: {
       ...(params.format ? { format: params.format } : {}),
       ...(params.keep_alive !== undefined ? { keep_alive: params.keep_alive } : {}),
       options: payload.options
-    })
+    }),
+    signal: params.abortSignal
   });
 
   if (!directRes.ok) {

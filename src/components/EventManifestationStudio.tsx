@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Sparkles,
   Compass,
@@ -30,7 +30,8 @@ import {
   Save,
   FileDown,
   Eye,
-  RotateCcw
+  RotateCcw,
+  X
 } from 'lucide-react';
 import {
   NativeManifestationProfile,
@@ -490,6 +491,8 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
   const [isCompilingPrompt, setIsCompilingPrompt] = useState<boolean>(false);
   const [compilationSeconds, setCompilationSeconds] = useState<number>(0);
   const [compilationError, setCompilationError] = useState<string | null>(null);
+  const compileAbortRef = useRef<AbortController | null>(null);
+  const synthesizeAbortRef = useRef<AbortController | null>(null);
   const [ollamaEndpoint, setOllamaEndpoint] = useState<string>(() => {
     return (typeof window !== 'undefined' ? localStorage.getItem('astro_manifest_ollama_endpoint') : '') || 'http://localhost:11434';
   });
@@ -594,8 +597,27 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
     setIsEditingPrompt(false);
   };
 
+  const handleCancelCompilePrompt = () => {
+    if (compileAbortRef.current) {
+      try {
+        compileAbortRef.current.abort();
+      } catch {}
+      compileAbortRef.current = null;
+    }
+    setIsCompilingPrompt(false);
+    setCompilationError('Private LLM request cancelled by user.');
+  };
+
   // Generate Initial Baseline Prompt via REAL Private LLM Call
   const handleGenerateBaselinePrompt = async () => {
+    if (compileAbortRef.current) {
+      try {
+        compileAbortRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    compileAbortRef.current = controller;
+
     setIsCompilingPrompt(true);
     setCompilationError(null);
     setCompilationSeconds(0);
@@ -623,8 +645,11 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
         adChamberDynamics,
         vedicSpecialEvents,
         localOllamaEndpoint: ollamaEndpoint,
-        localModelName: selectedLocalModel
+        localModelName: selectedLocalModel,
+        abortSignal: controller.signal
       });
+
+      if (controller.signal.aborted) return;
 
       if (result.error && !result.isRealLLMCall) {
         setCompilationError(result.error);
@@ -652,8 +677,15 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
       savePromptHistory(personId, selectedPd, updated);
       setActiveVersionIndex(0);
     } catch (err: any) {
-      setCompilationError(err.message || 'Private LLM reasoning call failed.');
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        setCompilationError('Private LLM request cancelled by user.');
+      } else {
+        setCompilationError(err.message || 'Private LLM reasoning call failed.');
+      }
     } finally {
+      if (compileAbortRef.current === controller) {
+        compileAbortRef.current = null;
+      }
       clearInterval(intervalTimer);
       setIsCompilingPrompt(false);
     }
@@ -662,6 +694,14 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
   // Evolve Prompt to Next Version (Pass 2 Mutation via REAL Private LLM Call)
   const handleEvolvePrompt = async () => {
     if (!currentPromptRecord) return;
+    if (compileAbortRef.current) {
+      try {
+        compileAbortRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    compileAbortRef.current = controller;
+
     setIsCompilingPrompt(true);
     setCompilationError(null);
     setCompilationSeconds(0);
@@ -706,8 +746,11 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
         nextYear: nextYr,
         nextMonthGates: gateDetails,
         localOllamaEndpoint: ollamaEndpoint,
-        localModelName: selectedLocalModel
+        localModelName: selectedLocalModel,
+        abortSignal: controller.signal
       });
+
+      if (controller.signal.aborted) return;
 
       const updated = [evolvedRecord, ...promptHistory];
       setPromptHistory(updated);
@@ -719,8 +762,15 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
       setTargetFromDate(nextDateStr);
       setTargetToDate(nextEndDateStr);
     } catch (err: any) {
-      setCompilationError(err.message || 'Prompt evolution failed.');
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        setCompilationError('Prompt evolution cancelled by user.');
+      } else {
+        setCompilationError(err.message || 'Prompt evolution failed.');
+      }
     } finally {
+      if (compileAbortRef.current === controller) {
+        compileAbortRef.current = null;
+      }
       clearInterval(intervalTimer);
       setIsCompilingPrompt(false);
     }
@@ -730,24 +780,62 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
   const [isSynthesizingEvents, setIsSynthesizingEvents] = useState<boolean>(false);
   const [manifestedEvents, setManifestedEvents] = useState<ManifestedEventOutput[]>([]);
 
+  const handleCancelSynthesizeEvents = () => {
+    if (synthesizeAbortRef.current) {
+      try {
+        synthesizeAbortRef.current.abort();
+      } catch {}
+      synthesizeAbortRef.current = null;
+    }
+    setIsSynthesizingEvents(false);
+  };
+
   const handleSynthesizeEventsFromPrompt = async () => {
     if (!currentPromptRecord) return;
+    if (synthesizeAbortRef.current) {
+      try {
+        synthesizeAbortRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    synthesizeAbortRef.current = controller;
     setIsSynthesizingEvents(true);
 
     // If local Qwen is active, query Ollama; else fallback to structured synthesis
     try {
       if (ollamaStatus.isOnline) {
-        const res = await fetch('http://localhost:11434/api/generate', {
+        const res = await fetch('/api/llm/ollama-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            endpoint: ollamaEndpoint || 'http://localhost:11434',
             model: selectedLocalModel,
             prompt: currentPromptRecord.rawPrompt,
             stream: false,
             format: 'json',
             options: { temperature: 0.3, num_predict: 3000 }
-          })
+          }),
+          signal: controller.signal
+        }).catch((err) => {
+          if (err?.name === 'AbortError' || controller.signal.aborted) throw err;
+          return fetch('http://localhost:11434/api/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: selectedLocalModel,
+              prompt: currentPromptRecord.rawPrompt,
+              stream: false,
+              format: 'json',
+              options: { temperature: 0.3, num_predict: 3000 }
+            }),
+            signal: controller.signal
+          });
         });
+
+        if (controller.signal.aborted) {
+          setIsSynthesizingEvents(false);
+          return;
+        }
 
         if (res.ok) {
           const json = await res.json();
@@ -758,11 +846,27 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
             );
             setManifestedEvents(sortedEvents);
             setIsSynthesizingEvents(false);
+            if (synthesizeAbortRef.current === controller) {
+              synthesizeAbortRef.current = null;
+            }
             return;
           }
         }
       }
-    } catch {}
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        setIsSynthesizingEvents(false);
+        if (synthesizeAbortRef.current === controller) {
+          synthesizeAbortRef.current = null;
+        }
+        return;
+      }
+    }
+
+    if (controller.signal.aborted) {
+      setIsSynthesizingEvents(false);
+      return;
+    }
 
     // Fallback: Generate calibrated exhaustive inventory of all possible events ordered by likelihood
     setTimeout(() => {
@@ -1586,6 +1690,16 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
               </button>
             )}
 
+            {isCompilingPrompt && (
+              <button
+                type="button"
+                onClick={handleCancelCompilePrompt}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel Request</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleGenerateBaselinePrompt}
@@ -1874,19 +1988,31 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleEvolvePrompt}
-                disabled={isCompilingPrompt}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg active:scale-95 disabled:opacity-50"
-              >
-                <Zap className={`w-3.5 h-3.5 ${isCompilingPrompt ? 'animate-spin' : 'fill-current'}`} />
-                <span>
-                  {isCompilingPrompt
-                    ? 'Mutating via Private LLM...'
-                    : `Evolve to Month ${currentPromptRecord.cycleMonthNumber + 1} Prompt (v${currentPromptRecord.version + 1}.0)`}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {isCompilingPrompt && (
+                  <button
+                    type="button"
+                    onClick={handleCancelCompilePrompt}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Cancel Request</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleEvolvePrompt}
+                  disabled={isCompilingPrompt}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg active:scale-95 disabled:opacity-50"
+                >
+                  <Zap className={`w-3.5 h-3.5 ${isCompilingPrompt ? 'animate-spin' : 'fill-current'}`} />
+                  <span>
+                    {isCompilingPrompt
+                      ? 'Mutating via Private LLM...'
+                      : `Evolve to Month ${currentPromptRecord.cycleMonthNumber + 1} Prompt (v${currentPromptRecord.version + 1}.0)`}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Event Reality Calibration Sliders */}
@@ -2001,19 +2127,31 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
               <span className="text-xs text-slate-300 font-medium">
                 Execute prompt downstream through local Qwen or connected LLM:
               </span>
-              <button
-                type="button"
-                onClick={handleSynthesizeEventsFromPrompt}
-                disabled={isSynthesizingEvents || !currentPromptRecord}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95 disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSynthesizingEvents ? 'animate-spin' : ''}`} />
-                <span>
-                  {isSynthesizingEvents
-                    ? 'Synthesizing...'
-                    : `Run Downstream Test via ${currentPromptRecord ? currentPromptRecord.versionTag.split(' ')[0] : 'Prompt'}`}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {isSynthesizingEvents && (
+                  <button
+                    type="button"
+                    onClick={handleCancelSynthesizeEvents}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Cancel Request</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSynthesizeEventsFromPrompt}
+                  disabled={isSynthesizingEvents || !currentPromptRecord}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSynthesizingEvents ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isSynthesizingEvents
+                      ? 'Synthesizing...'
+                      : `Run Downstream Test via ${currentPromptRecord ? currentPromptRecord.versionTag.split(' ')[0] : 'Prompt'}`}
+                  </span>
+                </button>
+              </div>
             </div>
 
         {/* Manifested Events Header & Ordering Badge */}

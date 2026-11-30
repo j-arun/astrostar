@@ -328,6 +328,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     total: number;
   } | null>(null);
   const batchCancelRef = useRef<boolean>(false);
+  const synthesisControllersRef = useRef<Record<string, AbortController>>({});
+  const followUpControllersRef = useRef<Record<string, AbortController>>({});
+  const extraProviderControllerRef = useRef<AbortController | null>(null);
   const reportsSectionRef = useRef<HTMLDivElement | null>(null);
 
   // === GENERAL LIFETIME NATAL PREDICTIONS STATE (FINAL REPORT SECTION — ZERO TRANSITS) ===
@@ -649,6 +652,30 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     scrollToDeliveredReports();
   };
 
+  const handleCancelDashaLevel = (
+    levelKey: ReportLevelKey,
+    providers: DualProviderId[] = ['gemini_pro', 'claude_fable']
+  ) => {
+    const slotKey = makeSlotKey(levelKey);
+    for (const providerId of providers) {
+      const ctrlKey = `${slotKey}|${providerId}`;
+      const ctrl = synthesisControllersRef.current[ctrlKey];
+      if (ctrl) {
+        try {
+          ctrl.abort();
+        } catch {}
+        delete synthesisControllersRef.current[ctrlKey];
+      }
+    }
+    setLoadingBySlot(prev => ({
+      ...prev,
+      [slotKey]: {
+        ...(prev[slotKey] || {}),
+        ...Object.fromEntries(providers.map(p => [p, false]))
+      }
+    }));
+  };
+
   const handleAskDashaLevel = async (
     levelKey: ReportLevelKey,
     providers: DualProviderId[],
@@ -681,25 +708,41 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
     await Promise.all(
       providers.map(async providerId => {
-        const res = await runNatalDashaAISynthesis({
-          providerId,
-          prompt: promptResult.prompt,
-          systemInstruction: promptResult.systemInstruction
-        });
-        setReportsBySlot(prev => ({
-          ...prev,
-          [slotKey]: {
-            ...(prev[slotKey] || {}),
-            [providerId]: res
+        const ctrlKey = `${slotKey}|${providerId}`;
+        if (synthesisControllersRef.current[ctrlKey]) {
+          try {
+            synthesisControllersRef.current[ctrlKey].abort();
+          } catch {}
+        }
+        const controller = new AbortController();
+        synthesisControllersRef.current[ctrlKey] = controller;
+
+        try {
+          const res = await runNatalDashaAISynthesis({
+            providerId,
+            prompt: promptResult.prompt,
+            systemInstruction: promptResult.systemInstruction,
+            abortSignal: controller.signal
+          });
+          setReportsBySlot(prev => ({
+            ...prev,
+            [slotKey]: {
+              ...(prev[slotKey] || {}),
+              [providerId]: res
+            }
+          }));
+        } finally {
+          if (synthesisControllersRef.current[ctrlKey] === controller) {
+            delete synthesisControllersRef.current[ctrlKey];
           }
-        }));
-        setLoadingBySlot(prev => ({
-          ...prev,
-          [slotKey]: {
-            ...(prev[slotKey] || {}),
-            [providerId]: false
-          }
-        }));
+          setLoadingBySlot(prev => ({
+            ...prev,
+            [slotKey]: {
+              ...(prev[slotKey] || {}),
+              [providerId]: false
+            }
+          }));
+        }
       })
     );
   };
@@ -744,6 +787,30 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     });
   };
 
+  const handleCancelFollowUp = (
+    levelKey: ReportLevelKey,
+    providers: DualProviderId[] = ['gemini_pro', 'claude_fable']
+  ) => {
+    const slotKey = makeSlotKey(levelKey);
+    for (const providerId of providers) {
+      const ctrlKey = `${slotKey}|${providerId}`;
+      const ctrl = followUpControllersRef.current[ctrlKey];
+      if (ctrl) {
+        try {
+          ctrl.abort();
+        } catch {}
+        delete followUpControllersRef.current[ctrlKey];
+      }
+    }
+    setFollowUpLoadingBySlot(prev => ({
+      ...prev,
+      [slotKey]: {
+        ...(prev[slotKey] || {}),
+        ...Object.fromEntries(providers.map(p => [p, false]))
+      }
+    }));
+  };
+
   const handleAskFollowUp = async (
     levelKey: ReportLevelKey,
     providers: DualProviderId[],
@@ -780,30 +847,48 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           return;
         }
 
-        const res = await runNatalDashaAISynthesis({
-          providerId,
-          prompt: followUpPrompt.prompt,
-          systemInstruction: followUpPrompt.systemInstruction
-        });
+        const ctrlKey = `${slotKey}|${providerId}`;
+        if (followUpControllersRef.current[ctrlKey]) {
+          try {
+            followUpControllersRef.current[ctrlKey].abort();
+          } catch {}
+        }
+        const controller = new AbortController();
+        followUpControllersRef.current[ctrlKey] = controller;
 
-        const turn: FollowUpTurn = {
-          id: `${Date.now()}-${providerId}-${Math.random().toString(36).slice(2, 6)}`,
-          question: cleanQ,
-          result: res,
-          createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
+        try {
+          const res = await runNatalDashaAISynthesis({
+            providerId,
+            prompt: followUpPrompt.prompt,
+            systemInstruction: followUpPrompt.systemInstruction,
+            abortSignal: controller.signal
+          });
 
-        setFollowUpsBySlot(prev => ({
-          ...prev,
-          [slotKey]: {
-            ...(prev[slotKey] || {}),
-            [providerId]: [...(prev[slotKey]?.[providerId] || []), turn]
+          if (!res.cancelled && !controller.signal.aborted) {
+            const turn: FollowUpTurn = {
+              id: `${Date.now()}-${providerId}-${Math.random().toString(36).slice(2, 6)}`,
+              question: cleanQ,
+              result: res,
+              createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            };
+
+            setFollowUpsBySlot(prev => ({
+              ...prev,
+              [slotKey]: {
+                ...(prev[slotKey] || {}),
+                [providerId]: [...(prev[slotKey]?.[providerId] || []), turn]
+              }
+            }));
           }
-        }));
-        setFollowUpLoadingBySlot(prev => ({
-          ...prev,
-          [slotKey]: { ...(prev[slotKey] || {}), [providerId]: false }
-        }));
+        } finally {
+          if (followUpControllersRef.current[ctrlKey] === controller) {
+            delete followUpControllersRef.current[ctrlKey];
+          }
+          setFollowUpLoadingBySlot(prev => ({
+            ...prev,
+            [slotKey]: { ...(prev[slotKey] || {}), [providerId]: false }
+          }));
+        }
       })
     );
   };
@@ -850,6 +935,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         total: totalCalls
       });
       await handleAskDashaLevel(lvl.key, ['gemini_pro', 'claude_fable'], { skipScroll: true });
+      if (batchCancelRef.current) break;
       completed += 2;
     }
 
@@ -858,20 +944,50 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
   const handleStopBatch = () => {
     batchCancelRef.current = true;
-    setBatchProgress(prev => (prev ? { ...prev, currentLabel: 'Stopping after current level...' } : null));
+    Object.values(synthesisControllersRef.current).forEach(ctrl => {
+      try {
+        ctrl.abort();
+      } catch {}
+    });
+    synthesisControllersRef.current = {};
+    setBatchProgress(null);
+  };
+
+  const handleCancelExtraProvider = () => {
+    if (extraProviderControllerRef.current) {
+      try {
+        extraProviderControllerRef.current.abort();
+      } catch {}
+      extraProviderControllerRef.current = null;
+    }
+    setIsRunningExtraProvider(false);
   };
 
   const handleRunExtraProvider = async () => {
+    if (extraProviderControllerRef.current) {
+      try {
+        extraProviderControllerRef.current.abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    extraProviderControllerRef.current = controller;
     setIsRunningExtraProvider(true);
     setExtraProviderResult(null);
     scrollToDeliveredReports();
-    const res = await runNatalDashaAISynthesis({
-      providerId: extraProvider,
-      prompt: activeLevelPrompt.prompt,
-      systemInstruction: activeLevelPrompt.systemInstruction
-    });
-    setExtraProviderResult(res);
-    setIsRunningExtraProvider(false);
+    try {
+      const res = await runNatalDashaAISynthesis({
+        providerId: extraProvider,
+        prompt: activeLevelPrompt.prompt,
+        systemInstruction: activeLevelPrompt.systemInstruction,
+        abortSignal: controller.signal
+      });
+      setExtraProviderResult(res);
+    } finally {
+      if (extraProviderControllerRef.current === controller) {
+        extraProviderControllerRef.current = null;
+      }
+      setIsRunningExtraProvider(false);
+    }
   };
 
   const handleCopyText = (key: string, text: string) => {
@@ -1173,6 +1289,23 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {(isLoadingGemini || isLoadingFable) && !batchProgress?.active && (
+            <button
+              type="button"
+              onClick={() =>
+                handleCancelDashaLevel(levelKey, [
+                  ...(isLoadingGemini ? (['gemini_pro'] as DualProviderId[]) : []),
+                  ...(isLoadingFable ? (['claude_fable'] as DualProviderId[]) : [])
+                ])
+              }
+              className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+              title="Cancel active LLM request"
+            >
+              <X className="w-3 h-3" />
+              <span>Cancel</span>
+            </button>
+          )}
+
           <button
             onClick={() => handleAskDashaLevel(levelKey, ['gemini_pro'])}
             disabled={isLoadingGemini || Boolean(batchProgress?.active)}
@@ -2075,6 +2208,18 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               />
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(Boolean(loadingBySlot[makeSlotKey(activeReportLevel)]?.gemini_pro) ||
+                  Boolean(loadingBySlot[makeSlotKey(activeReportLevel)]?.claude_fable)) &&
+                  !batchProgress?.active && (
+                    <button
+                      type="button"
+                      onClick={() => handleCancelDashaLevel(activeReportLevel, ['gemini_pro', 'claude_fable'])}
+                      className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Cancel Request</span>
+                    </button>
+                  )}
                 <button
                   onClick={() => handleAskDashaLevel(activeReportLevel, ['gemini_pro'])}
                   disabled={Boolean(loadingBySlot[makeSlotKey(activeReportLevel)]?.gemini_pro) || Boolean(batchProgress?.active)}
@@ -2423,6 +2568,20 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                           </button>
                         </>
                       )}
+                      {isLoading && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            batchProgress?.active
+                              ? handleStopBatch()
+                              : handleCancelDashaLevel(activeReportLevel, [providerId])
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Cancel Request</span>
+                        </button>
+                      )}
                       <button
                         onClick={() => handleAskDashaLevel(activeReportLevel, [providerId], { skipScroll: true })}
                         disabled={isLoading || Boolean(batchProgress?.active)}
@@ -2446,6 +2605,18 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                       <div className="text-slate-400 max-w-xl">
                         Sending full natal charts (D1, D9, Vargas D2–D60, SAV/BAV, Shadbala, Yogas, Jaimini) to {displayName}...
                       </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          batchProgress?.active
+                            ? handleStopBatch()
+                            : handleCancelDashaLevel(activeReportLevel, [providerId])
+                        }
+                        className="mt-2 px-3.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Cancel Request</span>
+                      </button>
                     </div>
                   ) : report ? (
                     report.success ? (
@@ -2549,9 +2720,19 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                           )}
 
                           {isFollowUpLoading && (
-                            <div className="flex items-center gap-2 text-xs text-slate-200 bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
-                              <Loader2 className={`w-4 h-4 animate-spin ${isGemini ? 'text-amber-400' : 'text-purple-400'}`} />
-                              <span>Analyzing relative impact on {displayName} prediction...</span>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200 bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
+                              <div className="flex items-center gap-2">
+                                <Loader2 className={`w-4 h-4 animate-spin ${isGemini ? 'text-amber-400' : 'text-purple-400'}`} />
+                                <span>Analyzing relative impact on {displayName} prediction...</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleCancelFollowUp(activeReportLevel, ['gemini_pro', 'claude_fable'])}
+                                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                                <span>Cancel</span>
+                              </button>
                             </div>
                           )}
 
@@ -2572,6 +2753,16 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               className="flex-1 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
                             />
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {(isFollowUpLoading || isCompanionFollowUpLoading) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleCancelFollowUp(activeReportLevel, ['gemini_pro', 'claude_fable'])}
+                                  className="px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Cancel Follow-Up</span>
+                                </button>
+                              )}
                               <button
                                 onClick={() => handleAskFollowUp(activeReportLevel, [providerId], draftVal, draftKey)}
                                 disabled={isFollowUpLoading || !draftVal.trim()}
@@ -2623,6 +2814,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                           </div>
                         </div>
                       </div>
+                    ) : report.cancelled ? (
+                      <div className="flex items-start gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3.5">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                        <div className="space-y-1">
+                          <div className="font-bold">{displayName} Request Cancelled</div>
+                          <div className="text-slate-300">Request cancelled by user. Click Generate Prediction whenever you want to run again.</div>
+                        </div>
+                      </div>
                     ) : (
                       <div className="flex items-start gap-2 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-3.5">
                         <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -2671,6 +2870,16 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   <option value="gemini_pro">{LLM_PROVIDERS.gemini_pro.name}</option>
                   <option value="claude_fable">{LLM_PROVIDERS.claude_fable.name}</option>
                 </select>
+                {isRunningExtraProvider && (
+                  <button
+                    type="button"
+                    onClick={handleCancelExtraProvider}
+                    className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Cancel</span>
+                  </button>
+                )}
                 <button
                   onClick={handleRunExtraProvider}
                   disabled={isRunningExtraProvider || Boolean(batchProgress?.active)}
@@ -2686,7 +2895,11 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs border-b border-slate-800 pb-2">
                   <span className="font-bold text-amber-300">
-                    {extraProviderResult.success ? `Alternate Report — ${extraProviderResult.modelUsed}` : 'Engine Issue'}
+                    {extraProviderResult.success
+                      ? `Alternate Report — ${extraProviderResult.modelUsed}`
+                      : extraProviderResult.cancelled
+                      ? 'Request Cancelled'
+                      : 'Engine Issue'}
                   </span>
                   <span className="text-slate-400 font-mono">
                     {(extraProviderResult.executionTimeMs / 1000).toFixed(2)}s
@@ -2695,7 +2908,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 {extraProviderResult.success ? (
                   renderSimpleMarkdown(extraProviderResult.answerMarkdown)
                 ) : (
-                  <div className="text-xs text-rose-300">{extraProviderResult.error}</div>
+                  <div className={`text-xs ${extraProviderResult.cancelled ? 'text-amber-200' : 'text-rose-300'}`}>
+                    {extraProviderResult.error}
+                  </div>
                 )}
               </div>
             )}

@@ -1996,6 +1996,17 @@ CREATE INDEX IF NOT EXISTS idx_llm_prompt_logs_running ON llm_prompt_logs(runnin
                 </button>
               </div>
 
+              {isGenerating && (
+                <button
+                  type="button"
+                  onClick={handleCancelPrompt}
+                  className="px-3 py-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                  title="Cancel active LLM request"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              )}
               <button
                 onClick={() => handleGenerate()}
                 disabled={isGenerating}
@@ -2085,6 +2096,17 @@ CREATE INDEX IF NOT EXISTS idx_llm_prompt_logs_running ON llm_prompt_logs(runnin
                   <span>{copied === 'studio-prompt' ? 'Copied' : 'Copy Prompt'}</span>
                 </button>
 
+                {isGenerating && (
+                  <button
+                    type="button"
+                    onClick={handleCancelPrompt}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 font-bold transition cursor-pointer"
+                    title="Cancel active LLM request"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Cancel</span>
+                  </button>
+                )}
                 <button
                   onClick={handleRefireWithCustomPrompt}
                   disabled={isGenerating}
@@ -2200,14 +2222,26 @@ CREATE INDEX IF NOT EXISTS idx_llm_prompt_logs_running ON llm_prompt_logs(runnin
                           <span className="text-amber-300 font-bold">● Custom prompt active</span>
                         )}
                       </div>
-                      <button
-                        onClick={handleRefireWithCustomPrompt}
-                        disabled={isGenerating}
-                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition shadow disabled:opacity-50 cursor-pointer"
-                      >
-                        {isGenerating ? <RotateCcw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                        <span>Submit Prompt to Reasoning Engine</span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {isGenerating && (
+                          <button
+                            type="button"
+                            onClick={handleCancelPrompt}
+                            className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 font-bold transition cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Cancel Request</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={handleRefireWithCustomPrompt}
+                          disabled={isGenerating}
+                          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition shadow disabled:opacity-50 cursor-pointer"
+                        >
+                          {isGenerating ? <RotateCcw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                          <span>Submit Prompt to Reasoning Engine</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ) : (

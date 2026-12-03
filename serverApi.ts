@@ -361,7 +361,7 @@ function buildLlmMarkdownPrompt(payload: any, birthOriginDate?: string): string 
 
   const lines: string[] = [];
   lines.push('# VEDIC ASTROLOGICAL REASONING MATRIX (ANONYMIZED)');
-  lines.push(`**Reference:** \`${refId}\` | **Analysis Window:** \`${startD}\` to \`${endD}\` (${spanYrs} years)`);
+  lines.push(`**Analysis Window:** \`${startD}\` to \`${endD}\` (${spanYrs} years)`);
   // === [ADDON: NATAL_V1_START] ===
   const isPiiStripped = Boolean(profile.is_pii_stripped || String(refId).startsWith('NV1-'));
   const redactOrigin = isPiiStripped && profile.redact_birth_boundary !== false;

@@ -964,30 +964,9 @@ export function buildOriginalSourcePrompt(
     ? `[PERIOD]\n${monthName} ${year}|${rangeStr}|TZ:UTC(IST=+05:30)|Prior3d:${priorRangeStr}`
     : `[PERIOD]\n${monthName} ${year} | ${rangeStr} | TZ: UTC (IST=+05:30; Precomputed [IST YYYY-MM-DD]) | Prior-3-Day Boundary: ${priorRangeStr}`;
 
-  // === [ADDON: NATAL_V1_START] ===
-  const isPiiStripped =
-    Boolean((context.personProfile as any)?.is_pii_stripped) ||
-    (String(context.personId || '').startsWith('NV1-') &&
-      !context.personProfile?.dateOfBirth &&
-      context.personProfile?.age == null);
-
-  const resolvedAge: number | string = (() => {
-    if (isPiiStripped) return 'Redacted(PII-Free)';
-    const dob = context.personProfile?.dateOfBirth;
-    if (dob && /^\d{4}-\d{2}-\d{2}$/.test(dob)) {
-      const bY = parseInt(dob.slice(0, 4), 10);
-      const bM = parseInt(dob.slice(5, 7), 10);
-      let a = year - bY;
-      if (monthIdx + 1 < bM) a -= 1;
-      if (a >= 0) return a;
-    }
-    return context.personProfile?.age ?? 50;
-  })();
-  // === [ADDON: NATAL_V1_END] ===
-
   const c1Person = isCompact
-    ? `[PERSON]\nAge:${resolvedAge}|Lagna:${lagna}|JanmaRashi:${moon}|JanmaStar:${janmaStarName} P${janmaPada}|Context:general reading (no undisclosed occupation, marital status, or pending decision supplied)`
-    : `[PERSON]\nAge: ${resolvedAge} | Lagna: ${lagna} | JanmaRashi: ${moon} | JanmaStar: ${janmaStarName} P${janmaPada} | User Context: General reading (no undisclosed job title, marital status, or pending decision provided; do not invent or assume one)`;
+    ? `[PERSON]\nLagna:${lagna}|JanmaRashi:${moon}|JanmaStar:${janmaStarName} P${janmaPada}|Context:general reading (no undisclosed occupation, marital status, or pending decision supplied)`
+    : `[PERSON]\nLagna: ${lagna} | JanmaRashi: ${moon} | JanmaStar: ${janmaStarName} P${janmaPada} | User Context: General reading (no undisclosed job title, marital status, or pending decision provided; do not invent or assume one)`;
 
   // Map custom overrides
   type TransitPlacementItem = NonNullable<VedicHouseContext['allTransitPlacements']>[number];

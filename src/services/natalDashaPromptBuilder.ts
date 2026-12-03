@@ -156,15 +156,8 @@ export function buildNatalDashaMasterPrompt(params: {
     'Calibration: Cite real planetary house seats, lordships, aspects, and Vargas directly from this dataset; never fabricate data.'
   ].join('\n');
 
-  // 3. [PERSON] (Anonymized ID, zero personal PII name/city; strictly zero DOB/Age for PII-stripped profiles)
-  // === [ADDON: NATAL_V1_START] ===
-  const personBlock = [
-    isPiiStripped
-      ? `RefID:${evaluation.personId} | PII:STRIPPED (Zero Name/DOB/TOB/Place/Age)`
-      : `RefID:${evaluation.personId} | DOB:${evaluation.profile.date_of_birth || 'N/A'} | Age:${evaluation.profile.age ?? 'N/A'}`,
-    `Lagna:${evaluation.lagnaSign} (L1) | JanmaRashi:${evaluation.moonSign} (M1) | JanmaStar:${evaluation.janmaStar} | StartingDasha:${evaluation.profile.starting_dasha_lord || 'N/A'}`
-  ].join('\n');
-  // === [ADDON: NATAL_V1_END] ===
+  // 3. [PERSON] (Astronomical chart anchors only — zero RefID, DOB, or Age)
+  const personBlock = `Lagna:${evaluation.lagnaSign} (L1) | JanmaRashi:${evaluation.moonSign} (M1) | JanmaStar:${evaluation.janmaStar} | StartingDasha:${evaluation.profile.starting_dasha_lord || 'N/A'}`;
 
   // 4. [LORDSHIPS] & 5. [HOUSE LORDS]
   const lordshipEntries = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'].map(p => {
@@ -443,7 +436,7 @@ export function buildNatalDashaMasterPrompt(params: {
   const baseSections: Array<{ tag: string; label: string; body: string }> = [
     { tag: '[RULES]', label: 'Natal + Dasha-Bhukti Reasoning Rules (Zero Transits)', body: rulesText },
     { tag: '[CONVENTIONS]', label: 'House & Calibration Conventions', body: conventionsText },
-    { tag: '[PERSON]', label: 'Native Identity & Birth Balance', body: personBlock },
+    { tag: '[PERSON]', label: 'Chart Coordinates & Birth Balance', body: personBlock },
     { tag: '[LORDSHIPS]', label: 'D1 House Lordships (L# / M#)', body: lordshipEntries },
     { tag: '[HOUSE LORDS]', label: 'L1..L12 Placement Lookup', body: houseLordEntries.join(' | ') },
     { tag: '[D1]', label: 'D1 Natal Rashi Chart', body: d1Lines.join('\n') },

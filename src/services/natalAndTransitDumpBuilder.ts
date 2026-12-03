@@ -223,14 +223,8 @@ export function buildNatalDumpText(params: {
   lines.push(`DumpFormat: LLM_COMPATIBLE_TEXT | Scope: STATIC_NATAL_ONLY | AsOfRequired: false | GocharaTransitsIncluded: false`);
   lines.push('');
 
-  // 1. Birth Profile & Metadata
-  lines.push('[BIRTH PROFILE & METADATA]');
-  lines.push(`PersonID: ${personId}`);
-  lines.push(`Name: ${profile.person_name || 'Not stored'}`);
-  lines.push(`DateOfBirth: ${profile.date_of_birth || 'Not stored'}`);
-  lines.push(`TimeOfBirth: ${profile.time_of_birth || 'Not stored in person_master'}`);
-  lines.push(`PlaceOfBirth: ${profile.place_of_birth || 'Not stored'}`);
-  lines.push(`Age: ${profile.age ?? 'Not stored'}`);
+  // 1. Natal Profile & Metadata (Zero PII)
+  lines.push('[NATAL PROFILE & METADATA]');
   lines.push(`BirthLagna: ${profile.birth_lagna || evaluation.lagnaSign} (Sign #${lagnaIdx}: ${evaluation.lagnaSign})`);
   lines.push(`BirthRashi (Moon Sign): ${profile.birth_rashi || evaluation.moonSign} (Sign #${moonIdx}: ${evaluation.moonSign})`);
   lines.push(`BirthStar (Janma Nakshatra): ${profile.birth_star || evaluation.janmaStar} | Pada: ${profile.birth_star_pada ?? 'N/A'}`);
@@ -484,7 +478,7 @@ export function buildNatalDumpText(params: {
 
   // 13. Complete Lifetime Vimshottari MD -> AD -> PD Timeline
   const totalPdCount = dashaTree.reduce((acc, md) => acc + md.antardashas.reduce((a2, ad) => a2 + ad.pds.length, 0), 0);
-  const firstStart = dashaTree[0]?.startDate || profile.date_of_birth || 'N/A';
+  const firstStart = dashaTree[0]?.startDate || 'N/A';
   const lastEnd = dashaTree[dashaTree.length - 1]?.endDate || 'N/A';
   lines.push(`[COMPLETE VIMSHOTTARI DASHA TIMELINE (MD -> AD -> PD): ${firstStart} to ${lastEnd} | ${dashaTree.length} MDs, ${totalPdCount} PDs]`);
   for (const md of dashaTree) {
@@ -678,7 +672,6 @@ export function buildTransitDumpText(params: {
   lines.push('');
 
   lines.push('[TRANSIT DUMP HEADER]');
-  lines.push(`PersonID: ${personId}`);
   lines.push(`TransitWindow: ${startDate}..${endDate} (${totalSpanDays} days)${periodLabel ? ` | Label: ${periodLabel}` : ''}`);
   lines.push(`CoordinateAnchor: Lagna=${lagnaSign} (L1) | JanmaRashi=${moonSign} (M1) | JanmaStar=${profile.birth_star || 'Anuradha'} P${profile.birth_star_pada ?? 1}`);
   lines.push('Notation: L#=House from Natal Lagna | M#=House from Natal Moon | SAV=Sarvashtakavarga Bindus | CB=ChandraBala | Vakra=Retrograde');

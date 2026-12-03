@@ -649,7 +649,6 @@ Ask me specific questions comparing personal situations, like:
           .slice(0, 7600);
 
         const unifiedPrompt = `You are a classical Parashara Vedic Astrological Prediction Analyst running privately on the user's local machine.
-Native: ${screenContextSnapshot.personName} (Age: ${screenContextSnapshot.nativeAge})
 Natal Lagna: ${screenContextSnapshot.natalLagna} | Natal Moon: ${screenContextSnapshot.natalMoon}
 
 ${dynamicSnapshotOnly}

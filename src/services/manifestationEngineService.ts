@@ -268,7 +268,6 @@ ${skyPositions.map(p => `- ${p.planet}: in ${p.rashi} (${p.degreeSputa}), Naksha
   return `You are an elite Classical Parashari & Nadi Astrological Synthesis Engine.
 
 [NATIVE REAL-WORLD HORIZON & PERSONAL CONTEXT]
-- Native Specified Age: ${nativeProfile.age} Years (${nativeProfile.lifeStage})
 - Primary Life Focus Domains: ${focusList}
 - Native Current Ground Reality / Active Narrative:
   "${nativeProfile.currentSituationNarrative || 'Standard adult life progression, active responsibilities and ongoing ventures'}"
@@ -290,8 +289,8 @@ ${gates.map((g, idx) => `Gate ${idx + 1}: ${g.nakshatraName} in ${g.rashiName}
 ${skySection}
 ${vedicSpecialEvents?.promptMarkdownBlock ? `\n${vedicSpecialEvents.promptMarkdownBlock}\n` : ''}
 [SYNTHESIS MANDATE (VERSION 1.0 BASELINE)]:
-1. Synthesize the native's actual age (${nativeProfile.age}) and focus domains (${focusList}) against the real sky transit delivery and Dasha rulers for the date range ${dateSpanDisplay}.
-2. Ground predictions in historical and real-world realities: avoid juvenile or elderly clichés unless age warrants.
+1. Synthesize the native's focus domains (${focusList}) and current narrative against the real sky transit delivery and Dasha rulers for the date range ${dateSpanDisplay}.
+2. Ground predictions in practical real-world realities matching the provided narrative and focus domains.
 3. Explicitly evaluate any Same-Sign Retrograde↔Direct Stations, Parivartana mutual exchanges (Sign-Lord & Bhava), and Debilitation/Neecha Bhanga periods listed above.
 4. MANUFACTURE ALL POSSIBLE EVENTS (COMPREHENSIVE INVENTORY):
    Do NOT limit yourself to only 6 events. Output an exhaustive array of ALL possible events (generate 10 to 18+ specific events) across all life portfolios: Work, Health, Money, Life, Love, Friends, Trip.
@@ -416,7 +415,6 @@ Your objective is NOT to predict the life events yourself right now.
 Instead, your objective is to REASON, ANALYZE, and COMPOSE the complete, comprehensive prompt that will be passed to a downstream Public LLM (such as Gemini, Claude, or ChatGPT) to manufacture precise, authentic life events for this native.
 
 [INPUT 1: NATIVE GROUND REALITY & HORIZON]
-- Native Exact Specified Age: ${nativeProfile.age} Years (${nativeProfile.lifeStage})
 - Target Focus Domains: ${focusList}
 - Native Current Ground Reality / Active Narrative:
   "${nativeProfile.currentSituationNarrative || 'Standard adult progression: career responsibilities, family commitments, and routine life logistics'}"
@@ -440,7 +438,7 @@ ${vedicSpecialEvents?.promptMarkdownBlock ? `\n${vedicSpecialEvents.promptMarkdo
 [YOUR TASK AS PROMPT ENGINEER]:
 Compose the complete, ready-to-run prompt text that will be sent to the public LLM.
 In the prompt you write:
-1. Ground the public LLM in the native's exact age (${nativeProfile.age}), historical target horizon (${dateSpanDisplay}), and current life stakes (${focusList}), explicitly warning it to avoid juvenile or geriatric clichés unless age warrants.
+1. Ground the public LLM in the historical target horizon (${dateSpanDisplay}) and current life stakes (${focusList}) from the native's narrative.
 2. Embed the actual sky positions and the delivering hand (${pdLord}) operating through these 3 gates to explain how these transits manifest in reality across this date range.
 3. Explicitly define the Chandra (Moon) 2.5-Day Acute Ignition Law (70-95% probability during Moon window, latencyStatus: "acute_moon_triggered") versus dormant latent potentials (25-45% probability, latencyStatus: "dormant_latent").
 4. Demand a strict JSON response containing an exhaustive inventory of ALL possible event cards (generate 10 to 18+ specific events), ordered strictly by highest probabilityScore descending (most likely / highest probability first):
@@ -486,7 +484,7 @@ Write out ONLY the complete prompt text for the public LLM. Do NOT wrap it in co
         return {
           prompt: data.response.trim(),
           modelUsed: `${localModelName} (Local Ollama)`,
-          evolutionLog: `Composed by Private LLM (${localModelName}) after reasoning over Age ${nativeProfile.age}, personal narrative, and 3 Nakshatra gates.`,
+          evolutionLog: `Composed by Private LLM (${localModelName}) after reasoning over focus domains, personal narrative, and 3 Nakshatra gates.`,
           isRealLLMCall: true
         };
       }

@@ -28,8 +28,9 @@ import {
   cleanNatalPlanetName,
   cleanNatalSignName
 } from './natalDashaPromiseEngine';
+import { PdWindowTransitOverlayEvaluation } from './pdTransitOverlayEngine';
 
-export type NatalDashaLevelScope = 'md' | 'ad' | 'pd' | 'all_levels' | 'general_lifetime';
+export type NatalDashaLevelScope = 'md' | 'ad' | 'pd' | 'pd_transit_overlay' | 'all_levels' | 'general_lifetime';
 
 export interface NatalDashaPromptResult {
   prompt: string;
@@ -1145,4 +1146,200 @@ export async function runNatalDashaAISynthesis(params: {
         : (err?.message || 'Unexpected network error during Natal Dasha synthesis.')
     };
   }
+}
+
+/**
+ * Clear, inspectable Gemini-ONLY prompt for a PD's 30/60/90-day split window:
+ * Combines:
+ *   1. Full Natal Backbone + Static PD scores
+ *   2. Exact 30/60/90-day Gochara Transit Overlay (capped at Month 6 / 180d)
+ *   3. Optional Ephemeral Personal Incident (never persisted) & Question
+ * Instructs Gemini to output BOTH:
+ *   - 1. Baseline Playout WITHOUT the Incident
+ *   - 2. Real-Life Walk-of-Life Trajectory WITH the Incident Encoded
+ */
+export function buildPdWindowTransitOverlayGeminiPrompt(params: {
+  evaluation: NatalDashaPromiseEvaluation;
+  rawPlacements: NatalPlacementRow[];
+  pdIndex: number;
+  overlayEval: PdWindowTransitOverlayEvaluation;
+  incidentText?: string;
+  userQuestion?: string;
+  aspectFilter?: NatalAspectId | 'all';
+}): NatalDashaPromptResult {
+  const {
+    evaluation,
+    rawPlacements,
+    pdIndex,
+    overlayEval,
+    incidentText = '',
+    userQuestion = '',
+    aspectFilter = 'all'
+  } = params;
+
+  const cleanIncident = incidentText.trim();
+  const cleanQuestion = userQuestion.trim();
+  const { split, plan } = overlayEval;
+
+  // Reuse full Natal Heartbeat sections up to [OUTPUT STRUCTURE]
+  const baseNatalResult = buildNatalDashaMasterPrompt({
+    evaluation,
+    rawPlacements,
+    focusQuestion: cleanQuestion,
+    aspectFilter,
+    scope: 'pd',
+    pdIndex
+  });
+
+  const outputMarker = '\n\n[OUTPUT STRUCTURE]\n';
+  const markerIdx = baseNatalResult.prompt.indexOf(outputMarker);
+  const coreNatalPrefix = markerIdx >= 0 ? baseNatalResult.prompt.slice(0, markerIdx) : baseNatalResult.prompt;
+
+  const mdLord = evaluation.selectedMd.cleanMdLord;
+  const adLord = evaluation.selectedAd.cleanAdLord;
+  const focusedPd = evaluation.pdWalkthrough.find(item => item.pdOption.index === pdIndex) || evaluation.pdWalkthrough[0];
+  const pdLord = focusedPd?.pdSummary.planet || '';
+
+  const transitGrahaLines = overlayEval.grahaSnapshots.map(g => {
+    const moveStr = g.signChanged
+      ? `${g.startSign} (L${g.startHouseL}/M${g.startHouseM}) -> ${g.endSign} (L${g.endHouseL}/M${g.endHouseM})`
+      : `${g.startSign} (L${g.startHouseL}/M${g.startHouseM})`;
+    return `- ${g.graha}: ${moveStr} | Mid SAV: ${g.savAtMidSign} | Motion: ${g.motionNote} | Gochara: ${g.gocharaTag}`;
+  });
+
+  const aspectCompareLines = NATAL_ASPECT_ORDER.map(id => {
+    const a = overlayEval.aspectOverlays[id];
+    const dStr = a.transitDelta >= 0 ? `+${a.transitDelta}%` : `${a.transitDelta}%`;
+    return `- ${a.label}: Static Natal = ${a.natalScore}% | Transit Delta = ${dStr} | Combined (Natal+Transit) = ${a.combinedScore}% (${a.combinedTone}) | Drivers: ${a.transitDrivers.join('; ')}`;
+  });
+
+  const specialEventsLines: string[] = [];
+  if (overlayEval.doubleTransitHousesL.length > 0) {
+    specialEventsLines.push(`- Jupiter+Saturn Double Transit Active Houses (from Lagna): L${overlayEval.doubleTransitHousesL.join(', L')}`);
+  }
+  for (const s of overlayEval.vedicEvents.sameSignStations) {
+    specialEventsLines.push(`- Station: ${s.grahaName} ${s.turnType} on ${s.stationDate} in ${s.signName} (L${s.houseFromLagna}/M${s.houseFromMoon})`);
+  }
+  for (const b of overlayEval.vedicEvents.boundaryIngresses) {
+    specialEventsLines.push(`- Ingress: ${b.grahaName} moves ${b.fromSignName} -> ${b.toSignName} on ${b.ingressDate} (L${b.toHouseFromLagna}/M${b.toHouseFromMoon})`);
+  }
+  for (const pv of overlayEval.vedicEvents.parivartanaYogas) {
+    specialEventsLines.push(`- Parivartana (${pv.kind}): ${pv.grahaA} (${pv.signAName}) <-> ${pv.grahaB} (${pv.signBName}) [${pv.startDate}..${pv.endDate}]`);
+  }
+  for (const db of overlayEval.vedicEvents.debilitationEvents) {
+    specialEventsLines.push(`- ${db.neechaBhangaStatus}: ${db.grahaName} in ${db.signName} [${db.startDate}..${db.endDate}]`);
+  }
+  if (overlayEval.chandrashtamaSpans.length > 0) {
+    specialEventsLines.push(
+      `- Chandrashtama Caution Windows (Moon in M8): ${overlayEval.chandrashtamaSpans
+        .map(c => `${c.startDate}..${c.endDate} (${c.signName})`)
+        .join(' | ')}`
+    );
+  }
+  if (overlayEval.auspiciousMoonSpans.length > 0) {
+    specialEventsLines.push(
+      `- Gold/Supportive Moon Trine & Gain Windows (M1/M5/M9/M10/M11): ${overlayEval.auspiciousMoonSpans
+        .slice(0, 12)
+        .map(c => `${c.startDate}..${c.endDate} [M${c.houseFromMoon}/L${c.houseFromLagna}]`)
+        .join(' | ')}`
+    );
+  }
+
+  const transitOverlayBlock = [
+    `Active Corridor: ${mdLord} MD > ${adLord} AD > PD #${pdIndex} ${pdLord}`,
+    `Selected Split Window: ${split.label} (${split.startDate} to ${split.endDate}, ${split.totalDays} days / ~${split.approxMonthsLabel})`,
+    `Full PD Span: ${plan.pdStartDate} to ${plan.pdOriginalEndDate} (${plan.pdOriginalTotalDays}d)${
+      plan.wasCappedAtSixMonths
+        ? ` | Hard 6-Month (180d) Cutoff Applied: Evaluating up to ${plan.effectiveEndDate}; ${plan.discardedDaysAfterSixMonths} days past Month 6 discarded.`
+        : ''
+    }`,
+    `Combined Window Index: Static Natal ${overlayEval.overallNatalScore}% + Transit Overlay (${overlayEval.overallTransitDelta >= 0 ? `+${overlayEval.overallTransitDelta}` : overlayEval.overallTransitDelta}%) => Combined ${overlayEval.overallCombinedScore}% (${overlayEval.overallVerdictLabel})`,
+    '',
+    '9-Graha Gochara Transits Inside This Exact Window (Start -> End, Mid SAV, Motion):',
+    ...transitGrahaLines,
+    '',
+    'Static Natal vs. Transit-Adjusted 6-Aspect Scores:',
+    ...aspectCompareLines,
+    ...(specialEventsLines.length > 0 ? ['', 'Special Transit Events & Lunar Micro-Timing Triggers:', ...specialEventsLines] : [])
+  ].join('\n');
+
+  const incidentAndQuestionBlock = [
+    `Personal Incident Entered by Native (Session-Only Ephemeral Input): ${
+      cleanIncident ? cleanIncident : '(No incident entered — provide Baseline Without-Incident playout cleanly and explain how an active incident in this window would pivot the trajectory.)'
+    }`,
+    `User Question: ${
+      cleanQuestion
+        ? cleanQuestion
+        : `How do the Natal ${pdLord} PD promise and the ${split.approxMonthsLabel} (${split.startDate}..${split.endDate}) Gochara transits play out together — both WITHOUT the incident and WITH the incident encoded?`
+    }`
+  ].join('\n');
+
+  const outputContractBlock = [
+    'Use clean structured Markdown (headings + concise bullets + compact summary table; NO JSON code fences).',
+    'You MUST combine BOTH the Natal Dasha/Varga charts above AND the Gochara Transit Overlay for this exact split window.',
+    '',
+    `### 1. WITHOUT INCIDENT — Baseline Natal + Transit Playout (${split.label}: ${split.startDate} to ${split.endDate})`,
+    '- Describe clearly how this exact 1-month / 2-month / 3-month PD + Transit overlay naturally feels and manifests based purely on chart geometry (Static Natal PD baseline + Gochara Double Transit, PD lord transit, SAV bindus, Stations/Ingresses, and Moon/Chandrashtama triggers), assuming NO personal incident was injected.',
+    '- Give concrete domain expectations (Career, Finance, Love/Relationship, Family, Health, Litigations/Friction) and cite exact date windows inside this split.',
+    '',
+    '### 2. WITH INCIDENT ENCODED — Real-Life Walk-of-Life Playout',
+    cleanIncident
+      ? '- Anchor the exact Incident the native described into the Natal PD + Transit planetary mechanics above (which planet/house/transit triggered it, why it manifested this way).'
+      : '- Explain what concrete real-life pivot occurs if a major trigger event happens inside the key transit window.',
+    '- Then explain how the REST of this same period actually plays out in daily walk of life WITH that incident encoded — showing which outcomes intensify, which risks soften or shift, updated domain trajectory (Career, Finance, Love, Family, Health, Disputes), and specific caution/action dates.',
+    '',
+    '### 3. Side-by-Side Comparison & Direct Answer',
+    '- Present a compact comparison (`Without Incident Baseline` vs. `With Incident Encoded` across mindset, practical outcome, peak opportunity dates, and watch-out dates) plus a direct answer to the User Question.'
+  ].join('\n');
+
+  const blocks = [
+    { tag: '[30/60/90-DAY PD TRANSIT OVERLAY WINDOW]', label: `Gochara Overlay (${split.shortLabel})`, body: transitOverlayBlock },
+    { tag: '[USER INCIDENT & QUESTION]', label: 'Ephemeral Incident & Question', body: incidentAndQuestionBlock },
+    { tag: '[OUTPUT STRUCTURE]', label: 'Gemini Dual-Playout Contract', body: outputContractBlock }
+  ];
+
+  const prompt = [coreNatalPrefix, ...blocks.map(b => `${b.tag}\n${b.body}`)].join('\n\n');
+
+  const systemInstruction = [
+    'Role: Master Parashara & Jaimini Jyotish Astrologer specializing in Natal Dasha-Bhukti Synthesis COMBINED with Exact Gochara Transit Overlays.',
+    'Objective: Compare a fixed Natal Pratyantardasha (PD) window overlaid with real Gochara transits for a 30/60/90-day split.',
+    'Dual Requirement: Always deliver BOTH (1) how the period plays out purely from Natal + Transits WITHOUT any personal incident, AND (2) how the same period plays out in real life WITH the user-supplied incident encoded into the planetary mechanics.',
+    'Ground Rules: Cite exact D1/D9/Varga/SAV/Shadbala facts AND exact Gochara house positions (L#/M#), dates, and combined % provided. Never invent dates outside the window or exceed the 6-month (180-day) PD boundary.'
+  ].join('\n');
+
+  const baseCoreSummary = baseNatalResult.sectionSummary.filter(
+    s => s.tag !== '[OUTPUT STRUCTURE]' && s.tag !== '[FOCUS QUESTION]'
+  );
+
+  return {
+    prompt,
+    systemInstruction,
+    scope: 'pd_transit_overlay',
+    scopeLabel: `PD #${pdIndex} ${pdLord} (${split.shortLabel}) — Natal + Transit Overlay`,
+    pdIndex,
+    sectionSummary: [
+      ...baseCoreSummary,
+      ...blocks.map(b => ({ tag: b.tag, label: b.label, lines: b.body.split('\n').length }))
+    ],
+    charCount: prompt.length,
+    approxTokens: Math.round(prompt.length / 4),
+    zeroTransitsVerified: false
+  };
+}
+
+/**
+ * Strictly Gemini-only executor for PD 30/60/90-day Natal + Transit Overlay synthesis.
+ * Fires ONLY on explicit user submit. Never invokes Claude or Ollama.
+ */
+export async function runGeminiOnlyPdTransitOverlay(params: {
+  prompt: string;
+  systemInstruction: string;
+  abortSignal?: AbortSignal;
+}): Promise<NatalDashaAiSynthesisResult> {
+  return runNatalDashaAISynthesis({
+    providerId: 'gemini_pro',
+    prompt: params.prompt,
+    systemInstruction: params.systemInstruction,
+    abortSignal: params.abortSignal
+  });
 }

@@ -68,8 +68,15 @@ import {
   buildNatalDashaMasterPrompt,
   buildNatalLifetimeFollowUpPrompt,
   buildNatalLifetimeGeneralPrompt,
+  buildPdWindowTransitOverlayGeminiPrompt,
+  runGeminiOnlyPdTransitOverlay,
   runNatalDashaAISynthesis
 } from '../services/natalDashaPromptBuilder';
+import {
+  buildPdSplitPlan,
+  evaluatePdSplitTransitOverlay,
+  PdWindowTransitOverlayEvaluation
+} from '../services/pdTransitOverlayEngine';
 import {
   exportLifetimeGeneralReportPdf,
   exportNatalDashaCompletePdf,
@@ -370,6 +377,16 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     Partial<Record<LLMProviderId, boolean>>
   >({});
 
+  // === PD 30/60/90-DAY NATAL + TRANSIT OVERLAY STATE (EPHEMERAL / ZERO PERSISTENCE / GEMINI-ONLY) ===
+  const [pdCardTabBySlot, setPdCardTabBySlot] = useState<Record<string, 'natal_overview' | 'transit_overlay'>>({});
+  const [pdActiveWindowBySlot, setPdActiveWindowBySlot] = useState<Record<string, 1 | 2>>({});
+  const [pdIncidentByWindow, setPdIncidentByWindow] = useState<Record<string, string>>({});
+  const [pdOverlayQuestionByWindow, setPdOverlayQuestionByWindow] = useState<Record<string, string>>({});
+  const [pdOverlayResultByWindow, setPdOverlayResultByWindow] = useState<Record<string, NatalDashaAiSynthesisResult>>({});
+  const [pdOverlayLoadingByWindow, setPdOverlayLoadingByWindow] = useState<Record<string, boolean>>({});
+  const [pdOverlayPromptOpenByWindow, setPdOverlayPromptOpenByWindow] = useState<Record<string, boolean>>({});
+  const pdOverlayControllersRef = useRef<Record<string, AbortController>>({});
+
   // Sync incoming personId prop
   useEffect(() => {
     if (personId && personId !== selectedPersonId) {
@@ -433,6 +450,18 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     setExtraProviderResult(null);
     setFocusedPdIndex(null);
     setInspectedPrompt(null);
+    // Wipe ephemeral PD personal incidents & overlay states on person switch (zero persistence)
+    Object.values(pdOverlayControllersRef.current).forEach(ctrl => {
+      try {
+        ctrl.abort();
+      } catch {}
+    });
+    pdOverlayControllersRef.current = {};
+    setPdIncidentByWindow({});
+    setPdOverlayQuestionByWindow({});
+    setPdOverlayResultByWindow({});
+    setPdOverlayLoadingByWindow({});
+    setPdOverlayPromptOpenByWindow({});
 
     const loadPersonViaRest = async () => {
       const t0 = performance.now();
@@ -1213,6 +1242,60 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     }));
   };
 
+  // Strict Gemini-only & Manual-Submit handler for PD 30/60/90-day Natal + Transit Overlay
+  const handleRunPdWindowGeminiOverlay = async (params: {
+    winKey: string;
+    pdIndex: number;
+    overlayEval: PdWindowTransitOverlayEvaluation;
+    incidentText: string;
+    userQuestion: string;
+  }) => {
+    const { winKey, pdIndex, overlayEval, incidentText, userQuestion } = params;
+    if (pdOverlayControllersRef.current[winKey]) {
+      try {
+        pdOverlayControllersRef.current[winKey].abort();
+      } catch {}
+    }
+    const controller = new AbortController();
+    pdOverlayControllersRef.current[winKey] = controller;
+
+    const promptPack = buildPdWindowTransitOverlayGeminiPrompt({
+      evaluation,
+      rawPlacements: rawPlacementsResolved,
+      pdIndex,
+      overlayEval,
+      incidentText,
+      userQuestion,
+      aspectFilter
+    });
+
+    setPdOverlayLoadingByWindow(prev => ({ ...prev, [winKey]: true }));
+    try {
+      const res = await runGeminiOnlyPdTransitOverlay({
+        prompt: promptPack.prompt,
+        systemInstruction: promptPack.systemInstruction,
+        abortSignal: controller.signal
+      });
+      setPdOverlayResultByWindow(prev => ({ ...prev, [winKey]: res }));
+    } finally {
+      if (pdOverlayControllersRef.current[winKey] === controller) {
+        delete pdOverlayControllersRef.current[winKey];
+      }
+      setPdOverlayLoadingByWindow(prev => ({ ...prev, [winKey]: false }));
+    }
+  };
+
+  const handleCancelPdWindowGeminiOverlay = (winKey: string) => {
+    const ctrl = pdOverlayControllersRef.current[winKey];
+    if (ctrl) {
+      try {
+        ctrl.abort();
+      } catch {}
+      delete pdOverlayControllersRef.current[winKey];
+    }
+    setPdOverlayLoadingByWindow(prev => ({ ...prev, [winKey]: false }));
+  };
+
   const handleDownloadCompletePdf = () => {
     exportNatalDashaCompletePdf({
       evaluation,
@@ -1963,27 +2046,459 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                       </div>
                     )}
 
-                    {/* 6 Aspects inside this PD */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                      {visibleAspectIds.map(id => {
-                        const ev = item.aspectEvaluations[id];
-                        return (
-                          <div key={id} className="bg-slate-900/70 border border-slate-800/80 rounded-lg p-2.5">
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="flex items-center gap-1.5 text-xs font-bold text-white">
-                                <span className="text-amber-400">{ASPECT_ICONS[id]}</span>
-                                <span>{NATAL_ASPECT_SPECS[id].shortLabel}</span>
-                              </span>
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${toneBadgeClasses(ev.tone)}`}>
-                                {ev.score}% {ev.tone}
-                              </span>
+                    {/* PD Card Internal Mode Switcher: Tab 1 (Static Natal) vs Tab 2 (30/60/90-Day Transit Overlay) */}
+                    {(() => {
+                      const pdSlotKey = makeSlotKey(`pd-${item.pdOption.index}`);
+                      const activePdTab = pdCardTabBySlot[pdSlotKey] || 'natal_overview';
+                      const splitPlan = buildPdSplitPlan(item.pdOption.startDate, item.pdOption.endDate);
+                      const chosenWindowIdx = pdActiveWindowBySlot[pdSlotKey] || 1;
+                      const activeSplit =
+                        splitPlan.windows.find(w => w.windowIndex === chosenWindowIdx) || splitPlan.windows[0];
+
+                      const overlayEval =
+                        activePdTab === 'transit_overlay'
+                          ? evaluatePdSplitTransitOverlay({
+                              evaluation,
+                              pdItem: item,
+                              split: activeSplit,
+                              plan: splitPlan,
+                              rawPlacements: rawPlacementsResolved
+                            })
+                          : null;
+
+                      const winKey = `${pdSlotKey}|w-${activeSplit.windowIndex}`;
+                      const incidentVal = pdIncidentByWindow[winKey] || '';
+                      const overlayQuestionVal = pdOverlayQuestionByWindow[winKey] || '';
+                      const overlayRes = pdOverlayResultByWindow[winKey];
+                      const isOverlayLoading = Boolean(pdOverlayLoadingByWindow[winKey]);
+                      const isPromptExpanded = Boolean(pdOverlayPromptOpenByWindow[winKey]);
+
+                      const inspectableGeminiPrompt =
+                        activePdTab === 'transit_overlay' && overlayEval && isPromptExpanded
+                          ? buildPdWindowTransitOverlayGeminiPrompt({
+                              evaluation,
+                              rawPlacements: rawPlacementsResolved,
+                              pdIndex: item.pdOption.index,
+                              overlayEval,
+                              incidentText: incidentVal,
+                              userQuestion: overlayQuestionVal,
+                              aspectFilter
+                            })
+                          : null;
+
+                      return (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/75 border border-slate-800 rounded-xl p-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPdCardTabBySlot(prev => ({ ...prev, [pdSlotKey]: 'natal_overview' }))
+                                }
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                                  activePdTab === 'natal_overview'
+                                    ? 'bg-amber-500 text-slate-950 shadow'
+                                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                                }`}
+                              >
+                                Natal PD Overview (Static)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPdCardTabBySlot(prev => ({ ...prev, [pdSlotKey]: 'transit_overlay' }))
+                                }
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                                  activePdTab === 'transit_overlay'
+                                    ? 'bg-cyan-500 text-slate-950 shadow'
+                                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                                }`}
+                              >
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>
+                                  Timeline Walkthrough (Natal + Transit · {splitPlan.windows.length}{' '}
+                                  {splitPlan.windows.length === 1 ? 'Window' : 'Splits'})
+                                </span>
+                              </button>
                             </div>
-                            <div className="text-[11px] font-semibold text-slate-200">{ev.verdict}</div>
-                            <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">{ev.rationale}</div>
+                            <span className="text-[10px] font-mono text-slate-400 px-2">
+                              {splitPlan.windows.map(w => w.shortLabel).join('  |  ')}
+                              {splitPlan.wasCappedAtSixMonths ? '  • Capped @ 6m (180d)' : ''}
+                            </span>
                           </div>
-                        );
-                      })}
-                    </div>
+
+                          {activePdTab === 'natal_overview' ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                              {visibleAspectIds.map(id => {
+                                const ev = item.aspectEvaluations[id];
+                                return (
+                                  <div key={id} className="bg-slate-900/70 border border-slate-800/80 rounded-lg p-2.5">
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                        <span className="text-amber-400">{ASPECT_ICONS[id]}</span>
+                                        <span>{NATAL_ASPECT_SPECS[id].shortLabel}</span>
+                                      </span>
+                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${toneBadgeClasses(ev.tone)}`}>
+                                        {ev.score}% {ev.tone}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] font-semibold text-slate-200">{ev.verdict}</div>
+                                    <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">{ev.rationale}</div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : overlayEval ? (
+                            <div className="bg-slate-900/60 border border-cyan-500/30 rounded-xl p-3.5 space-y-3.5">
+                              {/* Window 1 / Window 2 Sub-Tabs + Cutoff Info */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {splitPlan.windows.map(w => {
+                                    const isWinSelected = activeSplit.windowIndex === w.windowIndex;
+                                    const wKeyCheck = `${pdSlotKey}|w-${w.windowIndex}`;
+                                    const hasGeminiRes = Boolean(pdOverlayResultByWindow[wKeyCheck]?.success);
+                                    return (
+                                      <button
+                                        key={w.windowIndex}
+                                        type="button"
+                                        onClick={() =>
+                                          setPdActiveWindowBySlot(prev => ({
+                                            ...prev,
+                                            [pdSlotKey]: w.windowIndex
+                                          }))
+                                        }
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                                          isWinSelected
+                                            ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 ring-1 ring-cyan-400/40'
+                                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                                        }`}
+                                      >
+                                        <span>{w.label}</span>
+                                        <span className="text-[10px] font-mono opacity-80">
+                                          ({w.startDate}..{w.endDate})
+                                        </span>
+                                        {hasGeminiRes && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                                  <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">
+                                    Natal: <strong className="text-white">{overlayEval.overallNatalScore}%</strong>
+                                  </span>
+                                  <span className="text-slate-500">+</span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded border font-bold ${
+                                      overlayEval.overallTransitDelta >= 0
+                                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                    }`}
+                                  >
+                                    Transit {overlayEval.overallTransitDelta >= 0 ? `+${overlayEval.overallTransitDelta}%` : `${overlayEval.overallTransitDelta}%`}
+                                  </span>
+                                  <span className="text-slate-500">=</span>
+                                  <span className="px-2.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-extrabold">
+                                    Combined {overlayEval.overallCombinedScore}%
+                                  </span>
+                                </div>
+                              </div>
+
+                              {splitPlan.wasCappedAtSixMonths && (
+                                <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-1.5">
+                                  <strong>6-Month Cutoff Applied:</strong> This PD lasts {splitPlan.pdOriginalTotalDays}d ({splitPlan.pdStartDate} to {splitPlan.pdOriginalEndDate}). Per 6-month limit, only the first 180 days ({splitPlan.pdStartDate} to {splitPlan.effectiveEndDate}) are split and evaluated; {splitPlan.discardedDaysAfterSixMonths} days beyond Month 6 are discarded.
+                                </div>
+                              )}
+
+                              {/* 6-Aspect Deterministic Natal vs. Transit Overlay Grid */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                                {visibleAspectIds.map(id => {
+                                  const ov = overlayEval.aspectOverlays[id];
+                                  return (
+                                    <div key={id} className="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                          <span className="text-cyan-400">{ASPECT_ICONS[id]}</span>
+                                          <span>{NATAL_ASPECT_SPECS[id].shortLabel}</span>
+                                        </span>
+                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${toneBadgeClasses(ov.combinedTone)}`}>
+                                          {ov.combinedScore}% Combined
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+                                        <span>Natal: {ov.natalScore}%</span>
+                                        <span>|</span>
+                                        <span className={ov.transitDelta >= 0 ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                                          Transit: {ov.transitDelta >= 0 ? `+${ov.transitDelta}%` : `${ov.transitDelta}%`}
+                                        </span>
+                                        <span>|</span>
+                                        <span>{ov.combinedTone}</span>
+                                      </div>
+                                      <div className="text-[11px] text-slate-300 leading-snug">
+                                        {ov.transitDrivers.slice(0, 2).join(' • ')}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Compact Gochara Snapshot & Key Triggers Strip */}
+                              <div className="bg-slate-950/75 border border-slate-800/80 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-bold text-cyan-300 uppercase tracking-wider text-[10px]">
+                                    Deterministic Gochara Transits ({activeSplit.startDate} &rarr; {activeSplit.endDate})
+                                  </span>
+                                  {overlayEval.doubleTransitHousesL.length > 0 && (
+                                    <span className="text-[10px] font-mono text-amber-300 font-bold">
+                                      Double Transit (Jup+Sat): L{overlayEval.doubleTransitHousesL.join(', L')}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {overlayEval.grahaSnapshots
+                                    .filter(g => g.graha !== 'Moon')
+                                    .map(g => (
+                                      <span
+                                        key={g.graha}
+                                        className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                                          g.isBeneficGocharaFromMoon
+                                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                                            : 'bg-slate-900 border-slate-800 text-slate-300'
+                                        }`}
+                                      >
+                                        <strong>{g.graha}</strong>:{' '}
+                                        {g.signChanged
+                                          ? `${g.startSign}(L${g.startHouseL}/M${g.startHouseM})→${g.endSign}(L${g.endHouseL}/M${g.endHouseM})`
+                                          : `${g.startSign}(L${g.startHouseL}/M${g.startHouseM})`}{' '}
+                                        SAV:{g.savAtMidSign}
+                                      </span>
+                                    ))}
+                                </div>
+                                {overlayEval.chandrashtamaSpans.length > 0 && (
+                                  <div className="text-[10px] font-mono text-rose-300">
+                                    <strong>Chandrashtama Watch-Out Days (M8):</strong>{' '}
+                                    {overlayEval.chandrashtamaSpans.map(c => `${c.startDate}..${c.endDate}`).join(' | ')}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Ephemeral Personal Incident + Question -> Explicit Submit to Gemini Only */}
+                              <div className="bg-slate-950 border border-amber-500/30 rounded-xl p-3 space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+                                    <Sparkles className="w-3.5 h-3.5" />
+                                    <span>Gemini-Only Overlay: Baseline Playout vs. Incident-Adjusted Playout</span>
+                                  </div>
+                                  <span className="text-[10px] font-mono text-emerald-300">
+                                    Memory-Only (Never Saved) &bull; Sends Only When You Submit
+                                  </span>
+                                </div>
+
+                                <div className="space-y-2">
+                                  <div>
+                                    <div className="flex items-center justify-between mb-1">
+                                      <label className="text-[11px] font-semibold text-slate-300">
+                                        Personal Incident Over This Period (optional, ephemeral — never cached/saved)
+                                      </label>
+                                      {(incidentVal || overlayQuestionVal) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setPdIncidentByWindow(prev => {
+                                              const next = { ...prev };
+                                              delete next[winKey];
+                                              return next;
+                                            });
+                                            setPdOverlayQuestionByWindow(prev => {
+                                              const next = { ...prev };
+                                              delete next[winKey];
+                                              return next;
+                                            });
+                                          }}
+                                          className="text-[10px] font-bold text-slate-400 hover:text-rose-300 cursor-pointer"
+                                        >
+                                          Clear Input
+                                        </button>
+                                      )}
+                                    </div>
+                                    <textarea
+                                      rows={2}
+                                      value={incidentVal}
+                                      onChange={(e) =>
+                                        setPdIncidentByWindow(prev => ({ ...prev, [winKey]: e.target.value }))
+                                      }
+                                      placeholder="Describe what happened or may trigger in real life during this window (e.g., 'Passed over for promotion on Day 12', 'Family disagreement over house purchase', etc.)..."
+                                      className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                                    />
+                                  </div>
+
+                                  <div className="flex flex-col lg:flex-row gap-2">
+                                    <input
+                                      type="text"
+                                      value={overlayQuestionVal}
+                                      onChange={(e) =>
+                                        setPdOverlayQuestionByWindow(prev => ({ ...prev, [winKey]: e.target.value }))
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !isOverlayLoading) {
+                                          handleRunPdWindowGeminiOverlay({
+                                            winKey,
+                                            pdIndex: item.pdOption.index,
+                                            overlayEval,
+                                            incidentText: incidentVal,
+                                            userQuestion: overlayQuestionVal
+                                          });
+                                        }
+                                      }}
+                                      placeholder="Optional specific question for this window (leave blank for full 1. Without Incident + 2. With Incident comparison)..."
+                                      className="flex-1 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                                    />
+
+                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPdOverlayPromptOpenByWindow(prev => ({
+                                            ...prev,
+                                            [winKey]: !prev[winKey]
+                                          }))
+                                        }
+                                        className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <Eye className="w-3.5 h-3.5 text-amber-400" />
+                                        <span>{isPromptExpanded ? 'Hide Gemini Prompt' : 'Inspect Gemini Prompt'}</span>
+                                      </button>
+
+                                      {isOverlayLoading && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCancelPdWindowGeminiOverlay(winKey)}
+                                          className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                          <span>Cancel</span>
+                                        </button>
+                                      )}
+
+                                      <button
+                                        type="button"
+                                        disabled={isOverlayLoading}
+                                        onClick={() =>
+                                          handleRunPdWindowGeminiOverlay({
+                                            winKey,
+                                            pdIndex: item.pdOption.index,
+                                            overlayEval,
+                                            incidentText: incidentVal,
+                                            userQuestion: overlayQuestionVal
+                                          })
+                                        }
+                                        className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow"
+                                      >
+                                        {isOverlayLoading ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <Send className="w-3.5 h-3.5" />
+                                        )}
+                                        <span>
+                                          {isOverlayLoading
+                                            ? 'Running Gemini...'
+                                            : 'Submit to Gemini (Natal + Transit)'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Clear Inspectable / Copyable Gemini Prompt Viewer */}
+                                {isPromptExpanded && inspectableGeminiPrompt && (
+                                  <div className="bg-slate-900 border border-amber-500/35 rounded-lg p-3 space-y-2">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                      <span className="font-bold text-amber-300">
+                                        Gemini-Only Prompt ({inspectableGeminiPrompt.approxTokens.toLocaleString()} est. tokens &bull; {activeSplit.shortLabel})
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleCopyText(
+                                            `pd-ov-prompt-${winKey}`,
+                                            `${inspectableGeminiPrompt.systemInstruction}\n\n${inspectableGeminiPrompt.prompt}`
+                                          )
+                                        }
+                                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        {copiedKey === `pd-ov-prompt-${winKey}` ? (
+                                          <Check className="w-3 h-3 text-emerald-400" />
+                                        ) : (
+                                          <Copy className="w-3 h-3" />
+                                        )}
+                                        <span>{copiedKey === `pd-ov-prompt-${winKey}` ? 'Copied' : 'Copy Gemini Prompt'}</span>
+                                      </button>
+                                    </div>
+                                    <pre className="max-h-64 overflow-auto p-2.5 rounded bg-slate-950 border border-slate-800 text-[10.5px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+                                      {`${inspectableGeminiPrompt.systemInstruction}\n\n${inspectableGeminiPrompt.prompt}`}
+                                    </pre>
+                                  </div>
+                                )}
+
+                                {/* Gemini Result (Strictly After Explicit User Submit) */}
+                                {isOverlayLoading ? (
+                                  <div className="py-6 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-300">
+                                    <Loader2 className="w-6 h-6 animate-spin text-amber-400" />
+                                    <div className="font-bold text-amber-200">
+                                      Synthesizing Gemini Natal + Transit Overlay ({activeSplit.label})...
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">
+                                      Building (1) Without-Incident Baseline and (2) With-Incident Real-Life Trajectory...
+                                    </div>
+                                  </div>
+                                ) : overlayRes ? (
+                                  overlayRes.success ? (
+                                    <div className="bg-slate-900/90 border border-amber-500/35 rounded-lg p-3.5 space-y-2.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2 text-xs">
+                                        <span className="font-extrabold text-amber-300">
+                                          Google Gemini ({overlayRes.modelUsed}) &mdash; {activeSplit.label}
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-[11px] font-mono text-slate-400">
+                                            {(overlayRes.executionTimeMs / 1000).toFixed(2)}s
+                                            {overlayRes.tokenTelemetry
+                                              ? ` • ${overlayRes.tokenTelemetry.inputTokens.toLocaleString()} in / ${overlayRes.tokenTelemetry.outputTokens.toLocaleString()} out`
+                                              : ''}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopyText(`pd-ov-res-${winKey}`, overlayRes.answerMarkdown)}
+                                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                                          >
+                                            {copiedKey === `pd-ov-res-${winKey}` ? (
+                                              <Check className="w-3 h-3 text-emerald-400" />
+                                            ) : (
+                                              <Copy className="w-3 h-3" />
+                                            )}
+                                            <span>{copiedKey === `pd-ov-res-${winKey}` ? 'Copied' : 'Copy'}</span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                      <div>{renderSimpleMarkdown(overlayRes.answerMarkdown)}</div>
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className={`text-xs rounded-lg p-2.5 border ${
+                                        overlayRes.cancelled
+                                          ? 'text-amber-200 bg-amber-500/10 border-amber-500/30'
+                                          : 'text-rose-300 bg-rose-500/10 border-rose-500/30'
+                                      }`}
+                                    >
+                                      {overlayRes.error}
+                                    </div>
+                                  )
+                                ) : null}
+                              </div>
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
 
                     {/* End of PD Card: Ask This PD -> Gemini / Fable / Both / Inspect Prompt */}
                     {renderAskCardFooter(

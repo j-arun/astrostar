@@ -597,15 +597,16 @@ export async function syncPersonsFromBackend(): Promise<string[]> {
       if (Array.isArray(json.persons)) {
         const ids: string[] = [];
         for (const p of json.persons) {
-          if (p.person_id) {
-            ids.push(p.person_id);
-            const existing = ingestedPersonsRegistry[p.person_id];
+          const pid = p?.id || p?.person_id;
+          if (pid) {
+            ids.push(pid);
+            const existing = ingestedPersonsRegistry[pid];
             if (
               !existing ||
               !existing.placements ||
-              (String(p.person_id).startsWith('NV1-') && !existing.enrichment)
+              (String(pid).startsWith('NV1-') && !existing.enrichment)
             ) {
-              await fetchPersonDetailsFromBackend(p.person_id);
+              await fetchPersonDetailsFromBackend(pid);
             }
           }
         }

@@ -265,7 +265,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   defaultProvider = 'gemini_pro'
 }) => {
   const [selectedPersonId, setSelectedPersonId] = useState<string>(personId || '001ME');
-  const [personsList, setPersonsList] = useState<NatalPersonProfileInput[]>(() => {
+  const [personsList, setPersonsList] = useState<Array<{
+    id?: string;
+    person_id?: string;
+    label?: string;
+    person_name?: string;
+    birth_lagna?: string;
+    birth_rashi?: string;
+  }>>(() => {
     const localObj = storedPersonsData as Record<string, { profile: NatalPersonProfileInput }>;
     return Object.values(localObj).map(x => x.profile);
   });
@@ -385,9 +392,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           if (!active || !json?.persons?.length) return;
           setPersonsList(json.persons);
           setSelectedPersonId(prev =>
-            json.persons.some((p: any) => p.person_id === prev)
+            json.persons.some((p: any) => (p.id || p.person_id) === prev)
               ? prev
-              : (json.persons[0]?.person_id || '001ME')
+              : (json.persons[0]?.id || json.persons[0]?.person_id || '001ME')
           );
         })
         .catch(() => {});
@@ -1443,13 +1450,17 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               className="w-full bg-slate-900 border border-slate-700 hover:border-amber-500/50 rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
             >
               {personsList.map(p => {
-                const symLabel = symbolicLabels[p.person_id];
+                const pid = p.id || p.person_id || '';
+                const symLabel = symbolicLabels[pid] || p.label;
                 const displayLabel =
                   symLabel ||
-                  (p.person_id.startsWith('NV1-') ? 'Natal v1 · PII-Free' : (p.person_name || p.person_id));
+                  (pid.startsWith('NV1-') ? 'Natal v1 · PII-Free' : (p.person_name || pid));
+                const lagnaShort = p.birth_lagna ? p.birth_lagna.split(' ')[0] : '';
+                const rashiShort = p.birth_rashi ? p.birth_rashi.split(' ')[0] : '';
+                const chartSuffix = lagnaShort && rashiShort ? ` (${lagnaShort} / ${rashiShort})` : '';
                 return (
-                  <option key={p.person_id} value={p.person_id}>
-                    {p.person_id} — {displayLabel} ({p.birth_lagna.split(' ')[0]} / {p.birth_rashi.split(' ')[0]})
+                  <option key={pid} value={pid}>
+                    {pid} — {displayLabel}{chartSuffix}
                   </option>
                 );
               })}

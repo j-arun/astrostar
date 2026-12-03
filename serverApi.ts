@@ -1065,11 +1065,33 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       }
       // === [ADDON: NATAL_V1_END] ===
 
-      const persons = Array.from(personsMap.values());
-      persons.sort((a: any, b: any) => {
-        if (a.person_id === '001ME') return -1;
-        if (b.person_id === '001ME') return 1;
-        return String(a.person_id).localeCompare(String(b.person_id));
+      let symbolicLabels: Record<string, string> = { '001ME': 'ME' };
+      try {
+        const storeMod = await loadModule('/src/natal_v1/storageStore.ts');
+        if (storeMod?.readAllSymbolicLabels) {
+          symbolicLabels = storeMod.readAllSymbolicLabels(rootDir);
+        }
+      } catch (e: any) {
+        console.error('Error reading symbolic labels:', e);
+      }
+
+      const persons = Array.from(personsMap.values()).map((row: any) => {
+        const pid = String(row.person_id || '').trim();
+        const fallbackLabel =
+          pid === '001ME'
+            ? 'ME'
+            : String(row.label || (!pid.startsWith('NV1-') ? row.person_name || '' : '')).trim();
+        const label = String(symbolicLabels[pid] ?? fallbackLabel).trim();
+        return {
+          id: pid,
+          label
+        };
+      });
+
+      persons.sort((a, b) => {
+        if (a.id === '001ME') return -1;
+        if (b.id === '001ME') return 1;
+        return a.id.localeCompare(b.id);
       });
       res.statusCode = 200;
       res.end(JSON.stringify({ persons }));

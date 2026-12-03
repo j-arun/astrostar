@@ -128,7 +128,9 @@ function writeLabelsFile(rootDir: string, labels: Record<string, string>): void 
 }
 
 export function readAllSymbolicLabels(rootDir: string): Record<string, string> {
-  const merged: Record<string, string> = {};
+  const merged: Record<string, string> = {
+    '001ME': 'ME'
+  };
   const reg = readPrivateLinkRegistry(rootDir);
   for (const [code, rec] of Object.entries(reg)) {
     const lbl = String(rec?.referenceLabel || '').trim();

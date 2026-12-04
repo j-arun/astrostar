@@ -62,7 +62,11 @@ import { downloadLifeHistoryPdf } from './services/lifeHistoryPdfExport';
 import {
   buildCompleteLifeHistoryContext,
   LifeHistoryComputedContext,
-  LifeHistoryProviderId
+  LifeHistoryProviderId,
+  loadCachedLifeHistoriesMap,
+  loadProfileLifeHistories,
+  saveProfileLifeHistory,
+  StoredLifeHistoryReport
 } from './services/lifeHistoryService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
 
@@ -144,10 +148,10 @@ export default function App() {
   const [expandOverviewHighlights, setExpandOverviewHighlights] = useState<boolean>(true);
   const [expandLifeHistory, setExpandLifeHistory] = useState<boolean>(true);
 
-  // Per-person Complete Life History LLM reports (Gemini & Fable stored separately)
+  // Per-person Complete Life History LLM reports (Gemini & Fable stored separately & persisted per profile)
   const [lifeHistoryReportsByPerson, setLifeHistoryReportsByPerson] = useState<
-    Record<string, Partial<Record<LifeHistoryProviderId, NatalDashaAiSynthesisResult>>>
-  >({});
+    Record<string, Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>>
+  >(() => loadCachedLifeHistoriesMap());
   const [lifeHistoryContext, setLifeHistoryContext] = useState<LifeHistoryComputedContext | null>(null);
 
   // Mobile sidebar drawer state
@@ -289,6 +293,26 @@ export default function App() {
       window.removeEventListener('astro-labels-updated', onLabelsUpdated);
     };
   }, []);
+
+  // Load persisted Complete Life History reports from filesystem whenever active profile loads/changes
+  useEffect(() => {
+    let cancelled = false;
+    loadProfileLifeHistories(activePersonId).then(loadedReports => {
+      if (cancelled) return;
+      if (loadedReports && Object.keys(loadedReports).length > 0) {
+        setLifeHistoryReportsByPerson(prev => ({
+          ...prev,
+          [activePersonId]: {
+            ...(prev[activePersonId] || {}),
+            ...loadedReports
+          }
+        }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePersonId]);
 
   const activeSymbolicLabel = symbolicLabels[activePersonId] || '';
   const handleSaveHeaderLabel = async () => {
@@ -1185,6 +1209,17 @@ export default function App() {
                 [providerId]: result
               }
             }));
+            if (result.success) {
+              saveProfileLifeHistory(activePersonId, providerId, result).then(savedReports => {
+                setLifeHistoryReportsByPerson(prev => ({
+                  ...prev,
+                  [activePersonId]: {
+                    ...(prev[activePersonId] || {}),
+                    ...savedReports
+                  }
+                }));
+              });
+            }
           }}
           onContextReady={ctx => setLifeHistoryContext(ctx)}
         />

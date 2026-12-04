@@ -19,6 +19,14 @@ import {
 
 export type LifeHistoryProviderId = 'gemini_pro' | 'claude_fable';
 
+export interface StoredLifeHistoryReport extends NatalDashaAiSynthesisResult {
+  savedAt?: string;
+  promptUsed?: string;
+  systemInstructionUsed?: string;
+}
+
+export type LifeHistoryReportsByProvider = Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
+
 export interface LifeHistoryComputedContext {
   personId: string;
   profile: NatalPersonProfileInput;
@@ -27,6 +35,97 @@ export interface LifeHistoryComputedContext {
   evaluation: NatalDashaPromiseEvaluation;
   lifetimeEval: LifetimeNatalEvaluation;
   promptResult: NatalDashaPromptResult;
+}
+
+const LIFE_HISTORY_STORAGE_KEY = 'astro_life_history_reports_v1';
+
+export function formatLifeHistoryPromptForCopy(systemInstruction: string, prompt: string): string {
+  const sys = (systemInstruction || '').trim();
+  const usr = (prompt || '').trim();
+  if (!sys) return usr;
+  return `[SYSTEM INSTRUCTION]\n${sys}\n\n[USER PROMPT]\n${usr}`;
+}
+
+export function loadCachedLifeHistoriesMap(): Record<string, LifeHistoryReportsByProvider> {
+  try {
+    if (typeof window === 'undefined') return {};
+    const raw = localStorage.getItem(LIFE_HISTORY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedLifeHistoryEntry(personId: string, reports: LifeHistoryReportsByProvider): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const all = loadCachedLifeHistoriesMap();
+    all[personId] = reports;
+    localStorage.setItem(LIFE_HISTORY_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function loadProfileLifeHistories(personId: string): Promise<LifeHistoryReportsByProvider> {
+  const cached = loadCachedLifeHistoriesMap()[personId] || {};
+  try {
+    const res = await fetch(`/api/life-history?person_id=${encodeURIComponent(personId)}`);
+    if (res.ok) {
+      const data = await res.json();
+      const serverReports: LifeHistoryReportsByProvider =
+        data?.reports && typeof data.reports === 'object' ? data.reports : {};
+      const merged: LifeHistoryReportsByProvider = { ...cached, ...serverReports };
+      if (Object.keys(merged).length > 0) {
+        writeCachedLifeHistoryEntry(personId, merged);
+      }
+      return merged;
+    }
+  } catch {
+    // Fallback to browser cache if backend is temporarily unreachable
+  }
+  return cached;
+}
+
+export async function saveProfileLifeHistory(
+  personId: string,
+  providerId: LifeHistoryProviderId,
+  report: StoredLifeHistoryReport
+): Promise<LifeHistoryReportsByProvider> {
+  const cached = loadCachedLifeHistoriesMap()[personId] || {};
+  const enrichedReport: StoredLifeHistoryReport = {
+    ...report,
+    savedAt: report.savedAt || new Date().toISOString()
+  };
+  const optimistic: LifeHistoryReportsByProvider = {
+    ...cached,
+    [providerId]: enrichedReport
+  };
+  writeCachedLifeHistoryEntry(personId, optimistic);
+
+  try {
+    const res = await fetch('/api/life-history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        person_id: personId,
+        provider_id: providerId,
+        report: enrichedReport
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        writeCachedLifeHistoryEntry(personId, data.reports);
+        return data.reports;
+      }
+    }
+  } catch {
+    // Local cache remains intact
+  }
+  return optimistic;
 }
 
 const COMPLETE_LIFE_HISTORY_QUESTION =
@@ -190,11 +289,17 @@ export async function runSingleProviderLifeHistory(params: {
   providerId: LifeHistoryProviderId;
   context: LifeHistoryComputedContext;
   abortSignal?: AbortSignal;
-}): Promise<NatalDashaAiSynthesisResult> {
-  return runNatalDashaAISynthesis({
+}): Promise<StoredLifeHistoryReport> {
+  const res = await runNatalDashaAISynthesis({
     providerId: params.providerId,
     prompt: params.context.promptResult.prompt,
     systemInstruction: params.context.promptResult.systemInstruction,
     abortSignal: params.abortSignal
   });
+  return {
+    ...res,
+    savedAt: res.success ? new Date().toISOString() : undefined,
+    promptUsed: params.context.promptResult.prompt,
+    systemInstructionUsed: params.context.promptResult.systemInstruction
+  };
 }

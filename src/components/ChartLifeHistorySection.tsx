@@ -16,18 +16,24 @@ import {
   XCircle,
   AlertCircle,
   CheckCircle2,
-  Clock
+  Clock,
+  Copy,
+  Check,
+  Eye,
+  EyeOff,
+  HardDrive
 } from 'lucide-react';
 import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
 import { DashaIntervalItem } from '../data/apiService';
-import { NatalDashaAiSynthesisResult } from '../services/natalDashaPromptBuilder';
 import { NatalAspectId, NatalV1EnrichmentInput } from '../services/natalDashaPromiseEngine';
 import {
   buildCompleteLifeHistoryContext,
   fetchPersonFullLifelineBundle,
+  formatLifeHistoryPromptForCopy,
   LifeHistoryComputedContext,
   LifeHistoryProviderId,
-  runSingleProviderLifeHistory
+  runSingleProviderLifeHistory,
+  StoredLifeHistoryReport
 } from '../services/lifeHistoryService';
 import { downloadLifeHistoryPdf } from '../services/lifeHistoryPdfExport';
 
@@ -39,8 +45,8 @@ interface ChartLifeHistorySectionProps {
   enrichment?: NatalV1EnrichmentInput;
   expanded: boolean;
   onToggleExpand: () => void;
-  reports: Partial<Record<LifeHistoryProviderId, NatalDashaAiSynthesisResult>>;
-  onReportGenerated: (providerId: LifeHistoryProviderId, result: NatalDashaAiSynthesisResult) => void;
+  reports: Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
+  onReportGenerated: (providerId: LifeHistoryProviderId, result: StoredLifeHistoryReport) => void;
   onContextReady?: (ctx: LifeHistoryComputedContext) => void;
 }
 
@@ -197,9 +203,14 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
   const [loadedEnrichment, setLoadedEnrichment] = useState<NatalV1EnrichmentInput | undefined>(enrichment);
   const [customFocusNote, setCustomFocusNote] = useState<string>('');
-  const [activeProviderTab, setActiveProviderTab] = useState<LifeHistoryProviderId>('gemini_pro');
+  const [activeProviderTab, setActiveProviderTab] = useState<LifeHistoryProviderId>(() =>
+    reports.claude_fable?.success && !reports.gemini_pro?.success ? 'claude_fable' : 'gemini_pro'
+  );
+  const userPickedTabRef = useRef(false);
   const [runningProvider, setRunningProvider] = useState<LifeHistoryProviderId | null>(null);
   const [showApiKeys, setShowApiKeys] = useState<boolean>(false);
+  const [showPromptDrawer, setShowPromptDrawer] = useState<boolean>(false);
+  const [copiedPromptTarget, setCopiedPromptTarget] = useState<'main' | 'report' | null>(null);
   const [geminiKeyDraft, setGeminiKeyDraft] = useState<string>(() => {
     try {
       return localStorage.getItem('astro_gemini_api_key') || '';
@@ -250,6 +261,12 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     onContextReady?.(computedContext);
   }, [computedContext]);
 
+  useEffect(() => {
+    if (!userPickedTabRef.current && !reports.gemini_pro?.success && reports.claude_fable?.success) {
+      setActiveProviderTab('claude_fable');
+    }
+  }, [reports.gemini_pro?.success, reports.claude_fable?.success]);
+
   const handleRunProvider = async (providerId: LifeHistoryProviderId) => {
     // Enforce strictly separate, non-simultaneous execution
     if (runningProvider !== null) return;
@@ -292,6 +309,35 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
   const handleCancelRun = () => {
     abortRef.current?.abort();
+  };
+
+  const handleCopyPrompt = async (
+    target: 'main' | 'report',
+    customSystem?: string,
+    customPrompt?: string
+  ) => {
+    const sys = customSystem ?? computedContext.promptResult.systemInstruction;
+    const pr = customPrompt ?? computedContext.promptResult.prompt;
+    const fullText = formatLifeHistoryPromptForCopy(sys, pr);
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopiedPromptTarget(target);
+      setTimeout(() => setCopiedPromptTarget(prev => (prev === target ? null : prev)), 2500);
+    } catch {
+      // Fallback textarea copy
+      const ta = document.createElement('textarea');
+      ta.value = fullText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        setCopiedPromptTarget(target);
+        setTimeout(() => setCopiedPromptTarget(prev => (prev === target ? null : prev)), 2500);
+      } catch {}
+      document.body.removeChild(ta);
+    }
   };
 
   const handleDownloadProviderPdf = (providerScope: LifeHistoryProviderId | 'both') => {
@@ -448,15 +494,79 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   Sends full D1 &amp; D9 charts, 11-body placements, Vargas, SAV/BAV, Shadbala, Yogas &amp; Vimshottari life lifeline to the selected LLM to write Family, Career, Health, Love/Marriage &amp; Income/Revenue Streams.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowApiKeys(!showApiKeys)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 cursor-pointer transition"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                <span>API Keys</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopyPrompt('main')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
+                    copiedPromptTarget === 'main'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                  }`}
+                  title="Copy the full system instruction & natal prompt used for Life History generation"
+                >
+                  {copiedPromptTarget === 'main' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-amber-400" />
+                  )}
+                  <span>{copiedPromptTarget === 'main' ? 'Prompt Copied!' : 'Copy Prompt'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPromptDrawer(!showPromptDrawer)}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 cursor-pointer transition"
+                  title="Inspect the exact prompt sent to Gemini / Fable"
+                >
+                  {showPromptDrawer ? (
+                    <EyeOff className="w-3.5 h-3.5 text-cyan-400" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5 text-cyan-400" />
+                  )}
+                  <span>{showPromptDrawer ? 'Hide Prompt' : 'View Prompt'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowApiKeys(!showApiKeys)}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 cursor-pointer transition"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <span>API Keys</span>
+                </button>
+              </div>
             </div>
+
+            {showPromptDrawer && (
+              <div className="p-3 rounded-lg bg-slate-900/95 border border-cyan-500/30 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                  <div className="flex items-center gap-2 text-[11px] text-cyan-300 font-semibold">
+                    <span>Full Generation Prompt (System Instruction + Natal Lifeline Prompt)</span>
+                    <span className="font-mono text-slate-400">
+                      ({computedContext.promptResult.charCount.toLocaleString()} chars &bull; ~
+                      {computedContext.promptResult.approxTokens.toLocaleString()} tokens)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyPrompt('main')}
+                    className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold cursor-pointer"
+                  >
+                    {copiedPromptTarget === 'main' ? (
+                      <Check className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3 h-3 text-amber-400" />
+                    )}
+                    <span>{copiedPromptTarget === 'main' ? 'Copied' : 'Copy Full Prompt'}</span>
+                  </button>
+                </div>
+                <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-300 bg-slate-950 p-3 rounded-lg border border-slate-800">
+                  {formatLifeHistoryPromptForCopy(
+                    computedContext.promptResult.systemInstruction,
+                    computedContext.promptResult.prompt
+                  )}
+                </pre>
+              </div>
+            )}
 
             {showApiKeys && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
@@ -592,7 +702,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setActiveProviderTab('gemini_pro')}
+                  onClick={() => {
+                    userPickedTabRef.current = true;
+                    setActiveProviderTab('gemini_pro');
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
                     activeProviderTab === 'gemini_pro'
                       ? 'bg-amber-500 text-slate-950'
@@ -604,7 +717,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveProviderTab('claude_fable')}
+                  onClick={() => {
+                    userPickedTabRef.current = true;
+                    setActiveProviderTab('claude_fable');
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
                     activeProviderTab === 'claude_fable'
                       ? 'bg-purple-600 text-white'
@@ -647,10 +763,27 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 activeReport.success ? (
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800 text-[11px] text-slate-400">
-                      <div className="flex items-center gap-3 flex-wrap">
+                      <div className="flex items-center gap-2.5 flex-wrap">
                         <span className="font-semibold text-emerald-400 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>Completed</span>
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-medium"
+                          title={`Stored with profile ${personId} in data/life_histories/${personId.toUpperCase()}.json`}
+                        >
+                          <HardDrive className="w-3 h-3" />
+                          <span>
+                            Saved to profile
+                            {activeReport.savedAt
+                              ? ` (${new Date(activeReport.savedAt).toLocaleString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit'
+                                })})`
+                              : ''}
+                          </span>
                         </span>
                         <span className="font-mono text-slate-300">Model: {activeReport.modelUsed}</span>
                         <span className="flex items-center gap-1">
@@ -658,12 +791,37 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                           {(activeReport.executionTimeMs / 1000).toFixed(1)}s
                         </span>
                       </div>
-                      {activeReport.tokenTelemetry && (
-                        <span className="font-mono text-slate-400">
-                          {activeReport.tokenTelemetry.inputTokens.toLocaleString()} in /{' '}
-                          {activeReport.tokenTelemetry.outputTokens.toLocaleString()} out tokens
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {activeReport.tokenTelemetry && (
+                          <span className="font-mono text-slate-400">
+                            {activeReport.tokenTelemetry.inputTokens.toLocaleString()} in /{' '}
+                            {activeReport.tokenTelemetry.outputTokens.toLocaleString()} out tokens
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyPrompt(
+                              'report',
+                              activeReport.systemInstructionUsed,
+                              activeReport.promptUsed
+                            )
+                          }
+                          className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer transition ${
+                            copiedPromptTarget === 'report'
+                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                          }`}
+                          title="Copy the exact prompt used for this saved generation"
+                        >
+                          {copiedPromptTarget === 'report' ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-amber-400" />
+                          )}
+                          <span>{copiedPromptTarget === 'report' ? 'Prompt Copied!' : 'Copy Prompt Used'}</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="max-h-[680px] overflow-y-auto pr-2">
                       {renderDarkMarkdown(activeReport.answerMarkdown)}

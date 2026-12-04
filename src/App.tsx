@@ -23,8 +23,10 @@ import {
   // === [ADDON: NATAL_V1_START] ===
   Tag,
   Check,
-  Edit3
+  Edit3,
   // === [ADDON: NATAL_V1_END] ===
+  Printer,
+  Download
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -55,6 +57,8 @@ import {
   saveSymbolicLabel
 } from './natal_v1/symbolicLabelsClient';
 // === [ADDON: NATAL_V1_END] ===
+import { ChartPrintReport } from './components/ChartPrintReport';
+import { downloadChartReportPdf } from './services/chartPdfExport';
 
 // Standard 12 South Indian chart cell coordinate mappings (row, col)
 // 0,0: Meenam (Pisces)   | 0,1: Mesham (Aries)   | 0,2: Rishabam (Taurus) | 0,3: Mithunam (Gemini)
@@ -318,10 +322,10 @@ export default function App() {
   }, [lagnaPlacement]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans print:bg-white print:text-slate-900">
       {/* Top Header */}
       {/* Top Header */}
-      <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-50">
+      <header className="border-b border-slate-800 bg-slate-900/95 backdrop-blur sticky top-0 z-50 print:hidden">
         <div className="w-full px-4 sm:px-6 lg:px-8 py-3 grid grid-cols-3 items-center gap-2 sm:gap-4">
           {/* Left: Home button + Sacred Emblem (Lord Muruga's Vel Spear & Om) */}
           <div className="flex items-center justify-start gap-2.5 sm:gap-3.5 shrink-0">
@@ -460,11 +464,11 @@ export default function App() {
       </header>
 
       {/* Main Two-Column Layout (Left Navigation Menu + Right Content Workspace) */}
-      <div className="flex-1 flex flex-col lg:flex-row w-full min-h-[calc(100vh-57px)]">
+      <div className="flex-1 flex flex-col lg:flex-row w-full min-h-[calc(100vh-57px)] print:block print:min-h-0">
         {/* Left-Hand Side Navigation Sidebar (Draggable & Resizable) */}
         <aside
           style={{ width: typeof window !== 'undefined' && window.innerWidth >= 1024 ? `${sidebarWidth}px` : undefined }}
-          className={`flex-shrink-0 bg-slate-900/90 border-r border-slate-800 flex flex-col justify-between z-30 transition-[width] ${
+          className={`flex-shrink-0 bg-slate-900/90 border-r border-slate-800 flex flex-col justify-between z-30 transition-[width] print:hidden ${
             isDragging ? '!transition-none select-none' : ''
           } ${
             sidebarOpen
@@ -535,7 +539,7 @@ export default function App() {
             setIsDragging(true);
           }}
           onDoubleClick={handleResetSidebarWidth}
-          className={`hidden lg:flex flex-col items-center justify-center w-2.5 -ml-1.5 cursor-col-resize z-40 select-none group relative transition-colors ${
+          className={`hidden lg:flex flex-col items-center justify-center w-2.5 -ml-1.5 cursor-col-resize z-40 select-none group relative transition-colors print:hidden ${
             isDragging ? 'bg-amber-500/30' : 'hover:bg-amber-500/20'
           }`}
           title="Click and drag to resize left navigation (Double-click to reset)"
@@ -556,12 +560,12 @@ export default function App() {
         {sidebarOpen && (
           <div
             onClick={() => setSidebarOpen(false)}
-            className="fixed inset-0 bg-black/60 z-30 lg:hidden"
+            className="fixed inset-0 bg-black/60 z-30 lg:hidden print:hidden"
           />
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
+        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 print:p-0 print:space-y-0">
 
         {/* TAB 0: REST API QUERY (MODEL 2) */}
         {activeTab === 'api' && (
@@ -583,7 +587,13 @@ export default function App() {
 
         {/* TAB 1: D1 & D9 CHARTS VISUALIZER WITH INTEGRATED HOROSCOPE OVERVIEW */}
         {activeTab === 'charts' && (
-          <div key={activePersonId} className="space-y-6">
+          <>
+          <ChartPrintReport
+            profile={activeProfile}
+            symbolicLabel={activeSymbolicLabel}
+            placements={activeRecord.placements || sampleNatalPlacements}
+          />
+          <div key={activePersonId} className="space-y-6 print:hidden">
             {/* Quick Section View Controls for South Indian Chart Visualizer */}
             <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950/80 border border-slate-800/80 px-4 py-2.5 rounded-xl text-xs">
               <div className="flex items-center gap-2 flex-wrap">
@@ -639,28 +649,58 @@ export default function App() {
                 </h3>
               </div>
 
-              {/* Chart selector toggle */}
-              <div className="flex items-center bg-slate-950 p-1 rounded-lg border border-slate-800">
-                <button
-                  onClick={() => setSelectedChart('D1')}
-                  className={`px-3 sm:px-4 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
-                    selectedChart === 'D1'
-                      ? 'bg-amber-500 text-slate-950 shadow'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  D1 இராசி (Rashi)
-                </button>
-                <button
-                  onClick={() => setSelectedChart('D9')}
-                  className={`px-3 sm:px-4 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
-                    selectedChart === 'D9'
-                      ? 'bg-amber-500 text-slate-950 shadow'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  D9 நவாம்சம் (Navamsha)
-                </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Chart selector toggle */}
+                <div className="flex items-center bg-slate-950 p-1 rounded-lg border border-slate-800">
+                  <button
+                    onClick={() => setSelectedChart('D1')}
+                    className={`px-3 sm:px-4 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
+                      selectedChart === 'D1'
+                        ? 'bg-amber-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    D1 இராசி (Rashi)
+                  </button>
+                  <button
+                    onClick={() => setSelectedChart('D9')}
+                    className={`px-3 sm:px-4 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
+                      selectedChart === 'D9'
+                        ? 'bg-amber-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    D9 நவாம்சம் (Navamsha)
+                  </button>
+                </div>
+
+                {/* Print / Save as PDF & Download PDF Report Buttons */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs font-semibold transition cursor-pointer shadow-sm"
+                    title="Print or Save as PDF (1. Overview & Native Profile -> 2. D1 & D9 Charts -> 3. 11-Body Placements)"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Print / Save as PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadChartReportPdf({
+                        profile: activeProfile,
+                        symbolicLabel: activeSymbolicLabel,
+                        placements: activeRecord.placements || sampleNatalPlacements
+                      })
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition cursor-pointer shadow-sm"
+                    title="Download A4 PDF Report (1. Overview & Native Profile -> 2. D1 & D9 Charts -> 3. 11-Body Placements)"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1074,6 +1114,7 @@ export default function App() {
           )}
         </div>
       </div>
+      </>
     )}
 
         {/* TAB 2: MONTHLY VIEW (D1 DUAL-LAYER TRANSIT & RAYCASTER MATRIX) */}

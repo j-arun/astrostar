@@ -1,0 +1,200 @@
+import { DashaIntervalItem } from '../data/apiService';
+import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
+import {
+  evaluateLifetimeNatalWindows,
+  evaluateNatalDashaPromise,
+  LifetimeNatalEvaluation,
+  NatalDashaPromiseEvaluation,
+  NatalMdOption,
+  NatalPersonProfileInput,
+  NatalPlacementRow,
+  NatalV1EnrichmentInput
+} from './natalDashaPromiseEngine';
+import {
+  buildNatalLifetimeGeneralPrompt,
+  NatalDashaAiSynthesisResult,
+  NatalDashaPromptResult,
+  runNatalDashaAISynthesis
+} from './natalDashaPromptBuilder';
+
+export type LifeHistoryProviderId = 'gemini_pro' | 'claude_fable';
+
+export interface LifeHistoryComputedContext {
+  personId: string;
+  profile: NatalPersonProfileInput;
+  placements: NatalPlacement[];
+  dashaTree: NatalMdOption[];
+  evaluation: NatalDashaPromiseEvaluation;
+  lifetimeEval: LifetimeNatalEvaluation;
+  promptResult: NatalDashaPromptResult;
+}
+
+const COMPLETE_LIFE_HISTORY_QUESTION =
+  'Prepare an exhaustive Complete Life History & Life Overview from this natal chart (D1, D9, Divisional Vargas D2..D60, Shadbala, SAV/BAV, Yogas, Doshas, Jaimini, and the entire Vimshottari Mahadasha/Antardasha/Pratyantardasha lifeline). Cover in complete detail: (1) How the entire life plays out chronologically from early life through the middle part of life and later years (the complete life lifeline); (2) Family life, parents, home, children, and lineage; (3) Career trajectory, authority, work style, transitions, and peak professional periods; (4) Health, vitality, constitutional vulnerabilities, and caution corridors; (5) Love, romance, whether marriage is promised, likely marriage windows, spouse nature, and what married life will look like; (6) Income, finance, exact revenue streams (where income comes from, what the stream looks like across stages), and concrete revenue opportunities across life.';
+
+const COMPLETE_LIFE_HISTORY_OUTPUT_STRUCTURE = [
+  'Respond in rich, thorough, well-structured Markdown prose and summary tables (NO JSON fences). Strictly DO NOT invent Gochara transits; ground every statement in the supplied Natal Charts (D1, D9, Vargas D2..D30), SAV/BAV, Shadbala, Yogas/Doshas, Jaimini, and Vimshottari MD > AD > PD dates.',
+  'Deliver complete depth across ALL 7 sections below — do not skip any topic:',
+  '',
+  '### 1. Executive Life Overview & Complete Life Lifeline (Early, Middle & Later Life)',
+  '- Paint the overarching life trajectory and soul-karma arc from D1 Lagna, Moon, Sun, Atmakaraka, and D9 Navamsa.',
+  '- Walk chronologically through Early Life, the **Middle Part of Life** (prime productive/transformative decades), and Mature/Later Life along the Vimshottari Mahadasha spine, naming exact MD > AD date ranges and key turning points.',
+  '',
+  '### 2. Career Trajectory & Professional Evolution',
+  '- Explain how the career will look across life stages: suitable industries, leadership/authority vs specialist/advisory roles, employment vs independent consulting/business, stability vs transitions.',
+  '- Cite D1 (L10, L6, L11, Sun/Saturn/Mercury), D10 (Dasamsa), Shadbala, and peak career MD > AD > PD windows.',
+  '',
+  '### 3. Income, Finance, Revenue Streams & Revenue Opportunities',
+  '- Explicitly detail **where the revenue streams will come from** and **what the income stream will look like** (steady primary earnings, side/parallel streams, asset/property income, investments, advisory/partnerships, lumpy vs steady cashflow).',
+  '- Detail concrete **revenue opportunities** across the middle part of life and later life, plus expenditure/debt caution periods, citing D1 (L2, L11, L5, L9, L4), D2 (Hora), D11 (Ekadasamsa), D4, and SAV/BAV bindus.',
+  '',
+  '### 4. Love, Romance, Marriage Promise & Married Life',
+  '- Address directly whether marriage/long-term partnership is promised, likely timing windows (MD > AD > PD), love & romance dynamics, and partner/spouse temperament.',
+  '- Describe in realistic detail **what married life will look like** (day-to-day harmony, communication, responsibilities, friction/watch-out corridors, and long-term bonding), citing D1 (L7, L5, L11, L12, Venus/Jupiter), D9 (Navamsha), D7, and D30.',
+  '',
+  '### 5. Family Life, Home, Children & Domestic Stability',
+  '- Detail family background, bond with mother/father/siblings, children/progeny indicators, domestic environment, and property/real-estate acquisition windows across life stages (D1 L4/L2/L5/L9, D4, D12, D7, D16).',
+  '',
+  '### 6. Health, Vitality & Life-Wide Watch-Out Corridors',
+  '- Detail constitutional strengths, vulnerable bodily systems, stress/recovery cycles, and the top caution/watch-out MD > AD > PD windows across the entire life with practical preventative guidance (D1 L1/L6/L8/L12, D6, D8, D27, D30).',
+  '',
+  '### 7. Complete Life Lifeline Summary Table (Early, Middle & Later Life Milestones)',
+  '- Provide a comprehensive Markdown table covering each major Mahadasha / Life Chapter (`Period & Dates`, `Life Stage`, `Career & Revenue Stream`, `Love / Marriage & Family`, `Health & Watch-Outs`).',
+  '- Close with a brief 2-line note confirming that this Life History reflects pure Natal Chart + Vimshottari promise (external delivery timing is modulated by Gochara transits).'
+].join('\n');
+
+export function buildCompleteLifeHistoryContext(params: {
+  personId: string;
+  profile: Partial<PersonMaster> & { person_id: string };
+  placements: NatalPlacement[];
+  apiIntervals?: DashaIntervalItem[];
+  enrichment?: NatalV1EnrichmentInput;
+  customFocusNote?: string;
+}): LifeHistoryComputedContext {
+  const { personId, profile, placements, apiIntervals, enrichment, customFocusNote } = params;
+
+  const { dashaTree, evaluation } = evaluateNatalDashaPromise({
+    personId,
+    profile: profile as NatalPersonProfileInput,
+    placements: placements as NatalPlacementRow[],
+    apiIntervals,
+    enrichment
+  });
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const lifetimeEval = evaluateLifetimeNatalWindows(evaluation, dashaTree, todayIso);
+
+  const cleanNote = (customFocusNote || '').trim();
+  const focusQ = cleanNote
+    ? `${COMPLETE_LIFE_HISTORY_QUESTION} Additional native focus note: ${cleanNote}`
+    : COMPLETE_LIFE_HISTORY_QUESTION;
+
+  const basePromptResult = buildNatalLifetimeGeneralPrompt({
+    evaluation,
+    rawPlacements: placements as NatalPlacementRow[],
+    dashaTree,
+    lifetimeEval,
+    focusQuestion: focusQ
+  });
+
+  // Replace [OUTPUT STRUCTURE] with the dedicated 7-section Complete Life History structure
+  const outMarker = '\n\n[OUTPUT STRUCTURE]\n';
+  const fqMarker = '\n\n[FOCUS QUESTION]\n';
+  const outIdx = basePromptResult.prompt.indexOf(outMarker);
+  const fqIdx = basePromptResult.prompt.indexOf(fqMarker);
+
+  let finalPrompt = basePromptResult.prompt;
+  if (outIdx >= 0 && fqIdx > outIdx) {
+    const prefix = basePromptResult.prompt.slice(0, outIdx);
+    const suffix = basePromptResult.prompt.slice(fqIdx);
+    finalPrompt = `${prefix}${outMarker}${COMPLETE_LIFE_HISTORY_OUTPUT_STRUCTURE}${suffix}`;
+  }
+
+  const promptResult: NatalDashaPromptResult = {
+    ...basePromptResult,
+    prompt: finalPrompt,
+    scopeLabel: 'Complete Life History & Overview (D1, D9, Vargas, Life Lifeline — Purely Natal)',
+    charCount: finalPrompt.length,
+    approxTokens: Math.round(finalPrompt.length / 4)
+  };
+
+  return {
+    personId,
+    profile: profile as NatalPersonProfileInput,
+    placements,
+    dashaTree,
+    evaluation,
+    lifetimeEval,
+    promptResult
+  };
+}
+
+export async function fetchPersonFullLifelineBundle(
+  personId: string,
+  fallbackProfile: Partial<PersonMaster> & { person_id: string },
+  fallbackPlacements: NatalPlacement[]
+): Promise<{
+  profile: Partial<PersonMaster> & { person_id: string };
+  placements: NatalPlacement[];
+  apiIntervals?: DashaIntervalItem[];
+  enrichment?: NatalV1EnrichmentInput;
+}> {
+  let profile = fallbackProfile;
+  let placements = fallbackPlacements;
+  let apiIntervals: DashaIntervalItem[] | undefined;
+  let enrichment: NatalV1EnrichmentInput | undefined;
+
+  try {
+    const hasDob = Boolean(profile?.date_of_birth && /^\d{4}-\d{2}-\d{2}$/.test(profile.date_of_birth));
+    const dobYear = hasDob ? (parseInt(profile.date_of_birth!.slice(0, 4), 10) || 1976) : 1900;
+    const startIso = hasDob ? profile.date_of_birth! : '1900-01-01';
+    const endIso = hasDob ? `${dobYear + 112}-12-31` : '2150-12-31';
+
+    const queryRes = await fetch('/api/horoscope/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        person_id: personId,
+        start_date: startIso,
+        end_date: endIso,
+        format: 'full'
+      })
+    });
+
+    if (queryRes.ok) {
+      const json = await queryRes.json();
+      if (json?.person_profile) profile = json.person_profile;
+      const d1 = json?.natal_placements?.D1_rashi_chart?.bodies || [];
+      const d9 = json?.natal_placements?.D9_navamsha_chart?.bodies || [];
+      if (d1.length > 0 || d9.length > 0) {
+        placements = [
+          ...d1.map((b: any) => ({ ...b, chart_type: 'D1' })),
+          ...d9.map((b: any) => ({ ...b, chart_type: 'D9' }))
+        ];
+      }
+      if (Array.isArray(json?.vimshottari_dasha_intervals?.intervals)) {
+        apiIntervals = json.vimshottari_dasha_intervals.intervals;
+      }
+      if (json?.natal_v1_enrichment) {
+        enrichment = json.natal_v1_enrichment;
+      }
+    }
+  } catch {
+    // Graceful local fallback
+  }
+
+  return { profile, placements, apiIntervals, enrichment };
+}
+
+export async function runSingleProviderLifeHistory(params: {
+  providerId: LifeHistoryProviderId;
+  context: LifeHistoryComputedContext;
+  abortSignal?: AbortSignal;
+}): Promise<NatalDashaAiSynthesisResult> {
+  return runNatalDashaAISynthesis({
+    providerId: params.providerId,
+    prompt: params.context.promptResult.prompt,
+    systemInstruction: params.context.promptResult.systemInstruction,
+    abortSignal: params.abortSignal
+  });
+}

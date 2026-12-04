@@ -59,9 +59,9 @@ export interface NatalDashaSinglePdfInput {
   aspectFilter: NatalAspectId | 'all';
 }
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 
-const COLORS = {
+export const COLORS = {
   slate950: [15, 23, 42] as RGB,
   slate800: [30, 41, 59] as RGB,
   slate700: [51, 65, 85] as RGB,
@@ -206,7 +206,7 @@ function toneColors(tone: string): { bg: RGB; text: RGB; border: RGB } {
   return { bg: COLORS.rose50, text: COLORS.rose700, border: COLORS.rose700 };
 }
 
-class PdfLayoutWriter {
+export class PdfLayoutWriter {
   public readonly doc: jsPDF;
   public readonly pageWidth = 210;
   public readonly pageHeight = 297;

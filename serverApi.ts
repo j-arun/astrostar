@@ -4478,6 +4478,21 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           }
         }
 
+        if (existing.reports[providerId]?.success) {
+          res.statusCode = 409;
+          res.end(
+            JSON.stringify({
+              success: false,
+              alreadyGenerated: true,
+              error: `Life History for ${code} (${providerId}) has already been generated and persisted (one-time per profile).`,
+              personId: code,
+              reports: existing.reports,
+              filePath: relPath
+            })
+          );
+          return;
+        }
+
         const nowIso = new Date().toISOString();
         existing.reports[providerId] = {
           ...report,

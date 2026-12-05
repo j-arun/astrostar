@@ -46,6 +46,7 @@ interface ChartLifeHistorySectionProps {
   expanded: boolean;
   onToggleExpand: () => void;
   reports: Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
+  isLoadingSavedReports?: boolean;
   onReportGenerated: (providerId: LifeHistoryProviderId, result: StoredLifeHistoryReport) => void;
   onContextReady?: (ctx: LifeHistoryComputedContext) => void;
 }
@@ -197,6 +198,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   expanded,
   onToggleExpand,
   reports,
+  isLoadingSavedReports = false,
   onReportGenerated,
   onContextReady
 }) => {
@@ -267,9 +269,16 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     }
   }, [reports.gemini_pro?.success, reports.claude_fable?.success]);
 
+  const geminiReport = reports.gemini_pro;
+  const fableReport = reports.claude_fable;
+  const isGeminiLocked = Boolean(geminiReport?.success);
+  const isFableLocked = Boolean(fableReport?.success);
+
   const handleRunProvider = async (providerId: LifeHistoryProviderId) => {
-    // Enforce strictly separate, non-simultaneous execution
-    if (runningProvider !== null) return;
+    // Enforce strictly separate, non-simultaneous, one-time-per-profile execution
+    if (runningProvider !== null || isLoadingSavedReports) return;
+    if (providerId === 'gemini_pro' && isGeminiLocked) return;
+    if (providerId === 'claude_fable' && isFableLocked) return;
 
     setActiveProviderTab(providerId);
     setRunningProvider(providerId);
@@ -353,10 +362,19 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     });
   };
 
-  const geminiReport = reports.gemini_pro;
-  const fableReport = reports.claude_fable;
   const activeReport = reports[activeProviderTab];
   const hasBothSuccess = Boolean(geminiReport?.success && fableReport?.success);
+  const effectiveSystemPrompt =
+    activeReport?.success && activeReport.systemInstructionUsed
+      ? activeReport.systemInstructionUsed
+      : computedContext.promptResult.systemInstruction;
+  const effectiveUserPrompt =
+    activeReport?.success && activeReport.promptUsed
+      ? activeReport.promptUsed
+      : computedContext.promptResult.prompt;
+  const effectivePromptFullText = formatLifeHistoryPromptForCopy(effectiveSystemPrompt, effectiveUserPrompt);
+  const effectivePromptChars = effectiveUserPrompt.length;
+  const effectivePromptTokens = Math.round(effectivePromptChars / 4);
 
   const pillars: Array<{ id: NatalAspectId; title: string; icon: React.ComponentType<{ className?: string }>; color: string }> = [
     { id: 'family', title: 'Family Life', icon: Users, color: 'text-purple-400' },
@@ -497,7 +515,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleCopyPrompt('main')}
+                  onClick={() => handleCopyPrompt('main', effectiveSystemPrompt, effectiveUserPrompt)}
                   className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
                     copiedPromptTarget === 'main'
                       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
@@ -540,15 +558,19 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
               <div className="p-3 rounded-lg bg-slate-900/95 border border-cyan-500/30 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
                   <div className="flex items-center gap-2 text-[11px] text-cyan-300 font-semibold">
-                    <span>Full Generation Prompt (System Instruction + Natal Lifeline Prompt)</span>
+                    <span>
+                      {activeReport?.success && activeReport.promptUsed
+                        ? `Saved Generation Prompt (${activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'})`
+                        : 'Full Generation Prompt (System Instruction + Natal Lifeline Prompt)'}
+                    </span>
                     <span className="font-mono text-slate-400">
-                      ({computedContext.promptResult.charCount.toLocaleString()} chars &bull; ~
-                      {computedContext.promptResult.approxTokens.toLocaleString()} tokens)
+                      ({effectivePromptChars.toLocaleString()} chars &bull; ~
+                      {effectivePromptTokens.toLocaleString()} tokens)
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleCopyPrompt('main')}
+                    onClick={() => handleCopyPrompt('main', effectiveSystemPrompt, effectiveUserPrompt)}
                     className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold cursor-pointer"
                   >
                     {copiedPromptTarget === 'main' ? (
@@ -560,10 +582,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   </button>
                 </div>
                 <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-300 bg-slate-950 p-3 rounded-lg border border-slate-800">
-                  {formatLifeHistoryPromptForCopy(
-                    computedContext.promptResult.systemInstruction,
-                    computedContext.promptResult.prompt
-                  )}
+                  {effectivePromptFullText}
                 </pre>
               </div>
             )}
@@ -625,44 +644,66 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  disabled={runningProvider !== null}
+                  disabled={runningProvider !== null || isLoadingSavedReports || isGeminiLocked}
                   onClick={() => handleRunProvider('gemini_pro')}
+                  title={
+                    isGeminiLocked
+                      ? `Already generated and saved for ${personId} (one-time per profile)`
+                      : 'Run Gemini Life History generation once for this profile'
+                  }
                   className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow ${
-                    runningProvider !== null
+                    isGeminiLocked
+                      ? 'bg-emerald-950/40 text-emerald-400/80 border border-emerald-500/30 cursor-not-allowed'
+                      : runningProvider !== null || isLoadingSavedReports
                       ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
                       : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
                   }`}
                 >
                   {runningProvider === 'gemini_pro' ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : isGeminiLocked ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                   ) : (
                     <Sparkles className="w-4 h-4" />
                   )}
                   <span>
                     {runningProvider === 'gemini_pro'
                       ? 'Generating with Gemini...'
+                      : isGeminiLocked
+                      ? 'Gemini Generated (Saved to Profile)'
                       : 'Generate Life History — Gemini'}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  disabled={runningProvider !== null}
+                  disabled={runningProvider !== null || isLoadingSavedReports || isFableLocked}
                   onClick={() => handleRunProvider('claude_fable')}
+                  title={
+                    isFableLocked
+                      ? `Already generated and saved for ${personId} (one-time per profile)`
+                      : 'Run Fable Life History generation once for this profile'
+                  }
                   className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow ${
-                    runningProvider !== null
+                    isFableLocked
+                      ? 'bg-emerald-950/40 text-emerald-400/80 border border-emerald-500/30 cursor-not-allowed'
+                      : runningProvider !== null || isLoadingSavedReports
                       ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
                       : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer'
                   }`}
                 >
                   {runningProvider === 'claude_fable' ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : isFableLocked ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                   ) : (
                     <ScrollText className="w-4 h-4" />
                   )}
                   <span>
                     {runningProvider === 'claude_fable'
                       ? 'Generating with Fable...'
+                      : isFableLocked
+                      ? 'Fable Generated (Saved to Profile)'
                       : 'Generate Life History — Fable'}
                   </span>
                 </button>

@@ -152,6 +152,7 @@ export default function App() {
   const [lifeHistoryReportsByPerson, setLifeHistoryReportsByPerson] = useState<
     Record<string, Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>>
   >(() => loadCachedLifeHistoriesMap());
+  const [loadingLifeHistoryPersonId, setLoadingLifeHistoryPersonId] = useState<string | null>(null);
   const [lifeHistoryContext, setLifeHistoryContext] = useState<LifeHistoryComputedContext | null>(null);
 
   // Mobile sidebar drawer state
@@ -297,18 +298,25 @@ export default function App() {
   // Load persisted Complete Life History reports from filesystem whenever active profile loads/changes
   useEffect(() => {
     let cancelled = false;
-    loadProfileLifeHistories(activePersonId).then(loadedReports => {
-      if (cancelled) return;
-      if (loadedReports && Object.keys(loadedReports).length > 0) {
-        setLifeHistoryReportsByPerson(prev => ({
-          ...prev,
-          [activePersonId]: {
-            ...(prev[activePersonId] || {}),
-            ...loadedReports
-          }
-        }));
-      }
-    });
+    setLoadingLifeHistoryPersonId(activePersonId);
+    loadProfileLifeHistories(activePersonId)
+      .then(loadedReports => {
+        if (cancelled) return;
+        if (loadedReports && Object.keys(loadedReports).length > 0) {
+          setLifeHistoryReportsByPerson(prev => ({
+            ...prev,
+            [activePersonId]: {
+              ...(prev[activePersonId] || {}),
+              ...loadedReports
+            }
+          }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingLifeHistoryPersonId(prev => (prev === activePersonId ? null : prev));
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -1201,6 +1209,7 @@ export default function App() {
           expanded={expandLifeHistory}
           onToggleExpand={() => setExpandLifeHistory(!expandLifeHistory)}
           reports={activeLifeHistoryReports}
+          isLoadingSavedReports={loadingLifeHistoryPersonId === activePersonId}
           onReportGenerated={(providerId, result) => {
             setLifeHistoryReportsByPerson(prev => ({
               ...prev,

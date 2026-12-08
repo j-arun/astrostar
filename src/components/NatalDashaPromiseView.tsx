@@ -2687,6 +2687,25 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               </button>
 
               <button
+                type="button"
+                onClick={() => {
+                  const activeSlot = reportsBySlot[makeSlotKey(activeReportLevel)]?.[activeProviderTab];
+                  const sys = activeSlot?.systemInstruction || activeLevelPrompt.systemInstruction;
+                  const usr = activeSlot?.promptSent || activeLevelPrompt.prompt;
+                  handleCopyText('section-prompt', `${sys}\n\n${usr}`);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                title="Copy the full prompt used for this Dasha level & model"
+              >
+                {copiedKey === 'section-prompt' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                )}
+                <span>{copiedKey === 'section-prompt' ? 'Prompt Copied!' : 'Copy Prompt'}</span>
+              </button>
+
+              <button
                 onClick={handleDownloadAllReportsMarkdown}
                 className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 title="Download all generated Gemini & Fable reports as Markdown"
@@ -2928,6 +2947,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             const displayName = isGemini ? 'Google Gemini Pro' : 'Claude Fable 5.1 (Phabble)';
             const modelLabel = report?.modelUsed || LLM_PROVIDERS[providerId].model;
             const isPromptShown = Boolean(expandedPromptByProvider[providerId]);
+            const activePromptText = `${report?.systemInstruction || activeLevelPrompt.systemInstruction}\n\n${
+              report?.promptSent || activeLevelPrompt.prompt
+            }`;
+            const promptCopyKey = `prompt-${slotKey}-${providerId}`;
 
             const companionProvider: DualProviderId = isGemini ? 'claude_fable' : 'gemini_pro';
             const hasCompanionReport = Boolean(activeSlotReports[companionProvider]?.success);
@@ -3047,6 +3070,32 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(promptCopyKey, activePromptText)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 flex items-center gap-1.5 cursor-pointer"
+                        title="Copy the exact system instruction & prompt used when calling this model"
+                      >
+                        {copiedKey === promptCopyKey ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                        )}
+                        <span>{copiedKey === promptCopyKey ? 'Prompt Copied!' : 'Copy Prompt'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedPromptByProvider(prev => ({
+                            ...prev,
+                            [providerId]: !prev[providerId]
+                          }))
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-amber-400" />
+                        <span>{isPromptShown ? 'Hide Prompt' : report?.promptSent ? 'Prompt Sent' : 'View Prompt'}</span>
+                      </button>
                       {report?.success && (
                         <>
                           <button
@@ -3080,18 +3129,6 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             )}
                             <span>{copiedKey === `${slotKey}-${providerId}` ? 'Copied' : 'Copy Report'}</span>
                           </button>
-                          <button
-                            onClick={() =>
-                              setExpandedPromptByProvider(prev => ({
-                                ...prev,
-                                [providerId]: !prev[providerId]
-                              }))
-                            }
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-amber-400" />
-                            <span>{isPromptShown ? 'Hide Prompt' : 'Prompt Sent'}</span>
-                          </button>
                         </>
                       )}
                       {isLoading && (
@@ -3123,6 +3160,34 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     </div>
                   </div>
 
+                  {/* Expandable Prompt Viewer (Always available before, during, on error, or after delivery) */}
+                  {isPromptShown && (
+                    <div className="bg-slate-900/90 border border-cyan-500/30 rounded-xl p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                        <span className="text-[11px] font-bold text-cyan-300">
+                          {report?.promptSent
+                            ? `Prompt Sent to ${displayName} (${activeLevelPrompt.scopeLabel})`
+                            : `Prompt Ready for ${displayName} (${activeLevelPrompt.scopeLabel})`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(promptCopyKey, activePromptText)}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedKey === promptCopyKey ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3 text-cyan-400" />
+                          )}
+                          <span>{copiedKey === promptCopyKey ? 'Prompt Copied!' : 'Copy Full Prompt'}</span>
+                        </button>
+                      </div>
+                      <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+                        {activePromptText}
+                      </pre>
+                    </div>
+                  )}
+
                   {/* Full-Width Prediction Body */}
                   {isLoading ? (
                     <div className="py-12 flex flex-col items-center justify-center text-center gap-2.5 text-xs text-slate-300">
@@ -3147,12 +3212,6 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   ) : report ? (
                     report.success ? (
                       <div className="space-y-6">
-                        {isPromptShown && (
-                          <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
-                            {`${report.systemInstruction}\n\n${report.promptSent}`}
-                          </pre>
-                        )}
-
                         <div className="w-full">
                           {renderSimpleMarkdown(report.answerMarkdown)}
                         </div>
@@ -3349,12 +3408,27 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-start gap-2 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-3.5">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                        <div className="space-y-1">
-                          <div className="font-bold">{displayName} Request Issue</div>
-                          <div>{report.error}</div>
+                      <div className="flex items-start justify-between gap-3 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-3.5">
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <div className="font-bold">{displayName} Request Issue</div>
+                            <div>{report.error}</div>
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(promptCopyKey, activePromptText)}
+                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-cyan-300 flex items-center gap-1.5 cursor-pointer"
+                          title="Copy the exact prompt used for this request"
+                        >
+                          {copiedKey === promptCopyKey ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                          )}
+                          <span>{copiedKey === promptCopyKey ? 'Prompt Copied!' : 'Copy Prompt Used'}</span>
+                        </button>
                       </div>
                     )
                   ) : (

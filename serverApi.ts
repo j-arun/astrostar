@@ -629,11 +629,17 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         return;
       }
 
-      let targetModel = requestedModel || 'gemini-flash-latest';
-      if (targetModel === 'gemini_pro' || targetModel === 'gemini-pro') {
-        targetModel = 'gemini-flash-latest';
-      } else if (targetModel === 'gemini-2.5-flash' || targetModel === 'gemini-2.0-flash' || targetModel === 'gemini-1.5-flash') {
-        targetModel = 'gemini-flash-latest';
+      let targetModel = requestedModel || 'gemini-4-hydrogen';
+      if (
+        targetModel === 'gemini_pro' ||
+        targetModel === 'gemini-pro' ||
+        targetModel === 'gemini-2.5-flash' ||
+        targetModel === 'gemini-2.0-flash' ||
+        targetModel === 'gemini-1.5-flash' ||
+        targetModel === 'gemini-flash-latest' ||
+        targetModel === 'gemini-4-argon'
+      ) {
+        targetModel = 'gemini-4-hydrogen';
       }
 
       const { GoogleGenAI } = await import('@google/genai');
@@ -648,8 +654,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
 
       if (isTestPing || prompt === 'ping' || prompt === 'hi') {
         const pingCandidates = [
-          'gemini-flash-latest',
-          'gemini-3.8-flash',
+          'gemini-4-hydrogen',
           'gemini-3.1-flash-lite'
         ];
         let pingRes: any = null;
@@ -675,7 +680,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           res.end(JSON.stringify({
             success: true,
             status: 'OK',
-            message: `Gemini API Key Verified & Connected (${pingRes.modelVersion || usedPingModel}) [Free-Tier 3-Tier Mode Active]`,
+            message: `Gemini API Key Verified & Connected (${pingRes.modelVersion || usedPingModel}) [Free-Tier Active]`,
             model: pingRes.modelVersion || usedPingModel,
             sampleResponse: pingRes.text
           }));
@@ -701,14 +706,13 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       let usedModel = targetModel;
       const candidateModels = Array.from(new Set([
         targetModel,
-        'gemini-flash-latest',
-        'gemini-3.8-flash',
-        'gemini-3.1-flash-lite',
-        'gemini-4-argon'
+        'gemini-4-hydrogen',
+        'gemini-3.1-flash-lite'
       ]));
 
       let lastError: any = null;
       for (const candModel of candidateModels) {
+        const isGemini4 = candModel.startsWith('gemini-4-');
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
             response = await ai.models.generateContent({
@@ -716,7 +720,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
               contents: prompt,
               config: {
                 ...(systemInstruction ? { systemInstruction } : {}),
-                temperature: 0.2,
+                ...(!isGemini4 ? { temperature: 0.2 } : {}),
                 responseMimeType: responseMimeType || 'application/json'
               }
             });

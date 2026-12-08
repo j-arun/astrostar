@@ -1,8 +1,8 @@
-export const GEMINI_PRIMARY_MODEL = 'gemini-flash-latest';
-export const GEMINI_FALLBACK_MODEL = 'gemini-4-argon';
+export const GEMINI_PRIMARY_MODEL = 'gemini-4-hydrogen';
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 
 const GEMINI_MODEL_STORAGE_KEY = 'astro_gemini_model';
-const PREVIOUS_MODELS = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+const PREVIOUS_MODELS = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-4-argon'];
 
 export function getPreferredGeminiModel(): string {
   if (typeof window === 'undefined') return GEMINI_PRIMARY_MODEL;

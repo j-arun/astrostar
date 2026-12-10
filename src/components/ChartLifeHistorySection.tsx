@@ -11,16 +11,11 @@ import {
   Wallet,
   Sparkles,
   ScrollText,
-  KeyRound,
   Loader2,
   XCircle,
   AlertCircle,
   CheckCircle2,
   Clock,
-  Copy,
-  Check,
-  Eye,
-  EyeOff,
   HardDrive
 } from 'lucide-react';
 import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
@@ -29,7 +24,6 @@ import { NatalAspectId, NatalV1EnrichmentInput } from '../services/natalDashaPro
 import {
   buildCompleteLifeHistoryContext,
   fetchPersonFullLifelineBundle,
-  formatLifeHistoryPromptForCopy,
   LifeHistoryComputedContext,
   LifeHistoryProviderId,
   runSingleProviderLifeHistory,
@@ -51,73 +45,363 @@ interface ChartLifeHistorySectionProps {
   onContextReady?: (ctx: LifeHistoryComputedContext) => void;
 }
 
-function renderGlassMarkdown(md: string): React.ReactNode {
-  const lines = md.split('\n');
+function normalizeLifeHistoryMarkdown(raw: string): string {
+  let text = (raw || '').replace(/\r\n/g, '\n').trim();
+  const outerFenceMatch = text.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i);
+  if (outerFenceMatch) {
+    text = outerFenceMatch[1].trim();
+  }
+  return text;
+}
+
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const segments = text.split(/(<br\s*\/?>)/gi);
+  if (segments.length > 1) {
+    return (
+      <>
+        {segments.map((seg, idx) =>
+          /^<br\s*\/?>$/i.test(seg) ? (
+            <br key={`br-${idx}`} />
+          ) : (
+            <React.Fragment key={`seg-${idx}`}>{renderInlineTokens(seg)}</React.Fragment>
+          )
+        )}
+      </>
+    );
+  }
+  return renderInlineTokens(text);
+}
+
+function renderInlineTokens(text: string): React.ReactNode[] {
+  const tokenRegex =
+    /(\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|\*[^*\n]+\*|(?<![\w])_[^_\n]+_(?![\w]))/g;
+  const parts = text.split(tokenRegex);
+  return parts.map((part, idx) => {
+    if (!part) return <React.Fragment key={idx} />;
+    if (part.startsWith('***') && part.endsWith('***') && part.length > 6) {
+      return (
+        <strong key={idx} className="font-semibold italic text-slate-950 dark:text-white">
+          {part.slice(3, -3)}
+        </strong>
+      );
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-slate-950 dark:text-white">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-white/10 text-amber-900 dark:text-amber-300 text-[0.86em] font-mono"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
+      const m = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      if (m) {
+        return (
+          <a
+            key={idx}
+            href={m[2]}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-amber-600/50 underline-offset-2 text-amber-800 dark:text-amber-300 hover:opacity-80 transition"
+          >
+            {m[1]}
+          </a>
+        );
+      }
+    }
+    if (
+      ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_'))) &&
+      part.length > 2
+    ) {
+      return (
+        <em key={idx} className="italic text-slate-800 dark:text-slate-100">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function splitMarkdownTableRow(row: string): string[] {
+  let clean = row.trim();
+  if (clean.startsWith('|')) clean = clean.slice(1);
+  if (clean.endsWith('|')) clean = clean.slice(0, -1);
+  const cells: string[] = [];
+  let current = '';
+  for (let idx = 0; idx < clean.length; idx++) {
+    if (clean[idx] === '\\' && clean[idx + 1] === '|') {
+      current += '|';
+      idx++;
+    } else if (clean[idx] === '|') {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += clean[idx];
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isTableSeparatorRow(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('-')) return false;
+  const stripped = trimmed.replace(/\|/g, '').trim();
+  return stripped.length > 0 && /^[\s:-]+$/.test(stripped);
+}
+
+function parseTableAlignments(sepLine: string): Array<'left' | 'center' | 'right'> {
+  return splitMarkdownTableRow(sepLine).map(cell => {
+    const c = cell.trim();
+    if (c.startsWith(':') && c.endsWith(':')) return 'center';
+    if (c.endsWith(':')) return 'right';
+    return 'left';
+  });
+}
+
+interface ParsedListItem {
+  text: string;
+  children: ParsedListBlock | null;
+}
+
+interface ParsedListBlock {
+  ordered: boolean;
+  items: ParsedListItem[];
+}
+
+function matchListLine(rawLine: string): { indent: number; ordered: boolean; content: string } | null {
+  const m = rawLine.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+  if (!m) return null;
+  const indent = m[1].replace(/\t/g, '  ').length;
+  const ordered = /^\d/.test(m[2]);
+  return { indent, ordered, content: m[3] };
+}
+
+function parseNestedList(
+  lines: string[],
+  startIdx: number,
+  baseIndent: number,
+  ordered: boolean
+): { block: ParsedListBlock; nextIdx: number } {
+  const items: ParsedListItem[] = [];
+  let i = startIdx;
+
+  while (i < lines.length) {
+    const raw = lines[i];
+    if (!raw.trim()) {
+      // Peek ahead: keep list alive only if next non-empty line continues same list level
+      let peek = i + 1;
+      while (peek < lines.length && !lines[peek].trim()) peek++;
+      const nextMatch = peek < lines.length ? matchListLine(lines[peek]) : null;
+      if (nextMatch && nextMatch.indent >= baseIndent) {
+        i = peek;
+        continue;
+      }
+      break;
+    }
+
+    const m = matchListLine(raw);
+    if (!m) break;
+    if (m.indent < baseIndent) break;
+    if (m.indent === baseIndent && m.ordered !== ordered) break;
+
+    if (m.indent > baseIndent) {
+      if (items.length > 0) {
+        const sub = parseNestedList(lines, i, m.indent, m.ordered);
+        items[items.length - 1].children = sub.block;
+        i = sub.nextIdx;
+        continue;
+      }
+    }
+
+    let text = m.content.trim();
+    i++;
+
+    // Consume soft continuation lines indented under this list item
+    while (i < lines.length) {
+      const contRaw = lines[i];
+      const contTrimmed = contRaw.trim();
+      if (!contTrimmed) break;
+      if (matchListLine(contRaw)) break;
+      if (/^(#{1,6}\s|>|```|[-*_]{3,}$|\|)/.test(contTrimmed)) break;
+      const contIndent = contRaw.replace(/\t/g, '  ').match(/^(\s*)/)?.[1].length || 0;
+      if (contIndent > baseIndent) {
+        text += ' ' + contTrimmed;
+        i++;
+      } else {
+        break;
+      }
+    }
+
+    // Consume immediate nested sub-list if present
+    if (i < lines.length) {
+      const subMatch = matchListLine(lines[i]);
+      if (subMatch && subMatch.indent > baseIndent) {
+        const sub = parseNestedList(lines, i, subMatch.indent, subMatch.ordered);
+        items.push({ text, children: sub.block });
+        i = sub.nextIdx;
+        continue;
+      }
+    }
+
+    items.push({ text, children: null });
+  }
+
+  return { block: { ordered, items }, nextIdx: i };
+}
+
+function renderListBlock(block: ParsedListBlock, keyPrefix: string, depth = 0): React.ReactNode {
+  const isTop = depth === 0;
+  if (block.ordered) {
+    return (
+      <ol
+        key={keyPrefix}
+        className={`list-decimal pl-5 sm:pl-6 font-serif text-[14.5px] sm:text-[15px] leading-[1.78] text-slate-800 dark:text-slate-200/95 marker:font-sans marker:text-xs marker:font-semibold marker:text-amber-700 dark:marker:text-amber-300 ${
+          isTop ? 'my-3.5 space-y-2 max-w-[78ch]' : 'mt-1.5 mb-1 space-y-1.5'
+        }`}
+      >
+        {block.items.map((item, idx) => (
+          <li key={`${keyPrefix}-oi-${idx}`} className="pl-1">
+            <span>{renderInlineMarkdown(item.text)}</span>
+            {item.children && renderListBlock(item.children, `${keyPrefix}-sub-${idx}`, depth + 1)}
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
+  return (
+    <ul
+      key={keyPrefix}
+      className={`pl-5 font-serif text-[14.5px] sm:text-[15px] leading-[1.78] text-slate-800 dark:text-slate-200/95 ${
+        isTop ? 'list-disc my-3.5 space-y-2 max-w-[78ch]' : 'list-[circle] mt-1.5 mb-1 space-y-1.5'
+      } marker:text-amber-700/75 dark:marker:text-amber-300/75`}
+    >
+      {block.items.map((item, idx) => (
+        <li key={`${keyPrefix}-ui-${idx}`} className="pl-1">
+          <span>{renderInlineMarkdown(item.text)}</span>
+          {item.children && renderListBlock(item.children, `${keyPrefix}-sub-${idx}`, depth + 1)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function renderEditorialMarkdown(md: string): React.ReactNode {
+  const cleanMd = normalizeLifeHistoryMarkdown(md);
+  if (!cleanMd) return null;
+
+  const lines = cleanMd.split('\n');
   const elements: React.ReactNode[] = [];
   let i = 0;
 
-  const renderInline = (text: string): React.ReactNode[] => {
-    const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-    return parts.map((part, idx) => {
-      if (part.startsWith('**') && part.endsWith('**')) {
-        return (
-          <strong key={idx} className="text-slate-900 dark:text-white font-semibold">
-            {part.slice(2, -2)}
-          </strong>
-        );
-      }
-      if (part.startsWith('`') && part.endsWith('`')) {
-        return (
-          <code
-            key={idx}
-            className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-white/10 text-amber-800 dark:text-amber-300 text-xs font-mono"
-          >
-            {part.slice(1, -1)}
-          </code>
-        );
-      }
-      return <React.Fragment key={idx}>{part}</React.Fragment>;
-    });
-  };
-
   while (i < lines.length) {
-    const trimmed = lines[i].trim();
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
     if (!trimmed) {
       i++;
       continue;
     }
 
-    if (trimmed.startsWith('|') && i + 1 < lines.length && lines[i + 1].trim().startsWith('|')) {
-      const tableLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith('|')) {
-        tableLines.push(lines[i].trim());
+    // Fenced code blocks
+    if (trimmed.startsWith('```')) {
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
         i++;
       }
-      const rows = tableLines
-        .filter(r => !/^\|[\s:|-]+\|$/.test(r))
-        .map(r => r.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim()));
-      const header = rows[0] || [];
-      const body = rows.slice(1);
+      if (i < lines.length) i++;
       elements.push(
-        <div key={`tbl-${i}`} className="glass-table-wrap overflow-x-auto my-3 rounded-xl">
-          <table className="w-full text-xs text-left border-collapse">
-            <thead className="glass-thead text-amber-800 dark:text-amber-300">
+        <pre
+          key={`code-${i}`}
+          className="my-4 p-4 rounded-xl bg-slate-100/90 dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/10 font-mono text-xs leading-relaxed text-slate-800 dark:text-slate-200 overflow-x-auto"
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      continue;
+    }
+
+    // Horizontal rules
+    if (/^([-*_])(?:\s*\1){2,}\s*$/.test(trimmed)) {
+      elements.push(
+        <hr
+          key={`hr-${i}`}
+          className="my-7 border-0 h-px bg-gradient-to-r from-transparent via-slate-300 dark:via-white/15 to-transparent"
+        />
+      );
+      i++;
+      continue;
+    }
+
+    // Markdown pipe tables (header row + separator row + body rows)
+    if (
+      trimmed.includes('|') &&
+      i + 1 < lines.length &&
+      isTableSeparatorRow(lines[i + 1])
+    ) {
+      const header = splitMarkdownTableRow(lines[i]);
+      const alignments = parseTableAlignments(lines[i + 1]);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length) {
+        const rTrim = lines[i].trim();
+        if (!rTrim || !rTrim.includes('|')) break;
+        if (!isTableSeparatorRow(rTrim)) {
+          bodyRows.push(splitMarkdownTableRow(lines[i]));
+        }
+        i++;
+      }
+
+      elements.push(
+        <div key={`tbl-${i}`} className="glass-table-wrap overflow-x-auto my-6 rounded-xl">
+          <table className="w-full text-xs font-sans text-left border-collapse">
+            <thead className="glass-thead text-amber-900 dark:text-amber-300">
               <tr>
-                {header.map((h, cIdx) => (
-                  <th key={cIdx} className="px-3.5 py-2.5 font-bold whitespace-nowrap">
-                    {renderInline(h)}
-                  </th>
-                ))}
+                {header.map((h, cIdx) => {
+                  const align = alignments[cIdx] || 'left';
+                  const alignCls =
+                    align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : 'text-left';
+                  return (
+                    <th
+                      key={cIdx}
+                      className={`px-4 py-3 font-bold tracking-wide text-[11px] uppercase whitespace-nowrap ${alignCls}`}
+                    >
+                      {renderInlineMarkdown(h)}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="glass-tbody">
-              {body.map((row, rIdx) => (
+              {bodyRows.map((row, rIdx) => (
                 <tr key={rIdx}>
-                  {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3.5 py-2.5 text-slate-700 dark:text-slate-200 align-top">
-                      {renderInline(cell)}
-                    </td>
-                  ))}
+                  {header.map((_, cIdx) => {
+                    const cell = row[cIdx] ?? '';
+                    const align = alignments[cIdx] || 'left';
+                    const alignCls =
+                      align === 'center' ? 'text-center' : align === 'right' ? 'text-right' : 'text-left';
+                    return (
+                      <td
+                        key={cIdx}
+                        className={`px-4 py-3 text-slate-700 dark:text-slate-200 align-top leading-relaxed tabular-nums ${alignCls}`}
+                      >
+                        {renderInlineMarkdown(cell)}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -127,63 +411,112 @@ function renderGlassMarkdown(md: string): React.ReactNode {
       continue;
     }
 
-    if (trimmed.startsWith('### ')) {
-      elements.push(
-        <h4
-          key={`h3-${i}`}
-          className="text-sm sm:text-base font-bold text-amber-800 dark:text-amber-300 mt-5 mb-2 border-b border-slate-300/60 dark:border-white/10 pb-1"
-        >
-          {renderInline(trimmed.slice(4))}
-        </h4>
-      );
+    // Headings (# to ######)
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const headingText = headingMatch[2].replace(/\s+#+\s*$/, '').trim();
+      if (level === 1) {
+        elements.push(
+          <h2
+            key={`h1-${i}`}
+            className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-slate-950 dark:text-white mt-2 mb-4 pb-3 border-b border-slate-200/90 dark:border-white/10 max-w-[78ch]"
+          >
+            {renderInlineMarkdown(headingText)}
+          </h2>
+        );
+      } else if (level === 2) {
+        elements.push(
+          <h3
+            key={`h2-${i}`}
+            className="font-sans text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white mt-8 mb-3 pt-4 border-t border-slate-200/80 dark:border-white/10 max-w-[78ch]"
+          >
+            {renderInlineMarkdown(headingText)}
+          </h3>
+        );
+      } else if (level === 3) {
+        elements.push(
+          <h4
+            key={`h3-${i}`}
+            className="font-sans text-[15px] sm:text-base font-bold text-amber-800 dark:text-amber-300 mt-7 mb-2.5 pb-1.5 border-b border-amber-700/15 dark:border-amber-300/15 max-w-[78ch]"
+          >
+            {renderInlineMarkdown(headingText)}
+          </h4>
+        );
+      } else {
+        elements.push(
+          <h5
+            key={`h4-${i}`}
+            className="font-sans text-xs sm:text-[13px] font-bold uppercase tracking-wider text-slate-700 dark:text-sky-300 mt-5 mb-2 max-w-[78ch]"
+          >
+            {renderInlineMarkdown(headingText)}
+          </h5>
+        );
+      }
       i++;
       continue;
     }
-    if (trimmed.startsWith('## ')) {
-      elements.push(
-        <h3 key={`h2-${i}`} className="text-base font-bold text-slate-900 dark:text-white mt-5 mb-2">
-          {renderInline(trimmed.slice(3))}
-        </h3>
-      );
-      i++;
-      continue;
-    }
-    if (trimmed.startsWith('# ')) {
-      elements.push(
-        <h2 key={`h1-${i}`} className="text-lg font-extrabold text-amber-800 dark:text-amber-300 mt-4 mb-2">
-          {renderInline(trimmed.slice(2))}
-        </h2>
-      );
-      i++;
-      continue;
-    }
-    if (/^[-*]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
-        items.push(lines[i].trim().replace(/^[-*]\s+/, ''));
+
+    // Blockquotes (> ...)
+    if (trimmed.startsWith('>')) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
         i++;
       }
       elements.push(
-        <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1.5 my-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
-          {items.map((it, idx) => (
-            <li key={idx} className="leading-relaxed">
-              {renderInline(it)}
-            </li>
-          ))}
-        </ul>
+        <blockquote
+          key={`bq-${i}`}
+          className="my-5 px-5 py-3.5 rounded-xl bg-amber-50/75 dark:bg-sky-950/35 border border-amber-200/75 dark:border-sky-400/20 font-serif italic text-[14.5px] leading-[1.78] text-slate-700 dark:text-slate-200 max-w-[76ch]"
+        >
+          {renderInlineMarkdown(quoteLines.join(' '))}
+        </blockquote>
       );
       continue;
     }
 
+    // Ordered or Unordered Lists (with nested indent support)
+    const listMatch = matchListLine(rawLine);
+    if (listMatch) {
+      const { block, nextIdx } = parseNestedList(lines, i, listMatch.indent, listMatch.ordered);
+      elements.push(renderListBlock(block, `list-${i}`, 0));
+      i = nextIdx;
+      continue;
+    }
+
+    // Paragraph (combine consecutive non-block lines)
+    const paraLines: string[] = [trimmed];
+    i++;
+    while (i < lines.length) {
+      const nextRaw = lines[i];
+      const nextTrim = nextRaw.trim();
+      if (!nextTrim) break;
+      if (
+        nextTrim.startsWith('```') ||
+        /^([-*_])(?:\s*\1){2,}\s*$/.test(nextTrim) ||
+        /^#{1,6}\s+/.test(nextTrim) ||
+        nextTrim.startsWith('>') ||
+        matchListLine(nextRaw) ||
+        (nextTrim.includes('|') && i + 1 < lines.length && isTableSeparatorRow(lines[i + 1]))
+      ) {
+        break;
+      }
+      paraLines.push(nextTrim);
+      i++;
+    }
+
+    const paraText = paraLines.join(' ');
     elements.push(
-      <p key={`p-${i}`} className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed my-2">
-        {renderInline(trimmed)}
+      <p
+        key={`p-${i}`}
+        className="font-serif text-[15px] sm:text-[15.5px] leading-[1.82] text-slate-800 dark:text-slate-200/95 my-3 max-w-[78ch] antialiased"
+      >
+        {renderInlineMarkdown(paraText)}
       </p>
     );
-    i++;
   }
 
-  return <div className="space-y-1">{elements}</div>;
+  return <div className="space-y-0.5">{elements}</div>;
 }
 
 function getLifeStageTag(idx: number, total: number): string {
@@ -213,27 +546,9 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   );
   const userPickedTabRef = useRef(false);
   const [runningProvider, setRunningProvider] = useState<LifeHistoryProviderId | null>(null);
-  const [showApiKeys, setShowApiKeys] = useState<boolean>(false);
-  const [showPromptDrawer, setShowPromptDrawer] = useState<boolean>(false);
-  const [copiedPromptTarget, setCopiedPromptTarget] = useState<'main' | 'report' | null>(null);
-  const [geminiKeyDraft, setGeminiKeyDraft] = useState<string>(() => {
-    try {
-      return localStorage.getItem('astro_gemini_api_key') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [anthropicKeyDraft, setAnthropicKeyDraft] = useState<string>(() => {
-    try {
-      return localStorage.getItem('astro_anthropic_api_key') || '';
-    } catch {
-      return '';
-    }
-  });
 
   const abortRef = useRef<AbortController | null>(null);
 
-  // Sync authoritative lifeline intervals from local/REST data (no LLM call!)
   useEffect(() => {
     let cancelled = false;
     setLoadedIntervals(undefined);
@@ -274,22 +589,21 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
   const geminiReport = reports.gemini_pro;
   const fableReport = reports.claude_fable;
-  const isGeminiLocked = Boolean(geminiReport?.success);
-  const isFableLocked = Boolean(fableReport?.success);
+  const isGeminiGenerated = Boolean(geminiReport?.success);
+  const isFableGenerated = Boolean(fableReport?.success);
 
   const handleRunProvider = async (providerId: LifeHistoryProviderId) => {
-    // Enforce strictly separate, non-simultaneous, one-time-per-profile execution
     if (runningProvider !== null || isLoadingSavedReports) return;
-    if (providerId === 'gemini_pro' && isGeminiLocked) return;
-    if (providerId === 'claude_fable' && isFableLocked) return;
+    if (providerId === 'gemini_pro' && isGeminiGenerated) return;
+    if (providerId === 'claude_fable' && isFableGenerated) return;
 
+    userPickedTabRef.current = true;
     setActiveProviderTab(providerId);
     setRunningProvider(providerId);
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      // Ensure full REST intervals are loaded if not already
       let ctxToRun = computedContext;
       if (!loadedIntervals) {
         const bundle = await fetchPersonFullLifelineBundle(personId, profile, placements);
@@ -323,36 +637,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     abortRef.current?.abort();
   };
 
-  const handleCopyPrompt = async (
-    target: 'main' | 'report',
-    customSystem?: string,
-    customPrompt?: string
-  ) => {
-    const sys = customSystem ?? computedContext.promptResult.systemInstruction;
-    const pr = customPrompt ?? computedContext.promptResult.prompt;
-    const fullText = formatLifeHistoryPromptForCopy(sys, pr);
-    try {
-      await navigator.clipboard.writeText(fullText);
-      setCopiedPromptTarget(target);
-      setTimeout(() => setCopiedPromptTarget(prev => (prev === target ? null : prev)), 2500);
-    } catch {
-      // Fallback textarea copy
-      const ta = document.createElement('textarea');
-      ta.value = fullText;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand('copy');
-        setCopiedPromptTarget(target);
-        setTimeout(() => setCopiedPromptTarget(prev => (prev === target ? null : prev)), 2500);
-      } catch {}
-      document.body.removeChild(ta);
-    }
-  };
-
-  const handleDownloadProviderPdf = (providerScope: LifeHistoryProviderId | 'both') => {
+  const handleDownloadActivePdf = () => {
     downloadLifeHistoryPdf({
       profile: computedContext.profile,
       symbolicLabel,
@@ -360,24 +645,14 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
       dashaTree: computedContext.dashaTree,
       evaluation: computedContext.evaluation,
       lifetimeEval: computedContext.lifetimeEval,
-      providerScope,
+      providerScope: activeProviderTab,
       reports
     });
   };
 
   const activeReport = reports[activeProviderTab];
-  const hasBothSuccess = Boolean(geminiReport?.success && fableReport?.success);
-  const effectiveSystemPrompt =
-    activeReport?.success && activeReport.systemInstructionUsed
-      ? activeReport.systemInstructionUsed
-      : computedContext.promptResult.systemInstruction;
-  const effectiveUserPrompt =
-    activeReport?.success && activeReport.promptUsed
-      ? activeReport.promptUsed
-      : computedContext.promptResult.prompt;
-  const effectivePromptFullText = formatLifeHistoryPromptForCopy(effectiveSystemPrompt, effectiveUserPrompt);
-  const effectivePromptChars = effectiveUserPrompt.length;
-  const effectivePromptTokens = Math.round(effectivePromptChars / 4);
+  const activePdfTitle =
+    activeProviderTab === 'gemini_pro' ? 'Download Gemini Overview PDF' : 'Download Fable Overview PDF';
 
   const pillars: Array<{ id: NatalAspectId; title: string; icon: React.ComponentType<{ className?: string }>; color: string }> = [
     { id: 'family', title: 'Family Life', icon: Users, color: 'text-purple-700 dark:text-purple-300' },
@@ -397,18 +672,15 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
         <div className="flex items-center gap-2">
           <BookOpen className="w-4 h-4 text-amber-700 dark:text-amber-300" />
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-            5. Complete Life History &amp; Life Overview PDF (Gemini &amp; Fable)
+            5. Complete Life History &amp; Life Overview
           </h4>
         </div>
-        <div className="flex items-center gap-2.5">
-          {geminiReport?.success && (
-            <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
-              Gemini Ready
-            </span>
-          )}
-          {fableReport?.success && (
-            <span className="text-[11px] font-bold text-purple-800 dark:text-purple-300">
-              Fable Ready
+        <div className="flex items-center gap-3">
+          {(isGeminiGenerated || isFableGenerated) && (
+            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              {[isGeminiGenerated ? 'Gemini Ready' : null, isFableGenerated ? 'Fable Ready' : null]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           )}
           <button
@@ -503,219 +775,96 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
             </div>
           </div>
 
-          {/* Separate Manual Trigger Bar (Never Automatic, Never Simultaneous) */}
-          <div className="glass-subpanel rounded-2xl p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h5 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-700 dark:text-amber-300" />
-                  <span>Generate Complete Life History (Run Separately on User Trigger)</span>
-                </h5>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                  Sends full D1 &amp; D9 charts, 11-body placements, Vargas, SAV/BAV, Shadbala, Yogas &amp; Vimshottari life lifeline to the selected LLM to write Family, Career, Health, Love/Marriage &amp; Income/Revenue Streams.
-                </p>
-              </div>
+          {/* Unified Complete Life History Workspace */}
+          <div className="glass-subpanel rounded-2xl overflow-hidden">
+            {/* Toolbar: State-Transitioning Provider Controls + Icon-Only PDF Download */}
+            <div className="glass-header-slab px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleCopyPrompt('main', effectiveSystemPrompt, effectiveUserPrompt)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition whitespace-nowrap shrink-0 ${
-                    copiedPromptTarget === 'main'
-                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300'
-                      : 'glass-control text-slate-800 dark:text-slate-200 hover:brightness-105'
-                  }`}
-                  title="Copy the full system instruction & natal prompt used for Life History generation"
-                >
-                  {copiedPromptTarget === 'main' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                  )}
-                  <span>{copiedPromptTarget === 'main' ? 'Prompt Copied!' : 'Copy Prompt'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPromptDrawer(!showPromptDrawer)}
-                  className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs text-slate-800 dark:text-slate-200 cursor-pointer transition whitespace-nowrap shrink-0"
-                  title="Inspect the exact prompt sent to Gemini / Fable"
-                >
-                  {showPromptDrawer ? (
-                    <EyeOff className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
-                  )}
-                  <span>{showPromptDrawer ? 'Hide Prompt' : 'View Prompt'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowApiKeys(!showApiKeys)}
-                  className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs text-slate-800 dark:text-slate-200 cursor-pointer transition whitespace-nowrap shrink-0"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                  <span>API Keys</span>
-                </button>
-              </div>
-            </div>
-
-            {showPromptDrawer && (
-              <div className="glass-control p-3 rounded-xl space-y-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-white/10 pb-2">
-                  <div className="flex items-center gap-2 text-[11px] text-cyan-800 dark:text-cyan-300 font-semibold">
-                    <span>
-                      {activeReport?.success && activeReport.promptUsed
-                        ? `Saved Generation Prompt (${activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'})`
-                        : 'Full Generation Prompt (System Instruction + Natal Lifeline Prompt)'}
-                    </span>
-                    <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-                      ({effectivePromptChars.toLocaleString()} chars &bull; ~
-                      {effectivePromptTokens.toLocaleString()} tokens)
-                    </span>
-                  </div>
+                {/* Gemini control: Generate before creation -> Gemini Life History once generated */}
+                {isGeminiGenerated ? (
                   <button
                     type="button"
-                    onClick={() => handleCopyPrompt('main', effectiveSystemPrompt, effectiveUserPrompt)}
-                    className="glass-control flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-800 dark:text-slate-200 text-[11px] font-semibold cursor-pointer"
+                    onClick={() => {
+                      userPickedTabRef.current = true;
+                      setActiveProviderTab('gemini_pro');
+                    }}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      activeProviderTab === 'gemini_pro'
+                        ? 'glass-nav-active text-white dark:text-amber-100'
+                        : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
                   >
-                    {copiedPromptTarget === 'main' ? (
-                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3 h-3 text-amber-700 dark:text-amber-400" />
-                    )}
-                    <span>{copiedPromptTarget === 'main' ? 'Copied' : 'Copy Full Prompt'}</span>
+                    <span>Gemini Life History</span>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
                   </button>
-                </div>
-                <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-800 dark:text-slate-200 bg-white/60 dark:bg-slate-950/60 p-3 rounded-lg border border-slate-300/60 dark:border-white/10">
-                  {effectivePromptFullText}
-                </pre>
-              </div>
-            )}
+                ) : (
+                  <button
+                    type="button"
+                    disabled={runningProvider !== null || isLoadingSavedReports}
+                    onClick={() => handleRunProvider('gemini_pro')}
+                    title="Generate Complete Life History using Google Gemini"
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
+                      runningProvider !== null || isLoadingSavedReports
+                        ? 'glass-control text-slate-400 cursor-not-allowed'
+                        : 'glass-btn-primary text-slate-950 cursor-pointer'
+                    }`}
+                  >
+                    {runningProvider === 'gemini_pro' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {runningProvider === 'gemini_pro' ? 'Generating Gemini...' : 'Gemini Generate'}
+                    </span>
+                  </button>
+                )}
 
-            {showApiKeys && (
-              <div className="glass-control grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-xl text-xs">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 block">
-                    Google Gemini API Key (Optional if set in .env)
-                  </label>
-                  <input
-                    type="password"
-                    value={geminiKeyDraft}
-                    onChange={e => {
-                      const v = e.target.value;
-                      setGeminiKeyDraft(v);
-                      try {
-                        localStorage.setItem('astro_gemini_api_key', v);
-                      } catch {}
+                {/* Fable control: Generate before creation -> Fable Life History once generated */}
+                {isFableGenerated ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      userPickedTabRef.current = true;
+                      setActiveProviderTab('claude_fable');
                     }}
-                    placeholder="AIza..."
-                    className="glass-control w-full rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-purple-800 dark:text-purple-300 block">
-                    Anthropic Claude / Fable API Key (Optional if set in .env)
-                  </label>
-                  <input
-                    type="password"
-                    value={anthropicKeyDraft}
-                    onChange={e => {
-                      const v = e.target.value;
-                      setAnthropicKeyDraft(v);
-                      try {
-                        localStorage.setItem('astro_anthropic_api_key', v);
-                      } catch {}
-                    }}
-                    placeholder="sk-ant-..."
-                    className="glass-control w-full rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-purple-400"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Optional focus note */}
-            <div>
-              <input
-                type="text"
-                value={customFocusNote}
-                onChange={e => setCustomFocusNote(e.target.value)}
-                placeholder="Optional extra focus note (e.g., Emphasize middle-life business revenue streams or marriage timing)..."
-                className="glass-control w-full rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
-              />
-            </div>
-
-            {/* Trigger Buttons Row */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={runningProvider !== null || isLoadingSavedReports || isGeminiLocked}
-                  onClick={() => handleRunProvider('gemini_pro')}
-                  title={
-                    isGeminiLocked
-                      ? `Already generated and saved for ${personId} (one-time per profile)`
-                      : 'Run Gemini Life History generation once for this profile'
-                  }
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow whitespace-nowrap shrink-0 ${
-                    isGeminiLocked
-                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 cursor-not-allowed'
-                      : runningProvider !== null || isLoadingSavedReports
-                      ? 'glass-control text-slate-400 cursor-not-allowed'
-                      : 'glass-btn-primary text-slate-950 cursor-pointer'
-                  }`}
-                >
-                  {runningProvider === 'gemini_pro' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : isGeminiLocked ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <Sparkles className="w-4 h-4" />
-                  )}
-                  <span>
-                    {runningProvider === 'gemini_pro'
-                      ? 'Generating with Gemini...'
-                      : isGeminiLocked
-                      ? 'Gemini Generated (Saved to Profile)'
-                      : 'Generate Life History — Gemini'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={runningProvider !== null || isLoadingSavedReports || isFableLocked}
-                  onClick={() => handleRunProvider('claude_fable')}
-                  title={
-                    isFableLocked
-                      ? `Already generated and saved for ${personId} (one-time per profile)`
-                      : 'Run Fable Life History generation once for this profile'
-                  }
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow whitespace-nowrap shrink-0 ${
-                    isFableLocked
-                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 cursor-not-allowed'
-                      : runningProvider !== null || isLoadingSavedReports
-                      ? 'glass-control text-slate-400 cursor-not-allowed'
-                      : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer border-t border-purple-300/40'
-                  }`}
-                >
-                  {runningProvider === 'claude_fable' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : isFableLocked ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <ScrollText className="w-4 h-4" />
-                  )}
-                  <span>
-                    {runningProvider === 'claude_fable'
-                      ? 'Generating with Fable...'
-                      : isFableLocked
-                      ? 'Fable Generated (Saved to Profile)'
-                      : 'Generate Life History — Fable'}
-                  </span>
-                </button>
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                      activeProviderTab === 'claude_fable'
+                        ? 'bg-purple-600 text-white shadow'
+                        : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    <span>Fable Life History</span>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={runningProvider !== null || isLoadingSavedReports}
+                    onClick={() => handleRunProvider('claude_fable')}
+                    title="Generate Complete Life History using Fable"
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
+                      runningProvider !== null || isLoadingSavedReports
+                        ? 'glass-control text-slate-400 cursor-not-allowed'
+                        : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer border-t border-purple-300/40 shadow'
+                    }`}
+                  >
+                    {runningProvider === 'claude_fable' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ScrollText className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {runningProvider === 'claude_fable' ? 'Generating Fable...' : 'Fable Generate'}
+                    </span>
+                  </button>
+                )}
 
                 {runningProvider !== null && (
                   <button
                     type="button"
                     onClick={handleCancelRun}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-800 dark:text-rose-200 border border-rose-500/40 text-xs font-semibold cursor-pointer transition"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-800 dark:text-rose-200 border border-rose-500/40 text-xs font-semibold cursor-pointer transition whitespace-nowrap shrink-0"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     <span>Cancel</span>
@@ -723,180 +872,122 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 )}
               </div>
 
-              {/* Overview PDF actions */}
-              <div className="flex flex-wrap items-center gap-2">
-                {hasBothSuccess && (
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadProviderPdf('both')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition shadow"
-                    title="Download Combined Overview PDF (Overview + Charts + Placements + Gemini & Fable)"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Combined PDF</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Provider Output Tabs (Separate Views for Gemini & Fable) */}
-          <div className="glass-subpanel rounded-2xl overflow-hidden">
-            <div className="glass-header-slab px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    userPickedTabRef.current = true;
-                    setActiveProviderTab('gemini_pro');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    activeProviderTab === 'gemini_pro'
-                      ? 'glass-nav-active text-white dark:text-amber-100'
-                      : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  <span>Gemini Life History</span>
-                  {geminiReport?.success && <CheckCircle2 className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    userPickedTabRef.current = true;
-                    setActiveProviderTab('claude_fable');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    activeProviderTab === 'claude_fable'
-                      ? 'bg-purple-600 text-white shadow'
-                      : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  <span>Fable Life History</span>
-                  {fableReport?.success && <CheckCircle2 className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDownloadProviderPdf(activeProviderTab)}
-                  className="glass-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-950 text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
-                  title="Download Complete Life History & Overview PDF"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>
-                    Download {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'} Overview PDF
-                  </span>
-                </button>
-              </div>
+              {/* Icon-only Contextual Download Button (Gemini or Fable Overview PDF based on selection) */}
+              <button
+                type="button"
+                onClick={handleDownloadActivePdf}
+                className="glass-btn-primary w-9 h-9 rounded-xl flex items-center justify-center text-slate-950 cursor-pointer transition shrink-0"
+                title={activePdfTitle}
+                aria-label={activePdfTitle}
+              >
+                <Download className="w-4 h-4" />
+              </button>
             </div>
 
+            {/* Optional focus note shown only while at least one engine has not yet generated */}
+            {(!isGeminiGenerated || !isFableGenerated) && (
+              <div className="px-4 sm:px-5 pt-3.5">
+                <input
+                  type="text"
+                  value={customFocusNote}
+                  onChange={e => setCustomFocusNote(e.target.value)}
+                  placeholder="Optional focus note before generating (e.g., Emphasize middle-life revenue streams or marriage timing)..."
+                  className="glass-control w-full rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
+                />
+              </div>
+            )}
+
+            {/* Narrative Content Area */}
             <div className="p-4 sm:p-5">
               {runningProvider === activeProviderTab ? (
-                <div className="py-10 flex flex-col items-center justify-center text-center space-y-3">
+                <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
                   <Loader2 className="w-7 h-7 text-amber-600 dark:text-amber-400 animate-spin" />
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     Generating Complete Life History via{' '}
-                    {activeProviderTab === 'gemini_pro' ? 'Google Gemini Pro' : 'Claude Fable 5.1'}...
+                    {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'}...
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 max-w-lg">
-                    Analyzing D1, D9, Divisional Vargas, SAV/BAV, Shadbala, Yogas, and the full Vimshottari Mahadasha spine across early, middle, and later life.
+                  <p className="text-xs text-slate-600 dark:text-slate-400 max-w-lg leading-relaxed">
+                    Synthesizing D1, D9, Divisional Vargas, SAV/BAV, Shadbala, Yogas, and the full Vimshottari Mahadasha spine across early, middle, and later life.
                   </p>
                 </div>
               ) : activeReport ? (
                 activeReport.success ? (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-300/60 dark:border-white/10 text-[11px] text-slate-600 dark:text-slate-400">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Completed</span>
+                  <article className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-slate-950/45 shadow-sm overflow-hidden">
+                    {/* Classy Editorial Masthead */}
+                    <div className="px-6 py-4 sm:px-10 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/75 dark:bg-white/[0.02] flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[11px] font-sans font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-300">
+                        <span>
+                          {activeProviderTab === 'gemini_pro'
+                            ? 'Gemini Life History'
+                            : 'Fable Life History'}
                         </span>
-                        <span
-                          className="inline-flex items-center gap-1 text-emerald-800 dark:text-emerald-300 font-medium"
-                          title={`Stored with profile ${personId} in data/life_histories/${personId.toUpperCase()}.json`}
-                        >
-                          <HardDrive className="w-3 h-3" />
-                          <span>
-                            Saved to profile
-                            {activeReport.savedAt
-                              ? ` (${new Date(activeReport.savedAt).toLocaleString('en-US', {
-                                  month: 'short',
-                                  day: 'numeric',
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })})`
-                              : ''}
+                        <span className="text-slate-400 dark:text-slate-500">·</span>
+                        <span className="font-mono text-slate-700 dark:text-slate-300">{personId}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans text-slate-600 dark:text-slate-400 tabular-nums">
+                        {activeReport.savedAt && (
+                          <span
+                            className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-medium"
+                            title={`Saved to profile ${personId}`}
+                          >
+                            <HardDrive className="w-3 h-3" />
+                            <span>
+                              {new Date(activeReport.savedAt).toLocaleString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </span>
                           </span>
-                        </span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300">Model: {activeReport.modelUsed}</span>
-                        <span className="flex items-center gap-1 tabular-nums">
+                        )}
+                        <span className="text-slate-400 dark:text-slate-600">·</span>
+                        <span className="font-mono text-slate-700 dark:text-slate-300">{activeReport.modelUsed}</span>
+                        <span className="text-slate-400 dark:text-slate-600">·</span>
+                        <span className="inline-flex items-center gap-1">
                           <Clock className="w-3 h-3" />
                           {(activeReport.executionTimeMs / 1000).toFixed(1)}s
                         </span>
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
                         {activeReport.tokenTelemetry && (
-                          <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-                            {activeReport.tokenTelemetry.inputTokens.toLocaleString()} in /{' '}
-                            {activeReport.tokenTelemetry.outputTokens.toLocaleString()} out tokens
-                          </span>
+                          <>
+                            <span className="text-slate-400 dark:text-slate-600">·</span>
+                            <span className="font-mono">
+                              {activeReport.tokenTelemetry.inputTokens.toLocaleString()} in /{' '}
+                              {activeReport.tokenTelemetry.outputTokens.toLocaleString()} out
+                            </span>
+                          </>
                         )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopyPrompt(
-                              'report',
-                              activeReport.systemInstructionUsed,
-                              activeReport.promptUsed
-                            )
-                          }
-                          className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
-                            copiedPromptTarget === 'report'
-                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300'
-                              : 'glass-control text-slate-800 dark:text-slate-200'
-                          }`}
-                          title="Copy the exact prompt used for this saved generation"
-                        >
-                          {copiedPromptTarget === 'report' ? (
-                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3 h-3 text-amber-700 dark:text-amber-400" />
-                          )}
-                          <span>{copiedPromptTarget === 'report' ? 'Prompt Copied!' : 'Copy Prompt Used'}</span>
-                        </button>
                       </div>
                     </div>
-                    <div className="max-h-[680px] overflow-y-auto pr-2">
-                      {renderGlassMarkdown(activeReport.answerMarkdown)}
+
+                    {/* Classy Long-Form Editorial Body */}
+                    <div className="max-h-[760px] overflow-y-auto px-6 py-7 sm:px-10 sm:py-9">
+                      <div className="mx-auto max-w-[82ch]">
+                        {renderEditorialMarkdown(activeReport.answerMarkdown)}
+                      </div>
                     </div>
-                  </div>
+                  </article>
                 ) : (
                   <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2.5">
                     <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <div className="font-bold">
-                        {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'} Synthesis Failed
+                        {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'} Generation Failed
                       </div>
                       <div className="text-rose-700 dark:text-rose-300/90">{activeReport.error || 'Unknown error occurred.'}</div>
                     </div>
                   </div>
                 )
               ) : (
-                <div className="py-8 text-center space-y-2 text-slate-600 dark:text-slate-400">
+                <div className="py-10 text-center space-y-2 text-slate-600 dark:text-slate-400">
                   <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    No {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'} Life History generated yet for{' '}
+                    No Life History generated yet for{' '}
                     <span className="text-amber-700 dark:text-amber-300 font-mono">{personId}</span>.
                   </div>
-                  <p className="text-[11px] max-w-xl mx-auto">
-                    Click{' '}
-                    <strong className="text-slate-900 dark:text-slate-100">
-                      {activeProviderTab === 'gemini_pro'
-                        ? 'Generate Life History — Gemini'
-                        : 'Generate Life History — Fable'}
-                    </strong>{' '}
-                    above to send the complete chart, placements, and lifeline to that engine. You can also click{' '}
-                    <strong className="text-slate-900 dark:text-slate-100">Download Overview PDF</strong> anytime to export the Overview, Charts, Placements &amp; Life Lifeline.
+                  <p className="text-[11px] max-w-xl mx-auto leading-relaxed">
+                    Click <strong className="text-slate-900 dark:text-slate-100">Gemini Generate</strong> or{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">Fable Generate</strong> above to generate the complete natal life history. You can also click the download icon anytime for the chart overview PDF.
                   </p>
                 </div>
               )}

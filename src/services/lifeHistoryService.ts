@@ -132,12 +132,12 @@ const COMPLETE_LIFE_HISTORY_QUESTION =
   'Prepare an exhaustive Complete Life History & Life Overview from this natal chart (D1, D9, Divisional Vargas D2..D60, Shadbala, SAV/BAV, Yogas, Doshas, Jaimini, and the entire Vimshottari Mahadasha/Antardasha/Pratyantardasha lifeline). Cover in complete detail: (1) How the entire life plays out chronologically from early life through the middle part of life and later years (the complete life lifeline); (2) Family life, parents, home, children, and lineage; (3) Career trajectory, authority, work style, transitions, and peak professional periods; (4) Health, vitality, constitutional vulnerabilities, and caution corridors; (5) Love, romance, whether marriage is promised, likely marriage windows, spouse nature, and what married life will look like; (6) Income, finance, exact revenue streams (where income comes from, what the stream looks like across stages), and concrete revenue opportunities across life.';
 
 const COMPLETE_LIFE_HISTORY_OUTPUT_STRUCTURE = [
-  'Respond in rich, thorough, well-structured Markdown prose and summary tables (NO JSON fences). Strictly DO NOT invent Gochara transits; ground every statement in the supplied Natal Charts (D1, D9, Vargas D2..D30), SAV/BAV, Shadbala, Yogas/Doshas, Jaimini, and Vimshottari MD > AD > PD dates.',
-  'Deliver complete depth across ALL 7 sections below — do not skip any topic:',
+  'Respond in clean, well-structured, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Always leave a blank line before and after headings, bullet/numbered lists, and Markdown tables. Strictly DO NOT invent Gochara transits; ground every statement in the supplied Natal Charts (D1, D9, Vargas D2..D30), SAV/BAV, Shadbala, Yogas/Doshas, Jaimini, and Vimshottari MD > AD > PD dates.',
+  'Deliver complete depth across ALL 7 sections below using consistent `###` / `####` subheadings, concise bold-lead bullets, and clean narrative paragraphs — do not skip any topic:',
   '',
   '### 1. Executive Life Overview & Complete Life Lifeline (Early, Middle & Later Life)',
   '- Paint the overarching life trajectory and soul-karma arc from D1 Lagna, Moon, Sun, Atmakaraka, and D9 Navamsa.',
-  '- Walk chronologically through Early Life, the **Middle Part of Life** (prime productive/transformative decades), and Mature/Later Life along the Vimshottari Mahadasha spine, naming exact MD > AD date ranges and key turning points.',
+  '- Walk chronologically under `####` stage subheadings through Early Life, the **Middle Part of Life** (prime productive/transformative decades), and Mature/Later Life along the Vimshottari Mahadasha spine, naming exact MD > AD date ranges and key turning points.',
   '',
   '### 2. Career Trajectory & Professional Evolution',
   '- Explain how the career will look across life stages: suitable industries, leadership/authority vs specialist/advisory roles, employment vs independent consulting/business, stability vs transitions.',
@@ -158,7 +158,7 @@ const COMPLETE_LIFE_HISTORY_OUTPUT_STRUCTURE = [
   '- Detail constitutional strengths, vulnerable bodily systems, stress/recovery cycles, and the top caution/watch-out MD > AD > PD windows across the entire life with practical preventative guidance (D1 L1/L6/L8/L12, D6, D8, D27, D30).',
   '',
   '### 7. Complete Life Lifeline Summary Table (Early, Middle & Later Life Milestones)',
-  '- Provide a comprehensive Markdown table covering each major Mahadasha / Life Chapter (`Period & Dates`, `Life Stage`, `Career & Revenue Stream`, `Love / Marriage & Family`, `Health & Watch-Outs`).',
+  '- Provide a clean Markdown pipe table (`| Period & Dates | Life Stage | Career & Revenue Stream | Love / Marriage & Family | Health & Watch-Outs |`) covering each major Mahadasha / Life Chapter.',
   '- Close with a brief 2-line note confirming that this Life History reflects pure Natal Chart + Vimshottari promise (external delivery timing is modulated by Gochara transits).'
 ].join('\n');
 

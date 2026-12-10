@@ -1072,24 +1072,24 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
   };
 
   return (
-    <div className="w-full space-y-6 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 animate-fadeIn text-slate-100">
+    <div className="w-full space-y-6 max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 animate-fadeIn text-slate-900 dark:text-slate-100">
       {/* HEADER BANNER */}
-      <div className="bg-gradient-to-r from-purple-950/80 via-slate-900 to-amber-950/70 border border-purple-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden">
+      <div className="glass-panel rounded-3xl overflow-hidden relative border border-purple-500/35">
         <div className="absolute top-0 right-0 w-96 h-96 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+        <div className="glass-header-slab p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2.5">
-              <span className="p-2 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-inner">
-                <Brain className="w-5 h-5 text-purple-400" />
+              <span className="p-2 rounded-xl glass-control text-purple-600 dark:text-purple-400">
+                <Brain className="w-5 h-5" />
               </span>
-              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                 Event Manifestation Studio
-                <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40">
                   Adaptive Prompt Compiler
                 </span>
               </h2>
             </div>
-            <p className="text-xs text-slate-300 max-w-3xl leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
               Dedicated engine for non-hardcoded demographic profiling (Direct Age &amp; Context Settings), Private LLM prompt compilation,
               and <strong>Bayesian multi-month feedback learning</strong> (dampening false crises &amp; amplifying verified life channels across multi-month PDs).
             </p>
@@ -1101,11 +1101,11 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
             <div
               className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono transition ${
                 ollamaStatus.isOnline
-                  ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                  : 'bg-slate-900/80 border-slate-700 text-slate-400'
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                  : 'glass-control text-slate-600 dark:text-slate-400'
               }`}
             >
-              <Cpu className={`w-3.5 h-3.5 ${ollamaStatus.isOnline ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
+              <Cpu className={`w-3.5 h-3.5 ${ollamaStatus.isOnline ? 'text-emerald-600 dark:text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
               <span>
                 {ollamaStatus.isOnline
                   ? `Ollama Online (${selectedLocalModel.split(':')[0]})`
@@ -1115,565 +1115,569 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
                 type="button"
                 onClick={checkLocalOllama}
                 title="Ping local Ollama port 11434"
-                className="hover:text-white cursor-pointer ml-1"
+                className="hover:text-slate-900 dark:hover:text-white cursor-pointer ml-1"
               >
                 <RefreshCw className="w-3 h-3" />
               </button>
             </div>
 
             {/* Native ID Pill */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono">
-              <User className="w-3.5 h-3.5 text-amber-400" />
-              <span className="text-slate-300">{activeProfile?.person_name || 'Native'} ({personId})</span>
+            <div className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono">
+              <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span className="text-slate-800 dark:text-slate-200">{activeProfile?.person_name || 'Native'} ({personId})</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* SECTION 1: NATIVE HORIZON & PERSONAL CONTEXT (NON-HARDCODED) */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
+            <Sliders className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+            <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
               1. Native Demographic Profile &amp; Focus Filtering
             </h3>
           </div>
           <button
             type="button"
             onClick={handleSaveProfile}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-bold text-xs transition cursor-pointer shadow"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition cursor-pointer shadow whitespace-nowrap"
           >
             {profileSavedFeedback ? <Check className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
             <span>{profileSavedFeedback ? 'Saved to Local Vault!' : 'Save Horizon Settings'}</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Exact Age Input */}
-          <div className="space-y-1.5 bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-300 uppercase">Age of the Person:</label>
-              <span className="text-[10px] text-cyan-400 font-mono">Direct Input</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="number"
-                min={1}
-                max={120}
-                value={nativeProfile.age}
-                onChange={(e) => handleUpdateAge(parseInt(e.target.value, 10) || 1)}
-                className="w-20 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-sm font-black text-amber-300 text-center focus:outline-none focus:border-cyan-500 font-mono"
-              />
-              <div className="text-[11px] text-slate-400 leading-tight">
-                <span className="font-bold text-slate-200 block">{nativeProfile.lifeStage}</span>
-                <span>Calibrates age-appropriate karakatwas</span>
+        <div className="p-4 sm:p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Exact Age Input */}
+            <div className="space-y-1.5 glass-subpanel rounded-xl p-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase">Age of the Person:</label>
+                <span className="text-[10px] text-cyan-700 dark:text-cyan-400 font-mono">Direct Input</span>
               </div>
-            </div>
-          </div>
-
-          {/* Situation Narrative */}
-          <div className="md:col-span-2 space-y-1.5 bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-300 uppercase">
-                Active Ground Reality / Ongoing Personal Narrative:
-              </label>
-              <span className="text-[10px] text-slate-400">Fed into Private LLM</span>
-            </div>
-            <textarea
-              rows={2}
-              value={nativeProfile.currentSituationNarrative}
-              onChange={(e) => setNativeProfile(prev => ({ ...prev, currentSituationNarrative: e.target.value }))}
-              placeholder="e.g. Currently negotiating an executive leadership switch; having mild neck stiffness; ongoing lease dispute..."
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-purple-500 resize-none font-sans"
-            />
-          </div>
-        </div>
-
-        {/* Focus Domains Chips */}
-        <div className="space-y-1.5 pt-1">
-          <label className="text-xs font-bold text-slate-300 uppercase block">
-            Target Focus Domains for this native:
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {MANIFESTATION_FOCUS_DOMAINS.map(domain => {
-              const isSelected = nativeProfile.focusAreas.includes(domain.id);
-              return (
-                <button
-                  key={domain.id}
-                  type="button"
-                  onClick={() => handleToggleFocusDomain(domain.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-purple-950 text-purple-200 border-purple-500 shadow-sm'
-                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-purple-400' : 'bg-slate-600'}`} />
-                  <span>{domain.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* SECTION 2: DASHA HIERARCHY, TIME-TRAVELER DATE & SKY DELIVERIES */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-amber-400" />
-            <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
-              2. Dasha Horizon, Target Date Range &amp; Delivery Answers in the Sky
-            </h3>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-300">
-            <span>Tracking:</span>
-            <span className="text-purple-300 font-bold">{toCleanEnglishPlanet(selectedMd)} MD</span>
-            <span className="text-slate-600">&bull;</span>
-            <span className="text-cyan-300 font-bold">{toCleanEnglishPlanet(selectedAd)} AD</span>
-            <span className="text-slate-600">&bull;</span>
-            <span className="text-amber-300 font-bold">{toCleanEnglishPlanet(selectedPd)} PD</span>
-            <span className="text-slate-600">&bull;</span>
-            <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-bold border border-slate-700">
-              {targetFromDate} to {targetToDate}
-            </span>
-          </div>
-        </div>
-
-        {/* Row 1: Mahadasha & Antardasha Dropdowns */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {/* MD Dropdown */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-300 uppercase block">
-              Mahadasha (MD):
-            </label>
-            <select
-              value={selectedMd}
-              onChange={(e) => setSelectedMd(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500 cursor-pointer font-medium"
-            >
-              {VIMSHOTTARI_LORDS.map(lord => (
-                <option key={lord} value={lord} className="bg-slate-900 text-white">
-                  {toCleanEnglishPlanet(lord)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* AD Dropdown */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-300 uppercase block">
-              Antardasha (AD):
-            </label>
-            <select
-              value={selectedAd}
-              onChange={(e) => setSelectedAd(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer font-medium"
-            >
-              {adOptions.map(lord => (
-                <option key={lord} value={lord} className="bg-slate-900 text-white">
-                  {toCleanEnglishPlanet(lord)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Next Line: Target Analysis Date Range (From Date & To Date) */}
-        <div className="bg-slate-950/70 border border-slate-800/90 rounded-xl p-3.5 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-[11px] font-bold text-slate-200 uppercase tracking-wide">
-              Target Analysis Date:
-            </label>
-            <div className="text-[11px] font-mono text-slate-400">
-              Duration: <span className="text-amber-400 font-bold">{rangeDuration.days} Days</span> (~{rangeDuration.months} months)
-            </div>
-          </div>
-
-          <div className="bg-purple-950/35 border border-purple-500/35 rounded-lg px-3 py-2 text-[11px] text-slate-100 leading-snug">
-            <span className="font-extrabold text-purple-300 uppercase tracking-wider text-[10px] mr-1.5">
-              Window One-Liner (Parivartana / Neecha Bhanga / Stations):
-            </span>
-            <span>{vedicSpecialEvents.consolidatedOneLiner}</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* From Date Picker */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase block">
-                From Date:
-              </label>
-              <input
-                type="date"
-                value={targetFromDate}
-                onChange={(e) => handleFromDateChange(e.target.value)}
-                className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer shadow-inner"
-              />
-            </div>
-
-            {/* To Date Picker */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase block">
-                To Date:
-              </label>
-              <input
-                type="date"
-                value={targetToDate}
-                onChange={(e) => handleToDateChange(e.target.value)}
-                className="w-full bg-slate-900 border border-amber-500/50 rounded-xl px-3 py-2 text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-400 cursor-pointer shadow-inner"
-              />
-            </div>
-          </div>
-
-          {/* Presets & Historical Age Synchronizer */}
-          <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-[10px] font-bold uppercase text-slate-400">Presets:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMd('Venus (Sukra)');
-                  setSelectedAd('Saturn (Sani)');
-                  setSelectedPd('Ketu');
-                  setTargetFromDate('2027-01-13');
-                  setTargetToDate('2027-03-21');
-                  setFocalDateStr('2027-02-15');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
-                  targetFromDate === '2027-01-13'
-                    ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 font-bold'
-                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                }`}
-              >
-                Feb 2027 (Ketu PD &bull; Mars in Leo)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMd('Venus (Sukra)');
-                  setSelectedAd('Saturn (Sani)');
-                  setSelectedPd('Venus (Sukra)');
-                  setTargetFromDate('2027-03-21');
-                  setTargetToDate('2027-09-30');
-                  setFocalDateStr('2027-04-15');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
-                  targetFromDate === '2027-03-21'
-                    ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 font-bold'
-                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                }`}
-              >
-                Apr 2027 (Venus PD &bull; Mars Vakra)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMd('Venus (Sukra)');
-                  setSelectedAd('Saturn (Sani)');
-                  setSelectedPd('Mercury (Budha)');
-                  setTargetFromDate('2026-08-03');
-                  setTargetToDate('2027-01-13');
-                  setFocalDateStr('2026-11-08');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
-                  targetFromDate === '2026-08-03'
-                    ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 font-bold'
-                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                }`}
-              >
-                Late 2026 (Mercury PD)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMd('Mercury (Budha)');
-                  setSelectedAd('Saturn (Sani)');
-                  setSelectedPd('Saturn (Sani)');
-                  setTargetFromDate('2003-05-05');
-                  setTargetToDate('2003-10-16');
-                  setFocalDateStr('2003-05-05');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
-                  targetFromDate.startsWith('2003') && selectedMd.includes('Mercury')
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 font-bold'
-                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                }`}
-              >
-                2003 (Mercury MD &bull; Saturn AD)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedMd('Mercury (Budha)');
-                  setSelectedAd('Venus (Sukra)');
-                  setSelectedPd('Venus (Sukra)');
-                  setTargetFromDate('1995-02-14');
-                  setTargetToDate('1995-12-16');
-                  setFocalDateStr('1995-02-14');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
-                  targetFromDate.startsWith('1995') && selectedMd.includes('Mercury')
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 font-bold'
-                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                }`}
-              >
-                1995 (Mercury MD &bull; Venus AD)
-              </button>
-            </div>
-
-            {nativeAgeOnTargetDate && (
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-slate-300">
-                  Age on date: <strong className="text-amber-400 font-mono font-bold">{nativeAgeOnTargetDate} Years</strong>
-                </span>
-                {nativeProfile.age !== nativeAgeOnTargetDate && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateAge(nativeAgeOnTargetDate)}
-                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Sync Age to {nativeAgeOnTargetDate}</span>
-                  </button>
-                )}
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={nativeProfile.age}
+                  onChange={(e) => handleUpdateAge(parseInt(e.target.value, 10) || 1)}
+                  className="w-20 glass-control rounded-lg px-2.5 py-1 text-sm font-black text-amber-700 dark:text-amber-300 text-center focus:outline-none focus:ring-2 focus:ring-cyan-500/40 font-mono tabular-nums"
+                />
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
+                  <span className="font-bold text-slate-900 dark:text-slate-200 block">{nativeProfile.lifeStage}</span>
+                  <span>Calibrates age-appropriate karakatwas</span>
+                </div>
               </div>
-            )}
-          </div>
-        </div>
+            </div>
 
-        {/* All Nine PDs Slide */}
-        <div className="space-y-2 pt-2 border-t border-slate-800/80">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-slate-300 uppercase">
-              All 9 Pratyantardashas (PDs) under {toCleanEnglishPlanet(selectedAd)} AD:
-            </span>
-            <span className="text-[11px] text-slate-400">Click to select active PD</span>
+            {/* Situation Narrative */}
+            <div className="md:col-span-2 space-y-1.5 glass-subpanel rounded-xl p-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase">
+                  Active Ground Reality / Ongoing Personal Narrative:
+                </label>
+                <span className="text-[10px] text-slate-600 dark:text-slate-400">Fed into Private LLM</span>
+              </div>
+              <textarea
+                rows={2}
+                value={nativeProfile.currentSituationNarrative}
+                onChange={(e) => setNativeProfile(prev => ({ ...prev, currentSituationNarrative: e.target.value }))}
+                placeholder="e.g. Currently negotiating an executive leadership switch; having mild neck stiffness; ongoing lease dispute..."
+                className="w-full glass-control rounded-lg p-2 text-xs text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500/40 resize-none font-sans"
+              />
+            </div>
           </div>
 
-          <div className="overflow-x-auto pb-1 scrollbar-thin">
-            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 min-w-[650px] lg:min-w-0">
-              {ninePds.map(pd => {
-                const isSelected = selectedPd.trim() === pd.pdLord.trim();
+          {/* Focus Domains Chips */}
+          <div className="space-y-1.5 pt-1">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase block">
+              Target Focus Domains for this native:
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {MANIFESTATION_FOCUS_DOMAINS.map(domain => {
+                const isSelected = nativeProfile.focusAreas.includes(domain.id);
                 return (
                   <button
-                    key={pd.pdLord}
+                    key={domain.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedPd(pd.pdLord);
-                      setPdCycleMonth(1);
-                      if (pd.startDate && pd.endDate) {
-                        setTargetFromDate(pd.startDate);
-                        setTargetToDate(pd.endDate);
-                        setFocalDateStr(pd.startDate);
-                      }
-                    }}
-                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between ${
+                    onClick={() => handleToggleFocusDomain(domain.id)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
                       isSelected
-                        ? 'bg-gradient-to-b from-purple-950 via-slate-900 to-slate-950 border-purple-400 text-white ring-2 ring-purple-500/50 shadow-lg'
-                        : pd.isDateActive
-                        ? 'bg-slate-950 border-amber-500/50 text-slate-200 hover:border-amber-400'
-                        : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                        ? 'bg-purple-600 text-white border-purple-500 shadow-sm'
+                        : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1 w-full">
-                      <span className="text-[9px] font-mono font-bold px-1 rounded bg-slate-800 text-slate-400">
-                        PD {pd.index}
-                      </span>
-                      {isSelected ? (
-                        <Zap className="w-3 h-3 text-amber-400 fill-current animate-pulse" />
-                      ) : pd.isDateActive ? (
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Active in Date Range" />
-                      ) : null}
-                    </div>
-                    <span className="text-xs font-extrabold truncate block">{pd.cleanName}</span>
-                    <span className="text-[9px] text-slate-500 font-mono truncate block mt-0.5">
-                      {pd.startDate ? `${pd.startDate.slice(5)} → ${pd.endDate.slice(5)}` : 'Dasha span'}
-                    </span>
+                    <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white dark:bg-purple-200' : 'bg-slate-400 dark:bg-slate-600'}`} />
+                    <span>{domain.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* AD PRESSURE CHAMBER & PD DELIVERY MATRIX */}
-        <ADChamberMatrixCard dynamics={adChamberDynamics} />
-
-        {/* 3 Entry Gates Summary */}
-        <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 grid grid-cols-1 md:grid-cols-3 gap-3">
-          {gateDetails.map((gate, idx) => (
-            <div key={gate.nakshatraName} className="space-y-1 border-r last:border-none border-slate-800/80 pr-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-amber-300">
-                  Gate {idx + 1}: {gate.nakshatraName}
-                </span>
-                <span className="text-[10px] text-slate-400">{gate.rashiName.split(' ')[0]}</span>
-              </div>
-              <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                <span>H{gate.houseFromLagna} (Lagna) &bull; H{gate.houseFromRashi} (Moon)</span>
-                <span className="text-cyan-300 text-[10px]">{gate.moonWindow}</span>
-              </div>
-              <div className="text-[10px] text-slate-400 truncate">
-                Transits: {gate.activeGrahas.length > 0 ? (
-                  <span className="text-purple-300 font-semibold">{gate.activeGrahas.join(', ')}</span>
-                ) : (
-                  <span className="text-slate-600">Clear gate</span>
-                )}
-              </div>
-            </div>
-          ))}
+      {/* SECTION 2: DASHA HIERARCHY, TIME-TRAVELER DATE & SKY DELIVERIES */}
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
+              2. Dasha Horizon, Target Date Range &amp; Delivery Answers in the Sky
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-700 dark:text-slate-300">
+            <span>Tracking:</span>
+            <span className="text-purple-700 dark:text-purple-300 font-bold">{toCleanEnglishPlanet(selectedMd)} MD</span>
+            <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+            <span className="text-cyan-700 dark:text-cyan-300 font-bold">{toCleanEnglishPlanet(selectedAd)} AD</span>
+            <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+            <span className="text-amber-700 dark:text-amber-300 font-bold">{toCleanEnglishPlanet(selectedPd)} PD</span>
+            <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+            <span className="px-2 py-0.5 rounded glass-control text-amber-800 dark:text-amber-300 font-bold">
+              {targetFromDate} to {targetToDate}
+            </span>
+          </div>
         </div>
 
-        {/* LOOK AT THE SKY: GOCHARA DELIVERY ANSWERS ON TARGET DATE */}
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-purple-950/40 border border-cyan-500/40 shadow-xl space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Eye className="w-4 h-4 text-cyan-400" />
-              <h4 className="text-xs sm:text-sm font-black text-white uppercase tracking-wider flex items-center gap-1.5">
-                Delivery Answers in the Sky (Gochara Ephemeris on {effectiveFocalDate.toISOString().slice(0, 10)})
-              </h4>
+        <div className="p-4 sm:p-5 space-y-4">
+          {/* Row 1: Mahadasha & Antardasha Dropdowns */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* MD Dropdown */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase block">
+                Mahadasha (MD):
+              </label>
+              <select
+                value={selectedMd}
+                onChange={(e) => setSelectedMd(e.target.value)}
+                className="w-full glass-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/40 cursor-pointer font-medium"
+              >
+                {VIMSHOTTARI_LORDS.map(lord => (
+                  <option key={lord} value={lord} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                    {toCleanEnglishPlanet(lord)}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* Quick Focal Date Controls for Ephemeris Inspection */}
-            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-              <span className="text-slate-400 font-bold uppercase">Inspect Day:</span>
-              <button
-                type="button"
-                onClick={() => setFocalDateStr(targetFromDate)}
-                className={`px-2 py-0.5 rounded border font-mono transition cursor-pointer ${
-                  focalDateStr === targetFromDate
-                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/60 font-bold'
-                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-                }`}
+            {/* AD Dropdown */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase block">
+                Antardasha (AD):
+              </label>
+              <select
+                value={selectedAd}
+                onChange={(e) => setSelectedAd(e.target.value)}
+                className="w-full glass-control rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40 cursor-pointer font-medium"
               >
-                Start ({targetFromDate.slice(5)})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFocalDateStr(rangeMidpointStr)}
-                className={`px-2 py-0.5 rounded border font-mono transition cursor-pointer ${
-                  focalDateStr === rangeMidpointStr
-                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/60 font-bold'
-                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-                }`}
-              >
-                Midpoint ({rangeMidpointStr.slice(5)})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFocalDateStr(targetToDate)}
-                className={`px-2 py-0.5 rounded border font-mono transition cursor-pointer ${
-                  focalDateStr === targetToDate
-                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/60 font-bold'
-                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-                }`}
-              >
-                End ({targetToDate.slice(5)})
-              </button>
-              <input
-                type="date"
-                value={effectiveFocalDate.toISOString().slice(0, 10)}
-                onChange={(e) => setFocalDateStr(e.target.value)}
-                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] text-cyan-300 font-mono focus:outline-none focus:border-cyan-400 cursor-pointer"
-                title="Pick exact focal day to evaluate Gochara"
-              />
+                {adOptions.map(lord => (
+                  <option key={lord} value={lord} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                    {toCleanEnglishPlanet(lord)}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* Active Mars Gochara Status Banner */}
-          {marsPlanet && (
-            <div className={`p-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-              marsPlanet.transit_rashi_index === 5
-                ? 'bg-amber-950/30 border-amber-500/40 text-amber-200'
-                : marsPlanet.transit_rashi_index === 4
-                ? 'bg-rose-950/30 border-rose-500/40 text-rose-200'
-                : 'bg-slate-900 border-slate-800 text-slate-300'
-            }`}>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded bg-slate-800 text-amber-300">
-                  Mars (Sevvai) Real Gochara:
-                </span>
-                <span className="font-semibold text-white text-[11px]">
-                  {marsPlanet.transit_rashi_name} (Sign {marsPlanet.transit_rashi_index}) &bull; House {marsPlanet.relative_to_natal_lagna.house_number} from Natal Lagna &bull; {marsPlanet.graha_pada_chara.chara_summary}
-                  {marsPlanet.is_retrograde ? ' [Vakra / Retrograde]' : ' [Direct Motion]'}
-                </span>
-              </div>
-              <div className="text-[11px] font-mono">
-                {marsPlanet.transit_rashi_index === 5 ? (
-                  <span className="text-emerald-400 font-bold">✓ In Simham (Leo / House 9) &bull; Mars has cleared 8th house (Cancer)</span>
-                ) : marsPlanet.transit_rashi_index === 4 ? (
-                  <span className="text-rose-400 font-bold">⚠ In Katakam (Cancer / House 8) &bull; {marsPlanet.is_retrograde ? 'Vakra Ingress Loop' : 'Debilitated'}</span>
-                ) : (
-                  <span>House {marsPlanet.relative_to_natal_lagna.house_number}</span>
-                )}
+          {/* Next Line: Target Analysis Date Range (From Date & To Date) */}
+          <div className="glass-subpanel rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-[11px] font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
+                Target Analysis Date:
+              </label>
+              <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                Duration: <span className="text-amber-700 dark:text-amber-400 font-bold">{rangeDuration.days} Days</span> (~{rangeDuration.months} months)
               </div>
             </div>
-          )}
 
-          {/* 9 Graha Sky Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
-            {skySnapshot.map(g => {
-              const lordMeta = LORD_NAKSHATRA_GATES[normalizeLordKey(selectedPd)] || LORD_NAKSHATRA_GATES['Mercury (Budha)'];
-              const gateIdx = lordMeta.nakshatras.findIndex(n => n.toLowerCase() === g.graha_pada_chara.nakshatra_name.toLowerCase());
-              const isInGate = gateIdx >= 0;
+            <div className="bg-purple-500/10 border border-purple-500/30 rounded-lg px-3 py-2 text-[11px] text-slate-800 dark:text-slate-100 leading-snug">
+              <span className="font-extrabold text-purple-700 dark:text-purple-300 uppercase tracking-wider text-[10px] mr-1.5">
+                Window One-Liner (Parivartana / Neecha Bhanga / Stations):
+              </span>
+              <span>{vedicSpecialEvents.consolidatedOneLiner}</span>
+            </div>
 
-              return (
-                <div
-                  key={g.graha_key}
-                  className={`p-2 rounded-xl border text-xs transition flex flex-col justify-between ${
-                    isInGate
-                      ? 'bg-gradient-to-b from-purple-950/70 to-slate-950 border-purple-400 shadow-md shadow-purple-950/50 ring-1 ring-purple-500/40'
-                      : g.is_retrograde
-                        ? 'bg-slate-950 border-amber-500/40'
-                        : 'bg-slate-950 border-slate-800/90'
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* From Date Picker */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block">
+                  From Date:
+                </label>
+                <input
+                  type="date"
+                  value={targetFromDate}
+                  onChange={(e) => handleFromDateChange(e.target.value)}
+                  className="w-full glass-control border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-800 dark:text-amber-300 font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40 cursor-pointer"
+                />
+              </div>
+
+              {/* To Date Picker */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase block">
+                  To Date:
+                </label>
+                <input
+                  type="date"
+                  value={targetToDate}
+                  onChange={(e) => handleToDateChange(e.target.value)}
+                  className="w-full glass-control border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-800 dark:text-amber-300 font-bold font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {/* Presets & Historical Age Synchronizer */}
+            <div className="pt-2 border-t border-slate-300/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-[10px] font-bold uppercase text-slate-600 dark:text-slate-400">Presets:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMd('Venus (Sukra)');
+                    setSelectedAd('Saturn (Sani)');
+                    setSelectedPd('Ketu');
+                    setTargetFromDate('2027-01-13');
+                    setTargetToDate('2027-03-21');
+                    setFocalDateStr('2027-02-15');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
+                    targetFromDate === '2027-01-13'
+                      ? 'bg-purple-500/20 text-purple-800 dark:text-purple-300 border-purple-500/50 font-bold'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
                   }`}
                 >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-white text-[11px] truncate">
-                        {toCleanEnglishPlanet(g.graha_name)}
-                      </span>
-                      {g.is_retrograde && (
-                        <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold text-[9px] font-mono" title="Retrograde (Vakra)">
-                          R
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] text-slate-300 truncate font-sans">
-                      {g.transit_rashi_name.split(' ')[0]}
-                    </div>
-                    <div className="text-[10px] text-amber-400 font-mono font-bold">
-                      {g.degree_sputa}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      {g.graha_pada_chara.nakshatra_name} P{g.graha_pada_chara.pada}
-                    </div>
-                  </div>
+                  Feb 2027 (Ketu PD &bull; Mars in Leo)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMd('Venus (Sukra)');
+                    setSelectedAd('Saturn (Sani)');
+                    setSelectedPd('Venus (Sukra)');
+                    setTargetFromDate('2027-03-21');
+                    setTargetToDate('2027-09-30');
+                    setFocalDateStr('2027-04-15');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
+                    targetFromDate === '2027-03-21'
+                      ? 'bg-purple-500/20 text-purple-800 dark:text-purple-300 border-purple-500/50 font-bold'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
+                  }`}
+                >
+                  Apr 2027 (Venus PD &bull; Mars Vakra)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMd('Venus (Sukra)');
+                    setSelectedAd('Saturn (Sani)');
+                    setSelectedPd('Mercury (Budha)');
+                    setTargetFromDate('2026-08-03');
+                    setTargetToDate('2027-01-13');
+                    setFocalDateStr('2026-11-08');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
+                    targetFromDate === '2026-08-03'
+                      ? 'bg-purple-500/20 text-purple-800 dark:text-purple-300 border-purple-500/50 font-bold'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
+                  }`}
+                >
+                  Late 2026 (Mercury PD)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMd('Mercury (Budha)');
+                    setSelectedAd('Saturn (Sani)');
+                    setSelectedPd('Saturn (Sani)');
+                    setTargetFromDate('2003-05-05');
+                    setTargetToDate('2003-10-16');
+                    setFocalDateStr('2003-05-05');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
+                    targetFromDate.startsWith('2003') && selectedMd.includes('Mercury')
+                      ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/50 font-bold'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
+                  }`}
+                >
+                  2003 (Mercury MD &bull; Saturn AD)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMd('Mercury (Budha)');
+                    setSelectedAd('Venus (Sukra)');
+                    setSelectedPd('Venus (Sukra)');
+                    setTargetFromDate('1995-02-14');
+                    setTargetToDate('1995-12-16');
+                    setFocalDateStr('1995-02-14');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border cursor-pointer ${
+                    targetFromDate.startsWith('1995') && selectedMd.includes('Mercury')
+                      ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/50 font-bold'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
+                  }`}
+                >
+                  1995 (Mercury MD &bull; Venus AD)
+                </button>
+              </div>
 
-                  <div className="pt-1.5 mt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] font-mono text-slate-400">
-                    <span>H{g.relative_to_natal_lagna.house_number} Lag</span>
-                    <span>H{g.relative_to_natal_rashi.house_number} Moo</span>
-                  </div>
-
-                  {isInGate && (
-                    <div className="mt-1 px-1 py-0.5 rounded bg-purple-500/30 text-purple-200 text-[9px] font-bold text-center border border-purple-500/40">
-                      In Gate {gateIdx + 1}
-                    </div>
+              {nativeAgeOnTargetDate && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-700 dark:text-slate-300">
+                    Age on date: <strong className="text-amber-700 dark:text-amber-400 font-mono font-bold">{nativeAgeOnTargetDate} Years</strong>
+                  </span>
+                  {nativeProfile.age !== nativeAgeOnTargetDate && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateAge(nativeAgeOnTargetDate)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 border border-amber-500/40 text-[10px] font-bold transition cursor-pointer flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Sync Age to {nativeAgeOnTargetDate}</span>
+                    </button>
                   )}
                 </div>
-              );
-            })}
+              )}
+            </div>
+          </div>
+
+          {/* All Nine PDs Slide */}
+          <div className="space-y-2 pt-2 border-t border-slate-300/60 dark:border-white/10">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-700 dark:text-slate-300 uppercase">
+                All 9 Pratyantardashas (PDs) under {toCleanEnglishPlanet(selectedAd)} AD:
+              </span>
+              <span className="text-[11px] text-slate-600 dark:text-slate-400">Click to select active PD</span>
+            </div>
+
+            <div className="overflow-x-auto pb-1 scrollbar-thin">
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2 min-w-[650px] lg:min-w-0">
+                {ninePds.map(pd => {
+                  const isSelected = selectedPd.trim() === pd.pdLord.trim();
+                  return (
+                    <button
+                      key={pd.pdLord}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPd(pd.pdLord);
+                        setPdCycleMonth(1);
+                        if (pd.startDate && pd.endDate) {
+                          setTargetFromDate(pd.startDate);
+                          setTargetToDate(pd.endDate);
+                          setFocalDateStr(pd.startDate);
+                        }
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between ${
+                        isSelected
+                          ? 'bg-gradient-to-b from-purple-600 to-indigo-700 border-purple-400 text-white ring-2 ring-purple-500/40 shadow-lg'
+                          : pd.isDateActive
+                          ? 'glass-control border-amber-500/50 text-slate-900 dark:text-slate-200 hover:border-amber-400'
+                          : 'glass-subpanel text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1 w-full">
+                        <span className={`text-[9px] font-mono font-bold px-1 rounded ${isSelected ? 'bg-white/20 text-white' : 'glass-control text-slate-600 dark:text-slate-400'}`}>
+                          PD {pd.index}
+                        </span>
+                        {isSelected ? (
+                          <Zap className="w-3 h-3 text-amber-300 fill-current animate-pulse" />
+                        ) : pd.isDateActive ? (
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400" title="Active in Date Range" />
+                        ) : null}
+                      </div>
+                      <span className="text-xs font-extrabold truncate block">{pd.cleanName}</span>
+                      <span className={`text-[9px] font-mono truncate block mt-0.5 ${isSelected ? 'text-purple-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                        {pd.startDate ? `${pd.startDate.slice(5)} → ${pd.endDate.slice(5)}` : 'Dasha span'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* AD PRESSURE CHAMBER & PD DELIVERY MATRIX */}
+          <ADChamberMatrixCard dynamics={adChamberDynamics} />
+
+          {/* 3 Entry Gates Summary */}
+          <div className="glass-subpanel rounded-xl p-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+            {gateDetails.map((gate, idx) => (
+              <div key={gate.nakshatraName} className="space-y-1 md:border-r md:last:border-none border-slate-300/60 dark:border-white/10 pr-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-amber-700 dark:text-amber-300">
+                    Gate {idx + 1}: {gate.nakshatraName}
+                  </span>
+                  <span className="text-[10px] text-slate-600 dark:text-slate-400">{gate.rashiName.split(' ')[0]}</span>
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center justify-between">
+                  <span>H{gate.houseFromLagna} (Lagna) &bull; H{gate.houseFromRashi} (Moon)</span>
+                  <span className="text-cyan-700 dark:text-cyan-300 text-[10px]">{gate.moonWindow}</span>
+                </div>
+                <div className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
+                  Transits: {gate.activeGrahas.length > 0 ? (
+                    <span className="text-purple-700 dark:text-purple-300 font-semibold">{gate.activeGrahas.join(', ')}</span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">Clear gate</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* LOOK AT THE SKY: GOCHARA DELIVERY ANSWERS ON TARGET DATE */}
+          <div className="p-4 rounded-2xl glass-subpanel border border-cyan-500/35 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-white/10 pb-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Eye className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
+                <h4 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  Delivery Answers in the Sky (Gochara Ephemeris on {effectiveFocalDate.toISOString().slice(0, 10)})
+                </h4>
+              </div>
+
+              {/* Quick Focal Date Controls for Ephemeris Inspection */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                <span className="text-slate-600 dark:text-slate-400 font-bold uppercase">Inspect Day:</span>
+                <button
+                  type="button"
+                  onClick={() => setFocalDateStr(targetFromDate)}
+                  className={`px-2 py-0.5 rounded border font-mono transition cursor-pointer ${
+                    focalDateStr === targetFromDate
+                      ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border-cyan-500/60 font-bold'
+                      : 'glass-control text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Start ({targetFromDate.slice(5)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFocalDateStr(rangeMidpointStr)}
+                  className={`px-2 py-0.5 rounded border font-mono transition cursor-pointer ${
+                    focalDateStr === rangeMidpointStr
+                      ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border-cyan-500/60 font-bold'
+                      : 'glass-control text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Midpoint ({rangeMidpointStr.slice(5)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFocalDateStr(targetToDate)}
+                  className={`px-2 py-0.5 rounded border font-mono transition cursor-pointer ${
+                    focalDateStr === targetToDate
+                      ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border-cyan-500/60 font-bold'
+                      : 'glass-control text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  End ({targetToDate.slice(5)})
+                </button>
+                <input
+                  type="date"
+                  value={effectiveFocalDate.toISOString().slice(0, 10)}
+                  onChange={(e) => setFocalDateStr(e.target.value)}
+                  className="glass-control rounded px-1.5 py-0.5 text-[10px] text-cyan-800 dark:text-cyan-300 font-mono focus:outline-none cursor-pointer"
+                  title="Pick exact focal day to evaluate Gochara"
+                />
+              </div>
+            </div>
+
+            {/* Active Mars Gochara Status Banner */}
+            {marsPlanet && (
+              <div className={`p-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                marsPlanet.transit_rashi_index === 5
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-900 dark:text-amber-200'
+                  : marsPlanet.transit_rashi_index === 4
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-900 dark:text-rose-200'
+                  : 'glass-control text-slate-700 dark:text-slate-300'
+              }`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded glass-control text-amber-800 dark:text-amber-300">
+                    Mars (Sevvai) Real Gochara:
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-white text-[11px]">
+                    {marsPlanet.transit_rashi_name} (Sign {marsPlanet.transit_rashi_index}) &bull; House {marsPlanet.relative_to_natal_lagna.house_number} from Natal Lagna &bull; {marsPlanet.graha_pada_chara.chara_summary}
+                    {marsPlanet.is_retrograde ? ' [Vakra / Retrograde]' : ' [Direct Motion]'}
+                  </span>
+                </div>
+                <div className="text-[11px] font-mono">
+                  {marsPlanet.transit_rashi_index === 5 ? (
+                    <span className="text-emerald-700 dark:text-emerald-400 font-bold">✓ In Simham (Leo / House 9) &bull; Mars has cleared 8th house (Cancer)</span>
+                  ) : marsPlanet.transit_rashi_index === 4 ? (
+                    <span className="text-rose-700 dark:text-rose-400 font-bold">⚠ In Katakam (Cancer / House 8) &bull; {marsPlanet.is_retrograde ? 'Vakra Ingress Loop' : 'Debilitated'}</span>
+                  ) : (
+                    <span>House {marsPlanet.relative_to_natal_lagna.house_number}</span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 9 Graha Sky Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2">
+              {skySnapshot.map(g => {
+                const lordMeta = LORD_NAKSHATRA_GATES[normalizeLordKey(selectedPd)] || LORD_NAKSHATRA_GATES['Mercury (Budha)'];
+                const gateIdx = lordMeta.nakshatras.findIndex(n => n.toLowerCase() === g.graha_pada_chara.nakshatra_name.toLowerCase());
+                const isInGate = gateIdx >= 0;
+
+                return (
+                  <div
+                    key={g.graha_key}
+                    className={`p-2 rounded-xl border text-xs transition flex flex-col justify-between ${
+                      isInGate
+                        ? 'glass-panel border-purple-500 shadow-md ring-1 ring-purple-500/40'
+                        : g.is_retrograde
+                          ? 'glass-control border-amber-500/40'
+                          : 'glass-control'
+                    }`}
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-slate-900 dark:text-white text-[11px] truncate">
+                          {toCleanEnglishPlanet(g.graha_name)}
+                        </span>
+                        {g.is_retrograde && (
+                          <span className="px-1 py-0.2 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold text-[9px] font-mono" title="Retrograde (Vakra)">
+                            R
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-700 dark:text-slate-300 truncate font-sans">
+                        {g.transit_rashi_name.split(' ')[0]}
+                      </div>
+                      <div className="text-[10px] text-amber-700 dark:text-amber-400 font-mono tabular-nums font-bold">
+                        {g.degree_sputa}
+                      </div>
+                      <div className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
+                        {g.graha_pada_chara.nakshatra_name} P{g.graha_pada_chara.pada}
+                      </div>
+                    </div>
+
+                    <div className="pt-1.5 mt-1.5 border-t border-slate-300/60 dark:border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-600 dark:text-slate-400">
+                      <span>H{g.relative_to_natal_lagna.house_number} Lag</span>
+                      <span>H{g.relative_to_natal_rashi.house_number} Moo</span>
+                    </div>
+
+                    {isInGate && (
+                      <div className="mt-1 px-1 py-0.5 rounded bg-purple-500/20 text-purple-800 dark:text-purple-200 text-[9px] font-bold text-center border border-purple-500/40">
+                        In Gate {gateIdx + 1}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
       {/* SECTION 3: THE TWO-PASS ADAPTIVE PROMPT & MUTATION ENGINE */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Brain className="w-4 h-4 text-purple-400" />
-            <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
+            <Brain className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+            <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
               3. Private LLM Prompt Architect (Qwen 14B / Local Model)
             </h3>
           </div>
@@ -1683,9 +1687,9 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
               <button
                 type="button"
                 onClick={handleCopyPrompt}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs border border-slate-700 transition cursor-pointer"
+                className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-800 dark:text-slate-200 hover:brightness-105 text-xs transition cursor-pointer whitespace-nowrap"
               >
-                {promptCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {promptCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{promptCopied ? 'Copied Prompt!' : 'Copy Active Prompt'}</span>
               </button>
             )}
@@ -1694,7 +1698,7 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
               <button
                 type="button"
                 onClick={handleCancelCompilePrompt}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-xs transition cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Cancel Request</span>
@@ -1704,7 +1708,7 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
               type="button"
               onClick={handleGenerateBaselinePrompt}
               disabled={isCompilingPrompt}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs transition cursor-pointer shadow-lg shadow-purple-600/30 active:scale-95 disabled:opacity-50"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs transition cursor-pointer shadow-lg shadow-purple-600/30 active:scale-95 disabled:opacity-50 whitespace-nowrap"
             >
               <Sparkles className={`w-3.5 h-3.5 ${isCompilingPrompt ? 'animate-spin' : ''}`} />
               <span>
@@ -1716,394 +1720,396 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
           </div>
         </div>
 
-        {/* Private LLM Endpoint & Model Target Bar */}
-        <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400 font-bold uppercase text-[10px]">Private LLM Host:</span>
-              <input
-                type="text"
-                value={ollamaEndpoint}
-                onChange={(e) => {
-                  setOllamaEndpoint(e.target.value);
-                  if (typeof window !== 'undefined') localStorage.setItem('astro_manifest_ollama_endpoint', e.target.value);
-                }}
-                className="bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-xs text-amber-300 font-mono w-48 focus:outline-none focus:border-purple-500"
-                placeholder="http://localhost:11434"
-              />
+        <div className="p-4 sm:p-5 space-y-4">
+          {/* Private LLM Endpoint & Model Target Bar */}
+          <div className="glass-subpanel rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-600 dark:text-slate-400 font-bold uppercase text-[10px]">Private LLM Host:</span>
+                <input
+                  type="text"
+                  value={ollamaEndpoint}
+                  onChange={(e) => {
+                    setOllamaEndpoint(e.target.value);
+                    if (typeof window !== 'undefined') localStorage.setItem('astro_manifest_ollama_endpoint', e.target.value);
+                  }}
+                  className="glass-control rounded px-2 py-0.5 text-xs text-amber-800 dark:text-amber-300 font-mono w-48 focus:outline-none"
+                  placeholder="http://localhost:11434"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-600 dark:text-slate-400 font-bold uppercase text-[10px]">Model Tag:</span>
+                <input
+                  type="text"
+                  value={selectedLocalModel}
+                  onChange={(e) => setSelectedLocalModel(e.target.value)}
+                  className="glass-control rounded px-2 py-0.5 text-xs text-purple-700 dark:text-purple-300 font-mono w-36 focus:outline-none"
+                  placeholder="qwen2.5:14b"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={checkLocalOllama}
+                className="glass-control px-2 py-1 rounded text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white text-[11px] font-mono transition cursor-pointer flex items-center gap-1"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Test Ping</span>
+              </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-400 font-bold uppercase text-[10px]">Model Tag:</span>
-              <input
-                type="text"
-                value={selectedLocalModel}
-                onChange={(e) => setSelectedLocalModel(e.target.value)}
-                className="bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-xs text-purple-300 font-mono w-36 focus:outline-none focus:border-purple-500"
-                placeholder="qwen2.5:14b"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={checkLocalOllama}
-              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-mono border border-slate-700 transition cursor-pointer flex items-center gap-1"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>Test Ping</span>
-            </button>
-          </div>
-
-          <div className="text-[11px] text-slate-400 font-mono">
-            {ollamaStatus.isOnline ? (
-              <span className="text-emerald-400 font-bold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Ollama Active ({ollamaStatus.models.length} local models detected)
-              </span>
-            ) : (
-              <span className="text-amber-400 flex items-center gap-1">
-                <AlertTriangle className="w-3.5 h-3.5" /> Ollama Offline (Run &apos;ollama run {selectedLocalModel}&apos; in terminal)
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Notice Banner if Connection Failed */}
-        {compilationError && (
-          <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-500/50 text-xs text-amber-200 flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <span className="font-extrabold text-amber-300">Private LLM Connection Notice:</span>
-              <p className="font-mono text-[11px] text-amber-200/90 leading-snug">{compilationError}</p>
-              <p className="text-[11px] text-slate-300 pt-0.5">
-                💡 To have Qwen 14B compose the prompt directly on your machine, open terminal and ensure Ollama is serving at <code className="text-amber-300">{ollamaEndpoint}</code> with <code className="text-amber-300">{selectedLocalModel}</code>. A structured fallback was generated in the meantime so your flow remains unblocked.
-              </p>
+            <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono">
+              {ollamaStatus.isOnline ? (
+                <span className="text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Ollama Active ({ollamaStatus.models.length} local models detected)
+                </span>
+              ) : (
+                <span className="text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5" /> Ollama Offline (Run &apos;ollama run {selectedLocalModel}&apos; in terminal)
+                </span>
+              )}
             </div>
           </div>
-        )}
 
-        {/* Prompt Version History Tabs */}
-        {promptHistory.length > 0 ? (
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
-              {promptHistory.map((rec, idx) => (
-                <button
-                  key={`${rec.version}-${rec.createdAt}`}
-                  type="button"
-                  onClick={() => setActiveVersionIndex(idx)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-2 shrink-0 ${
-                    activeVersionIndex === idx
-                      ? 'bg-gradient-to-r from-purple-900 to-indigo-900 border border-purple-400 text-white shadow-md'
-                      : 'bg-slate-950 text-slate-400 border border-slate-800 hover:text-slate-200'
-                  }`}
-                >
-                  <History className="w-3 h-3 text-purple-400" />
-                  <span>{rec.versionTag}</span>
-                  <span className="text-[10px] text-slate-400 font-mono">({rec.generatedByModel.split(' ')[0]})</span>
-                </button>
-              ))}
+          {/* Notice Banner if Connection Failed */}
+          {compilationError && (
+            <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <span className="font-extrabold text-amber-800 dark:text-amber-300">Private LLM Connection Notice:</span>
+                <p className="font-mono text-[11px] text-amber-900/90 dark:text-amber-200/90 leading-snug">{compilationError}</p>
+                <p className="text-[11px] text-slate-700 dark:text-slate-300 pt-0.5">
+                  💡 To have Qwen 14B compose the prompt directly on your machine, open terminal and ensure Ollama is serving at <code className="text-amber-800 dark:text-amber-300">{ollamaEndpoint}</code> with <code className="text-amber-800 dark:text-amber-300">{selectedLocalModel}</code>. A structured fallback was generated in the meantime so your flow remains unblocked.
+                </p>
+              </div>
             </div>
+          )}
 
-            {/* Active Prompt Details Card */}
-            {currentPromptRecord && (
-              <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-black text-amber-300">{currentPromptRecord.versionTag}</span>
-                    <span className="text-[10px] text-slate-500">&bull;</span>
-                    <span className="text-[11px] text-slate-400">{currentPromptRecord.evolutionLog}</span>
+          {/* Prompt Version History Tabs */}
+          {promptHistory.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {promptHistory.map((rec, idx) => (
+                  <button
+                    key={`${rec.version}-${rec.createdAt}`}
+                    type="button"
+                    onClick={() => setActiveVersionIndex(idx)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-2 shrink-0 ${
+                      activeVersionIndex === idx
+                        ? 'bg-gradient-to-r from-purple-600 to-indigo-600 border border-purple-400 text-white shadow-md'
+                        : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
+                    }`}
+                  >
+                    <History className={`w-3 h-3 ${activeVersionIndex === idx ? 'text-purple-200' : 'text-purple-600 dark:text-purple-400'}`} />
+                    <span>{rec.versionTag}</span>
+                    <span className={`text-[10px] font-mono ${activeVersionIndex === idx ? 'text-purple-100' : 'text-slate-500 dark:text-slate-400'}`}>({rec.generatedByModel.split(' ')[0]})</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Active Prompt Details Card */}
+              {currentPromptRecord && (
+                <div className="glass-subpanel rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-white/10 pb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-black text-amber-700 dark:text-amber-300">{currentPromptRecord.versionTag}</span>
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500">&bull;</span>
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400">{currentPromptRecord.evolutionLog}</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-purple-700 dark:text-purple-300">
+                      Compiled via {currentPromptRecord.generatedByModel}
+                    </span>
                   </div>
-                  <span className="text-[10px] font-mono text-purple-300">
-                    Compiled via {currentPromptRecord.generatedByModel}
-                  </span>
-                </div>
 
-                {/* Damped vs Amplified Insights */}
-                {(currentPromptRecord.dampedAlerts.length > 0 || currentPromptRecord.amplifiedTrajectories.length > 0) && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                    {currentPromptRecord.dampedAlerts.length > 0 && (
-                      <div className="p-2 rounded-lg bg-rose-950/40 border border-rose-800/40 space-y-1">
-                        <span className="font-bold text-rose-300 flex items-center gap-1 text-[11px]">
-                          &darr; Damped False Alarms (Mitigated):
-                        </span>
-                        <ul className="list-disc pl-4 text-[10.5px] text-rose-200 space-y-0.5">
-                          {currentPromptRecord.dampedAlerts.map((d, i) => (
-                            <li key={i}>{d}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {currentPromptRecord.amplifiedTrajectories.length > 0 && (
-                      <div className="p-2 rounded-lg bg-emerald-950/40 border border-emerald-800/40 space-y-1">
-                        <span className="font-bold text-emerald-300 flex items-center gap-1 text-[11px]">
-                          &uarr; Amplified Channels (Sequential Realities):
-                        </span>
-                        <ul className="list-disc pl-4 text-[10.5px] text-emerald-200 space-y-0.5">
-                          {currentPromptRecord.amplifiedTrajectories.map((a, i) => (
-                            <li key={i}>{a}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  {/* Damped vs Amplified Insights */}
+                  {(currentPromptRecord.dampedAlerts.length > 0 || currentPromptRecord.amplifiedTrajectories.length > 0) && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                      {currentPromptRecord.dampedAlerts.length > 0 && (
+                        <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 space-y-1">
+                          <span className="font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1 text-[11px]">
+                            &darr; Damped False Alarms (Mitigated):
+                          </span>
+                          <ul className="list-disc pl-4 text-[10.5px] text-rose-800 dark:text-rose-200 space-y-0.5">
+                            {currentPromptRecord.dampedAlerts.map((d, i) => (
+                              <li key={i}>{d}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {currentPromptRecord.amplifiedTrajectories.length > 0 && (
+                        <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1">
+                          <span className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1 text-[11px]">
+                            &uarr; Amplified Channels (Sequential Realities):
+                          </span>
+                          <ul className="list-disc pl-4 text-[10.5px] text-emerald-800 dark:text-emerald-200 space-y-0.5">
+                            {currentPromptRecord.amplifiedTrajectories.map((a, i) => (
+                              <li key={i}>{a}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
-                {/* Full-Screen Prompt Canvas for Consumer Apps */}
-                <div className="space-y-3 bg-slate-950 rounded-2xl border border-purple-500/30 p-4 shadow-2xl">
-                  {/* Top Bar inside Prompt Card */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 text-purple-200 border border-purple-500/40 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
-                        <FileText className="w-3.5 h-3.5 text-purple-400" />
-                        <span>Consumer App Boilerplate Prompt</span>
-                      </span>
-                      <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300">
-                        <span>{promptStats.words} words</span>
-                        <span className="text-slate-600">&bull;</span>
-                        <span className="text-amber-300 font-bold">~{promptStats.estimatedTokens} tokens</span>
-                        <span className="text-slate-600">&bull;</span>
-                        <span>{promptStats.lines} lines</span>
+                  {/* Full-Screen Prompt Canvas for Consumer Apps */}
+                  <div className="space-y-3 glass-panel rounded-2xl border border-purple-500/30 p-4">
+                    {/* Top Bar inside Prompt Card */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-300/60 dark:border-white/10 pb-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-purple-500/15 text-purple-800 dark:text-purple-200 border border-purple-500/35 text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                          <FileText className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                          <span>Consumer App Boilerplate Prompt</span>
+                        </span>
+                        <div className="glass-control flex items-center gap-2 px-2.5 py-1 rounded-lg text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                          <span>{promptStats.words} words</span>
+                          <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+                          <span className="text-amber-700 dark:text-amber-300 font-bold">~{promptStats.estimatedTokens} tokens</span>
+                          <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+                          <span>{promptStats.lines} lines</span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Edit in place toggle */}
+                        {isEditingPrompt ? (
+                          <button
+                            type="button"
+                            onClick={handleSaveEditedPrompt}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer shadow"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>Save Edits</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditedPromptText(currentPromptRecord.rawPrompt);
+                              setIsEditingPrompt(true);
+                            }}
+                            className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-800 dark:text-slate-200 hover:brightness-105 text-xs transition cursor-pointer"
+                            title="Tweak or edit prompt text in place"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit Prompt</span>
+                          </button>
+                        )}
+
+                        {/* Download as .txt file */}
+                        <button
+                          type="button"
+                          onClick={handleDownloadPrompt}
+                          className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-800 dark:text-slate-200 hover:brightness-105 text-xs transition cursor-pointer"
+                          title="Download raw prompt as .txt file"
+                        >
+                          <FileDown className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                          <span>Download .txt</span>
+                        </button>
+
+                        {/* Expand / Minimize height toggle */}
+                        <button
+                          type="button"
+                          onClick={() => setIsPromptExpanded(!isPromptExpanded)}
+                          className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-800 dark:text-slate-200 hover:brightness-105 text-xs transition cursor-pointer"
+                          title={isPromptExpanded ? 'Compact scroll view' : 'Expand full height'}
+                        >
+                          {isPromptExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+                          <span>{isPromptExpanded ? 'Fit Height' : 'Expand Full'}</span>
+                        </button>
+
+                        {/* Primary Copy Button at Top */}
+                        <button
+                          type="button"
+                          onClick={handleCopyPrompt}
+                          className="flex items-center gap-2 px-4 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg shadow-emerald-500/20 active:scale-95 whitespace-nowrap"
+                        >
+                          {promptCopied ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>{promptCopied ? 'Copied to Clipboard!' : 'Copy Entire Prompt for Consumer App'}</span>
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {/* Edit in place toggle */}
+                    {/* Prompt Text / Editor Body */}
+                    <div className="relative rounded-xl glass-subpanel overflow-hidden">
                       {isEditingPrompt ? (
-                        <button
-                          type="button"
-                          onClick={handleSaveEditedPrompt}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs transition cursor-pointer shadow"
-                        >
-                          <Save className="w-3.5 h-3.5" />
-                          <span>Save Edits</span>
-                        </button>
+                        <textarea
+                          rows={isPromptExpanded ? 30 : 16}
+                          value={editedPromptText}
+                          onChange={(e) => setEditedPromptText(e.target.value)}
+                          className="w-full p-4 bg-transparent text-slate-900 dark:text-slate-100 font-mono text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
+                          placeholder="Edit prompt text..."
+                        />
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditedPromptText(currentPromptRecord.rawPrompt);
-                            setIsEditingPrompt(true);
-                          }}
-                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs border border-slate-700 transition cursor-pointer"
-                          title="Tweak or edit prompt text in place"
+                        <pre
+                          className={`w-full p-4 text-slate-800 dark:text-slate-200 font-mono text-xs whitespace-pre-wrap leading-relaxed select-all overflow-y-auto ${
+                            isPromptExpanded ? 'min-h-[500px] max-h-none' : 'max-h-96'
+                          }`}
                         >
-                          <Edit3 className="w-3 h-3" />
-                          <span>Edit Prompt</span>
-                        </button>
+                          {currentPromptRecord.rawPrompt}
+                        </pre>
                       )}
+                    </div>
 
-                      {/* Download as .txt file */}
-                      <button
-                        type="button"
-                        onClick={handleDownloadPrompt}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs border border-slate-700 transition cursor-pointer"
-                        title="Download raw prompt as .txt file"
-                      >
-                        <FileDown className="w-3 h-3 text-cyan-400" />
-                        <span>Download .txt</span>
-                      </button>
+                    {/* Bottom Action & Consumer App Guidance Bar */}
+                    <div className="p-3 rounded-xl glass-subpanel flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                        <span className="text-amber-700 dark:text-amber-400 font-bold">💡 How to test:</span>
+                        <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+                          Click the button to copy this entire boilerplate prompt, open <strong>Claude 3.5 Sonnet</strong>, <strong>ChatGPT Plus</strong>, or <strong>Gemini Advanced</strong>, and paste it to inspect the manufactured event cards.
+                        </p>
+                      </div>
 
-                      {/* Expand / Minimize height toggle */}
-                      <button
-                        type="button"
-                        onClick={() => setIsPromptExpanded(!isPromptExpanded)}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs border border-slate-700 transition cursor-pointer"
-                        title={isPromptExpanded ? 'Compact scroll view' : 'Expand full height'}
-                      >
-                        {isPromptExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-                        <span>{isPromptExpanded ? 'Fit Height' : 'Expand Full'}</span>
-                      </button>
-
-                      {/* Primary Copy Button at Top */}
                       <button
                         type="button"
                         onClick={handleCopyPrompt}
-                        className="flex items-center gap-2 px-4 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg shadow-emerald-500/20 active:scale-95"
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg shadow-emerald-500/20 active:scale-95 whitespace-nowrap"
                       >
-                        {promptCopied ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{promptCopied ? 'Copied to Clipboard!' : 'Copy Entire Prompt for Consumer App'}</span>
+                        {promptCopied ? <Check className="w-4 h-4 stroke-[3]" /> : <Copy className="w-4 h-4" />}
+                        <span>{promptCopied ? 'Copied to Clipboard!' : 'Copy Entire Prompt to Clipboard'}</span>
                       </button>
                     </div>
                   </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-center py-6 text-slate-600 dark:text-slate-400 text-xs">
+              No compiled prompt in vault for this PD yet. Click &quot;Compile Baseline v1.0 via Private LLM&quot; to begin tracking.
+            </div>
+          )}
 
-                  {/* Prompt Text / Editor Body */}
-                  <div className="relative rounded-xl border border-slate-800 bg-slate-950 overflow-hidden">
-                    {isEditingPrompt ? (
-                      <textarea
-                        rows={isPromptExpanded ? 30 : 16}
-                        value={editedPromptText}
-                        onChange={(e) => setEditedPromptText(e.target.value)}
-                        className="w-full p-4 bg-slate-950 text-slate-100 font-mono text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-purple-500 resize-y"
-                        placeholder="Edit prompt text..."
-                      />
-                    ) : (
-                      <pre
-                        className={`w-full p-4 bg-slate-950 text-slate-200 font-mono text-xs whitespace-pre-wrap leading-relaxed select-all overflow-y-auto ${
-                          isPromptExpanded ? 'min-h-[500px] max-h-none' : 'max-h-96'
-                        }`}
-                      >
-                        {currentPromptRecord.rawPrompt}
-                      </pre>
-                    )}
-                  </div>
+          {/* PASS 2: REALITY-CHECK CALIBRATION & PROMPT MUTATION DRAWER */}
+          {currentPromptRecord && (
+            <div className="mt-4 pt-4 space-y-3 bg-purple-500/10 p-4 rounded-xl border border-purple-500/30">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black text-amber-800 dark:text-amber-300 uppercase tracking-wide flex items-center gap-1.5">
+                    <TrendingUp className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    Pass 2: Ground-Truth Reality Calibration (Educate the Private LLM)
+                  </h4>
+                  <p className="text-[11px] text-slate-700 dark:text-slate-300">
+                    Rate how Month {currentPromptRecord.cycleMonthNumber}&apos;s events actually manifested. The Private LLM will ingest this delta to compile Month {currentPromptRecord.cycleMonthNumber + 1}&apos;s matured prompt!
+                  </p>
+                </div>
 
-                  {/* Bottom Action & Consumer App Guidance Bar */}
-                  <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs text-slate-300">
-                      <span className="text-amber-400 font-bold">💡 How to test:</span>
-                      <p className="text-[11px] text-slate-300 leading-snug">
-                        Click the button to copy this entire boilerplate prompt, open <strong>Claude 3.5 Sonnet</strong>, <strong>ChatGPT Plus</strong>, or <strong>Gemini Advanced</strong>, and paste it to inspect the manufactured event cards.
-                      </p>
-                    </div>
-
+                <div className="flex flex-wrap items-center gap-2">
+                  {isCompilingPrompt && (
                     <button
                       type="button"
-                      onClick={handleCopyPrompt}
-                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg shadow-emerald-500/20 active:scale-95"
+                      onClick={handleCancelCompilePrompt}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-xs transition cursor-pointer"
                     >
-                      {promptCopied ? <Check className="w-4 h-4 stroke-[3]" /> : <Copy className="w-4 h-4" />}
-                      <span>{promptCopied ? 'Copied to Clipboard!' : 'Copy Entire Prompt to Clipboard'}</span>
+                      <X className="w-3.5 h-3.5" />
+                      <span>Cancel Request</span>
                     </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="text-center py-6 text-slate-500 text-xs">
-            No compiled prompt in vault for this PD yet. Click &quot;Compile Baseline v1.0 via Private LLM&quot; to begin tracking.
-          </div>
-        )}
-
-        {/* PASS 2: REALITY-CHECK CALIBRATION & PROMPT MUTATION DRAWER */}
-        {currentPromptRecord && (
-          <div className="mt-4 pt-4 border-t border-slate-800/80 space-y-3 bg-purple-950/20 p-4 rounded-xl border border-purple-500/30">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs font-black text-amber-300 uppercase tracking-wide flex items-center gap-1.5">
-                  <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
-                  Pass 2: Ground-Truth Reality Calibration (Educate the Private LLM)
-                </h4>
-                <p className="text-[11px] text-slate-300">
-                  Rate how Month {currentPromptRecord.cycleMonthNumber}&apos;s events actually manifested. The Private LLM will ingest this delta to compile Month {currentPromptRecord.cycleMonthNumber + 1}&apos;s matured prompt!
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {isCompilingPrompt && (
+                  )}
                   <button
                     type="button"
-                    onClick={handleCancelCompilePrompt}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+                    onClick={handleEvolvePrompt}
+                    disabled={isCompilingPrompt}
+                    className="glass-btn-primary flex items-center gap-1.5 px-4 py-2 rounded-xl text-slate-950 font-black text-xs transition cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
                   >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Cancel Request</span>
+                    <Zap className={`w-3.5 h-3.5 ${isCompilingPrompt ? 'animate-spin' : 'fill-current'}`} />
+                    <span>
+                      {isCompilingPrompt
+                        ? 'Mutating via Private LLM...'
+                        : `Evolve to Month ${currentPromptRecord.cycleMonthNumber + 1} Prompt (v${currentPromptRecord.version + 1}.0)`}
+                    </span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleEvolvePrompt}
-                  disabled={isCompilingPrompt}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs transition cursor-pointer shadow-lg active:scale-95 disabled:opacity-50"
-                >
-                  <Zap className={`w-3.5 h-3.5 ${isCompilingPrompt ? 'animate-spin' : 'fill-current'}`} />
-                  <span>
-                    {isCompilingPrompt
-                      ? 'Mutating via Private LLM...'
-                      : `Evolve to Month ${currentPromptRecord.cycleMonthNumber + 1} Prompt (v${currentPromptRecord.version + 1}.0)`}
-                  </span>
-                </button>
+                </div>
+              </div>
+
+              {/* Event Reality Calibration Sliders */}
+              <div className="space-y-2 pt-1">
+                {feedbackReviews.map((item, idx) => (
+                  <div key={idx} className="glass-subpanel rounded-lg p-2.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-extrabold text-slate-900 dark:text-white">{item.title}</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400">[{item.portfolio}]</span>
+                        <span className="text-[10px] text-amber-700 dark:text-amber-400 font-mono">Predicted: {item.predictedProb}%</span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-700 dark:text-slate-300">Actual Match:</span>
+                        <span className={`font-mono font-bold text-xs px-1.5 py-0.2 rounded ${
+                          item.actualMatchPct >= 65
+                            ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40'
+                            : item.actualMatchPct <= 35
+                            ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/40'
+                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40'
+                        }`}>
+                          {item.actualMatchPct}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={item.actualMatchPct}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          setFeedbackReviews(prev => {
+                            const copy = [...prev];
+                            copy[idx] = { ...copy[idx], actualMatchPct: val };
+                            return copy;
+                          });
+                        }}
+                        className="w-48 h-1.5 bg-slate-300 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-500"
+                      />
+
+                      <input
+                        type="text"
+                        value={item.notes}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFeedbackReviews(prev => {
+                            const copy = [...prev];
+                            copy[idx] = { ...copy[idx], notes: val };
+                            return copy;
+                          });
+                        }}
+                        placeholder="Ground-truth observation (e.g. Only mild cough for 2 days; no fever)..."
+                        className="flex-1 glass-control rounded px-2 py-0.5 text-[11px] text-slate-900 dark:text-slate-200 focus:outline-none font-sans"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* General Reflection Box */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase">
+                  General Native Monthly Observation (Fed to LLM Mutation):
+                </label>
+                <input
+                  type="text"
+                  value={generalReflection}
+                  onChange={(e) => setGeneralReflection(e.target.value)}
+                  placeholder="High-level feedback to steer the prompt mutation..."
+                  className="w-full glass-control rounded px-2.5 py-1 text-xs text-slate-900 dark:text-slate-200 focus:outline-none"
+                />
               </div>
             </div>
-
-            {/* Event Reality Calibration Sliders */}
-            <div className="space-y-2 pt-1">
-              {feedbackReviews.map((item, idx) => (
-                <div key={idx} className="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-extrabold text-white">{item.title}</span>
-                      <span className="text-[10px] text-slate-500">[{item.portfolio}]</span>
-                      <span className="text-[10px] text-amber-400 font-mono">Predicted: {item.predictedProb}%</span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-slate-300">Actual Match:</span>
-                      <span className={`font-mono font-bold text-xs px-1.5 py-0.2 rounded ${
-                        item.actualMatchPct >= 65
-                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
-                          : item.actualMatchPct <= 35
-                          ? 'bg-rose-950 text-rose-300 border border-rose-500/40'
-                          : 'bg-amber-950 text-amber-300 border border-amber-500/40'
-                      }`}>
-                        {item.actualMatchPct}%
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={item.actualMatchPct}
-                      onChange={(e) => {
-                        const val = parseInt(e.target.value, 10);
-                        setFeedbackReviews(prev => {
-                          const copy = [...prev];
-                          copy[idx] = { ...copy[idx], actualMatchPct: val };
-                          return copy;
-                        });
-                      }}
-                      className="w-48 h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
-                    />
-
-                    <input
-                      type="text"
-                      value={item.notes}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setFeedbackReviews(prev => {
-                          const copy = [...prev];
-                          copy[idx] = { ...copy[idx], notes: val };
-                          return copy;
-                        });
-                      }}
-                      placeholder="Ground-truth observation (e.g. Only mild cough for 2 days; no fever)..."
-                      className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-amber-400 font-sans"
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* General Reflection Box */}
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-300 uppercase">
-                General Native Monthly Observation (Fed to LLM Mutation):
-              </label>
-              <input
-                type="text"
-                value={generalReflection}
-                onChange={(e) => setGeneralReflection(e.target.value)}
-                placeholder="High-level feedback to steer the prompt mutation..."
-                className="w-full bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-amber-400"
-              />
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* SECTION 4: DOWNSTREAM DISPATCHING & TEST RUNNER (OPTIONAL) */}
-      <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-purple-400" />
+            <Zap className="w-4 h-4 text-purple-600 dark:text-purple-400" />
             <div>
-              <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
+              <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
                 4. Downstream Dispatching (Claude Fable / Downstream Testing)
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
                 Test the generated prompt directly in consumer apps (Claude, ChatGPT, Gemini) using the Copy button above. Direct auto-dispatching to Claude Fable will be enabled next week as scheduled.
               </p>
             </div>
@@ -2113,7 +2119,7 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
             <button
               type="button"
               onClick={() => setShowSection4Synthesis(!showSection4Synthesis)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs border border-slate-700 transition cursor-pointer"
+              className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-slate-800 dark:text-slate-200 hover:brightness-105 text-xs transition cursor-pointer whitespace-nowrap"
             >
               {showSection4Synthesis ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               <span>{showSection4Synthesis ? 'Collapse Downstream Runner' : 'Open Downstream Runner'}</span>
@@ -2122,9 +2128,9 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
         </div>
 
         {showSection4Synthesis && (
-          <div className="pt-3 border-t border-slate-800 space-y-4 animate-fadeIn">
+          <div className="p-4 sm:p-5 space-y-4 animate-fadeIn">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-slate-300 font-medium">
+              <span className="text-xs text-slate-700 dark:text-slate-300 font-medium">
                 Execute prompt downstream through local Qwen or connected LLM:
               </span>
               <div className="flex flex-wrap items-center gap-2">
@@ -2132,7 +2138,7 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
                   <button
                     type="button"
                     onClick={handleCancelSynthesizeEvents}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-xs transition cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                     <span>Cancel Request</span>
@@ -2142,7 +2148,7 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
                   type="button"
                   onClick={handleSynthesizeEventsFromPrompt}
                   disabled={isSynthesizingEvents || !currentPromptRecord}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95 disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSynthesizingEvents ? 'animate-spin' : ''}`} />
                   <span>
@@ -2156,18 +2162,18 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
 
         {/* Manifested Events Header & Ordering Badge */}
         {manifestedEvents.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-purple-950/40 border border-purple-500/30 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-purple-500/15 border border-purple-500/30 text-xs">
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-purple-200">
+              <span className="font-extrabold text-purple-800 dark:text-purple-200">
                 All {manifestedEvents.length} Possible Events Synthesized
               </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono font-bold">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 font-mono font-bold">
                 Ordered by Highest Likelihood
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+            <div className="flex items-center gap-3 text-[11px] font-mono text-slate-600 dark:text-slate-400">
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-amber-400" />
+                <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400" />
                 <span>{manifestedEvents.filter((e) => e.latencyStatus === 'acute_moon_triggered').length} Acute Triggers</span>
               </span>
               <span className="flex items-center gap-1">
@@ -2188,52 +2194,52 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
                   key={evt.id}
                   className={`rounded-2xl p-4 border transition-all flex flex-col justify-between space-y-3 ${
                     isAcute
-                      ? 'bg-gradient-to-b from-amber-950/30 to-slate-950 border-amber-500/40 shadow-lg shadow-amber-950/20'
-                      : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                      ? 'glass-panel border-amber-500/45 shadow-lg shadow-amber-500/10'
+                      : 'glass-subpanel'
                   }`}
                 >
                   <div className="space-y-2">
                     {/* Header Row: Title & Badges */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-0.5">
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-800 dark:text-purple-300 border border-purple-500/30">
                           {evt.portfolio}
                         </span>
-                        <h4 className="text-sm font-extrabold text-white leading-snug">{evt.title}</h4>
+                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug">{evt.title}</h4>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className={`text-base font-black font-mono ${isAcute ? 'text-amber-400' : 'text-slate-400'}`}>
+                        <span className={`text-base font-black font-mono tabular-nums ${isAcute ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>
                           {evt.probabilityScore}%
                         </span>
-                        <span className="block text-[9px] uppercase tracking-wider text-slate-500 font-bold">Probability</span>
+                        <span className="block text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">Probability</span>
                       </div>
                     </div>
 
                     {/* Narrative */}
-                    <p className="text-xs text-slate-300 leading-relaxed font-sans">{evt.narrative}</p>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-sans">{evt.narrative}</p>
 
                     {/* Calibrated Evolution Note */}
                     {evt.calibratedEvolutionNote && (
-                      <div className="p-1.5 rounded-lg bg-purple-950/40 border border-purple-500/30 text-[10px] text-purple-200 font-mono">
+                      <div className="p-1.5 rounded-lg bg-purple-500/10 border border-purple-500/30 text-[10px] text-purple-800 dark:text-purple-200 font-mono">
                         &bull; {evt.calibratedEvolutionNote}
                       </div>
                     )}
                   </div>
 
                   {/* Footer Meta */}
-                  <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <div className="pt-2 border-t border-slate-300/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
                     <div className="flex items-center gap-1.5 truncate">
-                      <Layers className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                      <Layers className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
                       <span className="truncate">{evt.gateTrigger}</span>
                     </div>
 
                     {isAcute ? (
-                      <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold">
+                      <span className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40 text-[10px] font-bold">
                         <Moon className="w-2.5 h-2.5 fill-current" />
                         <span>Acute ({evt.moonWindowDates || '2.5-day trigger'})</span>
                       </span>
                     ) : (
-                      <span className="text-[10px] text-slate-500 font-mono">Dormant Potential</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Dormant Potential</span>
                     )}
                   </div>
                 </div>
@@ -2241,7 +2247,7 @@ export const EventManifestationStudio: React.FC<EventManifestationStudioProps> =
             })}
           </div>
         ) : (
-          <div className="text-center py-8 text-slate-500 text-xs">
+          <div className="text-center py-8 text-slate-500 dark:text-slate-400 text-xs">
             No events synthesized yet. Click &quot;Manufacture Events&quot; above to run the matured prompt through the downstream LLM.
           </div>
         )}

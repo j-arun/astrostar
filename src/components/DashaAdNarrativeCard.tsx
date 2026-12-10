@@ -479,26 +479,26 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
   };
 
   return (
-    <div className="my-2.5 rounded-xl border border-cyan-500/30 bg-slate-950/80 p-3.5 sm:p-5 space-y-4 shadow-md transition-all">
+    <div className="glass-panel my-2.5 rounded-xl border border-cyan-500/35 p-3.5 sm:p-5 space-y-4 transition-all">
       {/* 1. Header & Quick Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-300/50 dark:border-slate-800/80">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-bold text-white tracking-wide flex items-center gap-2">
-              <Database className="w-4 h-4 text-emerald-400" />
+            <span className="text-sm font-bold text-slate-900 dark:text-white tracking-wide flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>{cleanMd} MD &rsaquo; {cleanAd} AD Narrative</span>
             </span>
-            <span className="font-mono text-[11px] text-cyan-300 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800/50" title="AD_Narratives UniqueID">
+            <span className="font-mono text-[11px] text-cyan-800 dark:text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/35" title="AD_Narratives UniqueID">
               ID: {uniqueId}
             </span>
             {lastSavedAt && (
-              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                 Table Synced
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
             {startDate} to {endDate} &bull; {activeFeedsWithNotes.length} of {pdFeeds.length} PD feeds recorded
           </p>
         </div>
@@ -509,9 +509,9 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
             type="button"
             disabled={isGenerating}
             onClick={handleGenerate}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 transition cursor-pointer disabled:opacity-50 shadow-sm"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-900 dark:text-cyan-200 hover:bg-cyan-500/25 transition cursor-pointer disabled:opacity-50 shadow-sm"
           >
-            <Sparkles className={`h-3.5 w-3.5 ${isGenerating ? 'animate-spin text-cyan-400' : 'text-cyan-400'}`} />
+            <Sparkles className={`h-3.5 w-3.5 ${isGenerating ? 'animate-spin text-cyan-600 dark:text-cyan-400' : 'text-cyan-600 dark:text-cyan-400'}`} />
             <span>{isGenerating ? 'Synthesizing...' : narrative ? 'Regenerate Narrative' : 'Generate Narrative'}</span>
           </button>
 
@@ -519,14 +519,14 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
             type="button"
             onClick={handleManualSave}
             disabled={dbSaveState === 'saving'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/50 bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-600/30 transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-900 dark:text-emerald-200 hover:bg-emerald-500/25 transition cursor-pointer disabled:opacity-50"
           >
             {dbSaveState === 'saving' ? (
-              <Sparkles className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+              <Sparkles className="w-3.5 h-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
             ) : dbSaveState === 'saved' ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             ) : (
-              <Save className="w-3.5 h-3.5 text-emerald-400" />
+              <Save className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             )}
             <span>{dbSaveState === 'saving' ? 'Updating DB...' : dbSaveState === 'saved' ? 'Saved to DB!' : 'Update DB'}</span>
           </button>
@@ -534,9 +534,9 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
           <button
             type="button"
             onClick={handleTogglePrompt}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition cursor-pointer"
+            className="glass-control inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 transition cursor-pointer"
           >
-            <Eye className="h-3.5 w-3.5 text-slate-400" />
+            <Eye className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             <span>{showPrompt ? 'Hide Prompt' : 'Prompt'}</span>
           </button>
 
@@ -546,12 +546,12 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
               onClick={() => setIsEditingNarrative(!isEditingNarrative)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                 isEditingNarrative
-                  ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  ? 'border-amber-500/60 bg-amber-500/20 text-amber-900 dark:text-amber-200'
+                  : 'glass-control text-slate-700 dark:text-slate-300'
               }`}
               title="Toggle direct text edit mode"
             >
-              <Edit3 className="h-3.5 w-3.5 text-amber-400" />
+              <Edit3 className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
               <span>{isEditingNarrative ? 'Done Editing' : 'Edit Text'}</span>
             </button>
           )}
@@ -562,12 +562,12 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
               onClick={toggleHighlights}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                 isHighlightEnabled
-                  ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-200'
-                  : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                  ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-900 dark:text-indigo-200'
+                  : 'glass-control text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
               title="Toggle PD Planetary Color Highlighting (Default: OFF)"
             >
-              <Palette className={`h-3.5 w-3.5 ${isHighlightEnabled ? 'text-indigo-400' : 'text-slate-400'}`} />
+              <Palette className={`h-3.5 w-3.5 ${isHighlightEnabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'}`} />
               <span>Highlights: {isHighlightEnabled ? 'ON' : 'OFF'}</span>
             </button>
           )}
@@ -575,40 +575,40 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
       </div>
 
       {/* 2. AD_NARRATIVES TABLE ATTRIBUTES: Life Period (10 Stages) & Primary Domains & Key Milestones */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 bg-slate-900/60 border border-slate-800/80 p-3 rounded-xl">
+      <div className="glass-subpanel grid grid-cols-1 md:grid-cols-12 gap-3.5 p-3 rounded-xl">
         {/* Column A: Life Period (10 Stages Dropdown) */}
         <div className="md:col-span-4 space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
             <span className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-amber-400" />
+              <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               <span>Life Period (10 Stages)</span>
             </span>
-            <span className="text-[10px] text-amber-300 font-mono">LLM Tag</span>
+            <span className="text-[10px] text-amber-700 dark:text-amber-300 font-mono">LLM Tag</span>
           </label>
           <select
             value={lifePeriod}
             onChange={(e) => setLifePeriod(e.target.value)}
-            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400 cursor-pointer font-medium"
+            className="glass-control w-full rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-400 cursor-pointer font-medium"
           >
             {LIFE_PERIOD_OPTIONS.map((stage) => (
-              <option key={stage} value={stage}>
+              <option key={stage} value={stage} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                 {stage}
               </option>
             ))}
           </select>
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[10px] text-slate-500 tabular-nums">
             Native stage during {startDate.slice(0, 4)} &ndash; {endDate.slice(0, 4)}
           </p>
         </div>
 
         {/* Column B: Primary Domains (Multi-Select Tags) */}
         <div className="md:col-span-8 space-y-1.5">
-          <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
             <span className="flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5 text-cyan-400" />
+              <Tag className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
               <span>Primary Domains (Select All That Apply)</span>
             </span>
-            <span className="text-[10px] text-cyan-300 font-mono">
+            <span className="text-[10px] text-cyan-800 dark:text-cyan-300 font-mono tabular-nums">
               {primaryDomains.length} selected
             </span>
           </label>
@@ -622,8 +622,8 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
                   onClick={() => handleToggleDomain(domain)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer border ${
                     isSelected
-                      ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70 shadow-sm'
-                      : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-slate-200 hover:border-slate-700'
+                      ? 'bg-cyan-500/20 text-cyan-900 dark:text-cyan-200 border-cyan-500/70 dark:border-cyan-400/70 shadow-sm'
+                      : 'glass-control text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   {domain}
@@ -634,45 +634,45 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
         </div>
 
         {/* Row 2: Key Milestones (Summary Input) */}
-        <div className="md:col-span-12 space-y-1.5 pt-1 border-t border-slate-800/60">
-          <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+        <div className="md:col-span-12 space-y-1.5 pt-1 border-t border-slate-300/50 dark:border-slate-800/60">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
             <span className="flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-emerald-400" />
+              <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Key Milestones & Landmark Summary</span>
             </span>
-            <span className="text-[10px] text-slate-400">Brief highlights for rapid model recall</span>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">Brief highlights for rapid model recall</span>
           </label>
           <input
             type="text"
             value={keyMilestones}
             onChange={(e) => setKeyMilestones(e.target.value)}
             placeholder="e.g. Higher education graduation, relocation abroad, first major software promotion..."
-            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-400"
+            className="glass-control w-full rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-emerald-400"
           />
         </div>
       </div>
 
       {/* 3. Error Alert */}
       {errorMessage && (
-        <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-950/50 border border-rose-500/40 text-rose-300 text-xs">
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+        <div className="flex items-center gap-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-800 dark:text-rose-300 text-xs">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
           <span>{errorMessage}</span>
         </div>
       )}
 
       {/* 4. Prompt Preview / Edit Drawer */}
       {showPrompt && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/95 p-3.5 space-y-2">
+        <div className="glass-subpanel rounded-xl p-3.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h6 className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <Info className="w-3.5 h-3.5 text-cyan-400" />
+            <h6 className="text-xs font-semibold text-slate-800 dark:text-slate-300 flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
               Prompt Sent to Local LLM ({sourceModel} / Ollama)
             </h6>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleSavePrompt}
-                className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
               >
                 <Save className="h-3 w-3" />
                 {promptSaved ? 'Saved!' : 'Save Custom Prompt'}
@@ -680,7 +680,7 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
               <button
                 type="button"
                 onClick={handleResetPrompt}
-                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-slate-700 cursor-pointer"
+                className="glass-control inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" />
                 Reset
@@ -688,18 +688,18 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
             </div>
           </div>
           {promptLoading ? (
-            <p className="text-xs text-slate-400 animate-pulse">Building prompt from latest PD notes...</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 animate-pulse">Building prompt from latest PD notes...</p>
           ) : (
             <textarea
               aria-label="MD-AD Prompt Editor"
               rows={6}
               value={promptText}
               onChange={e => setPromptText(e.target.value)}
-              className="w-full resize-y rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-xs leading-relaxed text-slate-200 focus:border-cyan-500 focus:outline-none"
+              className="glass-control w-full resize-y rounded-lg p-2.5 font-mono text-xs leading-relaxed text-slate-900 dark:text-slate-200 focus:border-cyan-500 focus:outline-none"
               placeholder="Prompt for this Antardasha..."
             />
           )}
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-600 dark:text-slate-400">
             Ground-truth prompt incorporates each PD's start/end dates, ratings (Red 0, Yellow 5, Green 10), and landmark notes.
           </p>
         </div>
@@ -707,17 +707,17 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
 
       {/* 5. Planetary Color Legend Bar */}
       {activeNarrativeText && isHighlightEnabled && !isEditingNarrative && (
-        <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
-            <span className="font-semibold text-slate-300 flex items-center gap-1">
-              <Palette className="w-3 h-3 text-cyan-400" />
+        <div className="glass-subpanel rounded-lg p-2 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-600 dark:text-slate-400">
+            <span className="font-semibold text-slate-800 dark:text-slate-300 flex items-center gap-1">
+              <Palette className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
               PD Color Legend (Click to filter):
             </span>
             {selectedGrahaFilter !== 'ALL' && (
               <button
                 type="button"
                 onClick={() => setSelectedGrahaFilter('ALL')}
-                className="text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-cyan-700 dark:text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <ListFilter className="w-3 h-3" /> Show All
               </button>
@@ -735,7 +735,7 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
                   type="button"
                   onClick={() => setSelectedGrahaFilter(isSelected ? 'ALL' : lord)}
                   className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-medium transition cursor-pointer ${
-                    isSelected ? 'ring-2 ring-cyan-400 ring-offset-1 ring-offset-slate-950' : ''
+                    isSelected ? 'ring-2 ring-cyan-500 dark:ring-cyan-400 ring-offset-1 ring-offset-white dark:ring-offset-slate-950' : ''
                   } ${cfg.pillClass} ${!hasPdNote ? 'opacity-70' : ''}`}
                   title={`${cfg.displayName}: ${cfg.description}${hasPdNote ? ' (Has recorded notes)' : ''}`}
                 >
@@ -753,18 +753,18 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
       {isEditingNarrative ? (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+            <label className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5" />
               <span>Direct Narrative Editor (AD_Narratives CLOB Column)</span>
             </label>
-            <span className="text-[11px] text-slate-400">Unlimited text</span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">Unlimited text</span>
           </div>
           <textarea
             rows={8}
             value={editableNarrative}
             onChange={(e) => setEditableNarrative(e.target.value)}
             placeholder="Write or refine the full narrative for this Antardasha period..."
-            className="w-full resize-y rounded-xl border border-amber-500/40 bg-slate-950 p-3 text-xs leading-relaxed text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+            className="glass-control w-full resize-y rounded-xl border-amber-500/40 p-3 text-xs leading-relaxed text-slate-900 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-400"
           />
           <div className="flex items-center justify-end gap-2">
             <button
@@ -778,9 +778,9 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
           </div>
         </div>
       ) : activeNarrativeText ? (
-        <div className="rounded-xl border border-slate-800/90 bg-slate-900/50 p-3.5 sm:p-4 space-y-2.5">
+        <div className="glass-subpanel rounded-xl p-3.5 sm:p-4 space-y-2.5">
           {isHighlightEnabled ? (
-            <div className="text-xs sm:text-[13px] leading-relaxed space-y-2 text-slate-200">
+            <div className="text-xs sm:text-[13px] leading-relaxed space-y-2 text-slate-800 dark:text-slate-200">
               {parsedSegments.map(seg => {
                 const isFilteredOut = selectedGrahaFilter !== 'ALL' && seg.attributedLord !== selectedGrahaFilter;
                 const isHovered = hoveredSegmentId === seg.id;
@@ -790,7 +790,7 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
                   return (
                     <span
                       key={seg.id}
-                      className={`transition-opacity ${isFilteredOut ? 'opacity-30' : 'text-slate-300'}`}
+                      className={`transition-opacity ${isFilteredOut ? 'opacity-30' : 'text-slate-800 dark:text-slate-300'}`}
                     >
                       {seg.text}{' '}
                     </span>
@@ -804,7 +804,7 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
                     onMouseLeave={() => setHoveredSegmentId(null)}
                     className={`inline cursor-pointer rounded px-1.5 py-0.5 my-0.5 transition-all relative group ${
                       lordConfig.highlightClass
-                    } ${isHovered ? 'ring-1 ring-cyan-400' : ''}`}
+                    } ${isHovered ? 'ring-1 ring-cyan-500 dark:ring-cyan-400' : ''}`}
                   >
                     <span className="font-semibold mr-1 inline-flex items-center gap-1">
                       <span className={`inline-block w-2 h-2 rounded-full ${lordConfig.dotClass}`} />
@@ -814,20 +814,20 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
 
                     {/* Interactive Tooltip on hover */}
                     {seg.matchedFeed && isHovered && (
-                      <span className="absolute bottom-full left-0 mb-1 z-30 w-72 rounded-md border border-slate-700 bg-slate-950 p-2.5 text-[11px] shadow-xl text-left pointer-events-none">
-                        <span className="block font-bold text-white flex items-center justify-between">
+                      <span className="glass-panel bg-white/95 dark:bg-slate-950/95 absolute bottom-full left-0 mb-1 z-30 w-72 rounded-md p-2.5 text-[11px] shadow-xl text-left pointer-events-none">
+                        <span className="block font-bold text-slate-900 dark:text-white flex items-center justify-between">
                           <span className="flex items-center gap-1.5">
                             <span className={`w-2 h-2 rounded-full ${lordConfig.dotClass}`} />
                             {seg.attributedLord} PD Ground-Truth Feed
                           </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                             {seg.matchedFeed.start_date}
                           </span>
                         </span>
-                        <span className="block text-slate-300 mt-1 italic">
+                        <span className="block text-slate-700 dark:text-slate-300 mt-1 italic">
                           "{seg.matchedFeed.notes || 'No landmark note text'}"
                         </span>
-                        <span className="block text-[10px] text-slate-400 mt-1">
+                        <span className="block text-[10px] text-slate-600 dark:text-slate-400 mt-1">
                           Rating: {seg.matchedFeed.evaluation_rating === 10 ? 'Green 10 (Good)' : seg.matchedFeed.evaluation_rating === 0 ? 'Red 0 (Bad)' : seg.matchedFeed.evaluation_rating === 5 ? 'Yellow 5 (Average)' : 'Unrated'}
                         </span>
                       </span>
@@ -837,30 +837,30 @@ export const DashaAdNarrativeCard: React.FC<DashaAdNarrativeCardProps> = ({
               })}
             </div>
           ) : (
-            <p className="whitespace-pre-line text-xs sm:text-[13px] leading-relaxed text-slate-200">
+            <p className="whitespace-pre-line text-xs sm:text-[13px] leading-relaxed text-slate-800 dark:text-slate-200">
               {activeNarrativeText}
             </p>
           )}
 
           {/* Model info & metadata bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-400 font-mono">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-300/50 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 font-mono">
             <span className="flex items-center gap-1.5">
               <span>Model:</span>
-              <span className="text-cyan-300 font-bold">{sourceModel}</span>
+              <span className="text-cyan-800 dark:text-cyan-300 font-bold">{sourceModel}</span>
             </span>
             {lastSavedAt && (
-              <span className="flex items-center gap-1 text-slate-500">
-                <Database className="w-3 h-3 text-emerald-400" />
+              <span className="flex items-center gap-1 text-slate-500 tabular-nums">
+                <Database className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                 <span>DB Synced: {new Date(lastSavedAt).toLocaleString()}</span>
               </span>
             )}
           </div>
         </div>
       ) : isGenerating ? (
-        <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-5 text-center text-xs text-cyan-200 space-y-2">
-          <Sparkles className="inline-block w-5 h-5 animate-spin text-cyan-400" />
-          <p className="font-semibold text-white">Synthesizing narrative via Local LLM (Qwen)...</p>
-          <p className="text-[11px] text-cyan-300/80">
+        <div className="rounded-xl border border-cyan-500/35 bg-cyan-500/10 p-5 text-center text-xs text-cyan-900 dark:text-cyan-200 space-y-2">
+          <Sparkles className="inline-block w-5 h-5 animate-spin text-cyan-600 dark:text-cyan-400" />
+          <p className="font-semibold text-slate-900 dark:text-white">Synthesizing narrative via Local LLM (Qwen)...</p>
+          <p className="text-[11px] text-cyan-800 dark:text-cyan-300/80">
             Running in the background with no time constraints. Once complete, it will display on screen and immediately commit to the AD_Narratives table.
           </p>
         </div>

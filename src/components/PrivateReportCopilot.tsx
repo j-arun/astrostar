@@ -420,23 +420,23 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
   const cacheHtmlUrl = activeCacheEntry?.htmlUrl;
 
   return (
-    <div className="rounded-2xl bg-gradient-to-br from-slate-950 via-purple-950/25 to-slate-950 border border-purple-500/40 shadow-2xl overflow-hidden text-xs">
+    <div className="glass-panel rounded-2xl border-purple-500/35 overflow-hidden text-xs">
       {/* COPILOT HEADER */}
-      <div className="px-4 py-3 bg-slate-950/90 border-b border-purple-500/30 flex flex-wrap items-center justify-between gap-3">
+      <div className="glass-header-slab px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-400/40 flex items-center justify-center text-purple-300 shadow-inner">
+          <div className="w-9 h-9 rounded-xl glass-control flex items-center justify-center text-purple-700 dark:text-purple-300">
             <Lock className="w-4 h-4" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h4 className="text-sm font-extrabold text-white tracking-tight">
+              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-tight">
                 Private Local LLM Report Copilot (On-Premise Q&amp;A)
               </h4>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
                   ollamaHealth.isOnline
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                    : 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/40'
+                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40'
                 }`}
               >
                 {ollamaHealth.checking
@@ -446,7 +446,7 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                   : 'Ollama Offline'}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
               Reads the cached prediction JSON, HTML dossier &amp; original prompt locally so personal life questions never leave your machine.
             </p>
           </div>
@@ -457,10 +457,10 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
             type="button"
             onClick={() => scanOllama()}
             disabled={ollamaHealth.checking}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 font-semibold transition cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg glass-control text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white font-semibold transition cursor-pointer"
             title="Rescan local Ollama models on port 11434"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-purple-300 ${ollamaHealth.checking ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-purple-700 dark:text-purple-300 ${ollamaHealth.checking ? 'animate-spin' : ''}`} />
             <span>Scan Models</span>
           </button>
 
@@ -469,8 +469,8 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
             onClick={() => setShowSettingsDrawer(prev => !prev)}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold transition cursor-pointer ${
               showSettingsDrawer
-                ? 'bg-purple-500/20 text-purple-200 border-purple-500/50'
-                : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
+                ? 'bg-purple-500/20 text-purple-800 dark:text-purple-200 border-purple-500/50'
+                : 'glass-control text-slate-700 dark:text-slate-200'
             }`}
             title="Configure Ollama URL, Context Length (num_ctx), and Custom Model Tag"
           >
@@ -483,8 +483,8 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
             onClick={() => setShowCacheInspector(prev => !prev)}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold transition cursor-pointer ${
               showCacheInspector
-                ? 'bg-amber-500/20 text-amber-200 border-amber-500/50'
-                : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-slate-700'
+                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-200 border-amber-500/50'
+                : 'glass-control text-amber-800 dark:text-amber-300'
             }`}
             title="Inspect the cached JSON + HTML + Prompt backing this local Q&A"
           >
@@ -496,10 +496,10 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
       </div>
 
       {/* MODEL + UNIFIED CACHE SWITCHER BAR */}
-      <div className="px-4 py-2.5 bg-slate-900/70 border-b border-slate-800/90 flex flex-wrap items-center justify-between gap-3">
+      <div className="glass-subpanel border-x-0 border-t-0 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         {/* Local Model Selector */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold text-purple-300 flex items-center gap-1">
+          <span className="text-[11px] font-bold text-purple-800 dark:text-purple-300 flex items-center gap-1">
             <Cpu className="w-3.5 h-3.5" />
             <span>Local Model:</span>
           </span>
@@ -514,15 +514,15 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                   localStorage.setItem(MODEL_STORAGE_KEY, val);
                 } catch {}
               }}
-              className="bg-slate-950 border border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
+              className="glass-control border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-800 dark:text-amber-300 focus:outline-none cursor-pointer"
             >
               {ollamaHealth.models.map(m => (
-                <option key={m} value={m} className="bg-slate-950 text-white">
+                <option key={m} value={m} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {m}
                 </option>
               ))}
               {!ollamaHealth.models.includes(selectedModel) && (
-                <option value={selectedModel} className="bg-slate-950 text-amber-300">
+                <option value={selectedModel} className="bg-white dark:bg-slate-900 text-amber-800 dark:text-amber-300">
                   {selectedModel} (configured)
                 </option>
               )}
@@ -538,11 +538,11 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                 } catch {}
               }}
               placeholder={PREFERRED_VEDIC_14B_MODEL}
-              className="bg-slate-950 border border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-300 w-64 focus:outline-none"
+              className="glass-control border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-800 dark:text-amber-300 w-64 focus:outline-none"
             />
           )}
 
-          <div className="inline-flex rounded-lg bg-slate-950 border border-slate-700 p-0.5">
+          <div className="glass-segmented inline-flex rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => {
@@ -552,7 +552,9 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                 } catch {}
               }}
               className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer transition flex items-center gap-1 ${
-                responseLanguage === 'en' ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                responseLanguage === 'en'
+                  ? 'bg-cyan-600 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               <Globe className="w-3 h-3" />
@@ -567,21 +569,23 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                 } catch {}
               }}
               className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer transition ${
-                responseLanguage === 'ta' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                responseLanguage === 'ta'
+                  ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               தமிழ்
             </button>
           </div>
 
-          <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono text-slate-400">
+          <span className="glass-control px-2 py-0.5 rounded text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
             ctx: {numCtx.toLocaleString()}
           </span>
         </div>
 
         {/* Cached Prediction Switcher */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1">
+          <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1">
             <Database className="w-3.5 h-3.5" />
             <span>Prediction Cache:</span>
           </span>
@@ -589,15 +593,15 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
             value={selectedCacheId}
             onChange={e => onSelectCachedPrediction(e.target.value)}
             disabled={isLoadingCacheEntry}
-            className="bg-slate-950 border border-amber-500/40 rounded-lg px-2.5 py-1 text-xs text-slate-200 max-w-xs sm:max-w-sm truncate focus:outline-none cursor-pointer"
+            className="glass-control border-amber-500/40 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200 max-w-xs sm:max-w-sm truncate focus:outline-none cursor-pointer"
           >
             {activeNarrative && (
-              <option value="__live__">
+              <option value="__live__" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                 Active Screen Report ({activeContext?.isMultiYearPrediction ? 'Multi-Year' : activeContext?.isComprehensiveMonthly ? 'Monthly' : 'House'})
               </option>
             )}
             {cachedEntries.map(entry => (
-              <option key={entry.cacheId} value={entry.cacheId}>
+              <option key={entry.cacheId} value={entry.cacheId} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                 [{entry.scope === 'multi_year' ? 'Yearly' : entry.scope === 'monthly' ? 'Month' : 'House'}] {entry.title} — {entry.modelUsed}
               </option>
             ))}
@@ -606,7 +610,7 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
           <button
             type="button"
             onClick={onRefreshCacheList}
-            className="px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] cursor-pointer"
+            className="glass-control px-2 py-1 rounded-lg text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-[11px] cursor-pointer"
             title="Refresh cached prediction JSON list from disk"
           >
             ↻
@@ -617,7 +621,7 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
               href={cacheHtmlUrl}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-500/40 font-semibold text-[11px]"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40 font-semibold text-[11px]"
               title="Open cached HTML report saved alongside JSON"
             >
               <FileCode className="w-3 h-3" />
@@ -630,9 +634,9 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
 
       {/* OPTIONAL SETTINGS DRAWER */}
       {showSettingsDrawer && (
-        <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-3 text-[11px]">
+        <div className="glass-subpanel border-x-0 border-t-0 px-4 py-3 grid grid-cols-1 sm:grid-cols-4 gap-3 text-[11px]">
           <div>
-            <label className="block text-slate-400 font-bold mb-1">Ollama Endpoint URL</label>
+            <label className="block text-slate-600 dark:text-slate-300 font-bold mb-1">Ollama Endpoint URL</label>
             <input
               type="text"
               value={ollamaEndpoint}
@@ -642,22 +646,22 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                   localStorage.setItem(ENDPOINT_STORAGE_KEY, e.target.value);
                 } catch {}
               }}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-amber-200 focus:outline-none focus:border-purple-400"
+              className="w-full glass-control rounded-lg px-2.5 py-1.5 font-mono text-amber-800 dark:text-amber-200 focus:outline-none focus:border-purple-400"
               placeholder="http://localhost:11434"
             />
           </div>
           <div>
-            <label className="block text-slate-400 font-bold mb-1">Custom Tag Override (e.g. qwen3:17b)</label>
+            <label className="block text-slate-600 dark:text-slate-300 font-bold mb-1">Custom Tag Override (e.g. qwen3:17b)</label>
             <input
               type="text"
               value={customModelOverride}
               onChange={e => setCustomModelOverride(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-white focus:outline-none focus:border-purple-400"
+              className="w-full glass-control rounded-lg px-2.5 py-1.5 font-mono text-slate-900 dark:text-white focus:outline-none focus:border-purple-400"
               placeholder={selectedModel}
             />
           </div>
           <div>
-            <label className="block text-slate-400 font-bold mb-1">Context Window (num_ctx)</label>
+            <label className="block text-slate-600 dark:text-slate-300 font-bold mb-1">Context Window (num_ctx)</label>
             <select
               value={numCtx}
               onChange={e => {
@@ -667,23 +671,23 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                   localStorage.setItem(CTX_STORAGE_KEY, String(v));
                 } catch {}
               }}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-emerald-300 focus:outline-none cursor-pointer"
+              className="w-full glass-control rounded-lg px-2.5 py-1.5 font-mono text-emerald-800 dark:text-emerald-300 focus:outline-none cursor-pointer"
             >
-              <option value={8192}>8,192 tokens (Faster)</option>
-              <option value={16384}>16,384 tokens (Recommended Q14B/Q17B)</option>
-              <option value={32768}>32,768 tokens (Deep Multi-Year)</option>
+              <option value={8192} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">8,192 tokens (Faster)</option>
+              <option value={16384} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">16,384 tokens (Recommended Q14B/Q17B)</option>
+              <option value={32768} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">32,768 tokens (Deep Multi-Year)</option>
             </select>
           </div>
           <div>
-            <label className="block text-slate-400 font-bold mb-1">Reasoning Temperature</label>
+            <label className="block text-slate-600 dark:text-slate-300 font-bold mb-1">Reasoning Temperature</label>
             <select
               value={temperature}
               onChange={e => setTemperature(parseFloat(e.target.value))}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-cyan-300 focus:outline-none cursor-pointer"
+              className="w-full glass-control rounded-lg px-2.5 py-1.5 font-mono text-cyan-800 dark:text-cyan-300 focus:outline-none cursor-pointer"
             >
-              <option value={0.2}>0.20 — Strict Astrological Precision</option>
-              <option value={0.3}>0.30 — Balanced Advisory (Default)</option>
-              <option value={0.45}>0.45 — Nuanced Reflective Synthesis</option>
+              <option value={0.2} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">0.20 — Strict Astrological Precision</option>
+              <option value={0.3} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">0.30 — Balanced Advisory (Default)</option>
+              <option value={0.45} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">0.45 — Nuanced Reflective Synthesis</option>
             </select>
           </div>
         </div>
@@ -708,20 +712,20 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
         };
 
         return (
-          <div className="px-4 py-3 bg-slate-950/95 border-b border-amber-500/30 space-y-2.5 text-[11px]">
+          <div className="glass-subpanel border-x-0 border-t-0 border-amber-500/30 px-4 py-3 space-y-2.5 text-[11px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-amber-300">
+                <span className="font-bold text-amber-800 dark:text-amber-300">
                   Cached Context Payload Fed to {effectiveModel}
                 </span>
-                <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-0.5">
+                <div className="glass-segmented flex items-center gap-1 rounded-lg p-0.5">
                   <button
                     type="button"
                     onClick={() => setCacheInspectorTab('pack')}
                     className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold cursor-pointer transition ${
                       cacheInspectorTab === 'pack'
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
+                        ? 'glass-btn-primary text-slate-950'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Prompt + Context Pack
@@ -731,8 +735,8 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                     onClick={() => setCacheInspectorTab('json')}
                     className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold cursor-pointer transition ${
                       cacheInspectorTab === 'json'
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
+                        ? 'glass-btn-primary text-slate-950'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     Complete Cached JSON ({(fullCachedJsonText.length / 1024).toFixed(1)} KB)
@@ -743,20 +747,20 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopyMessage('cache_json_full', fullCachedJsonText)}
-                  className="flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-300 text-[10.5px] font-bold cursor-pointer"
+                  className="glass-control flex items-center gap-1 px-2 py-1 rounded text-emerald-800 dark:text-emerald-300 text-[10.5px] font-bold cursor-pointer"
                 >
-                  {copiedId === 'cache_json_full' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  {copiedId === 'cache_json_full' ? <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3 h-3" />}
                   <span>{copiedId === 'cache_json_full' ? 'Copied JSON' : 'Copy Full JSON'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleDownloadCacheJson}
-                  className="flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-[10.5px] font-bold cursor-pointer"
+                  className="glass-control flex items-center gap-1 px-2 py-1 rounded text-amber-800 dark:text-amber-300 text-[10.5px] font-bold cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
                   <span>Download JSON</span>
                 </button>
-                <span className="text-slate-400 font-mono">
+                <span className="text-slate-600 dark:text-slate-400 font-mono">
                   {activeCacheEntry?.cacheId ? `ID: ${activeCacheEntry.cacheId}` : 'Live In-Memory Report'}
                 </span>
               </div>
@@ -765,18 +769,18 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
             {cacheInspectorTab === 'pack' ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 <div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                  <span className="text-[10px] font-bold uppercase text-slate-600 dark:text-slate-400 block mb-1">
                     Original Prompt Sent to Cloud/Report Engine ({cachePromptPreview.length} chars)
                   </span>
-                  <pre className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 font-mono text-[10.5px] text-slate-300 max-h-48 overflow-y-auto whitespace-pre-wrap">
+                  <pre className="bg-slate-900/95 dark:bg-black/70 border border-slate-700/60 rounded-lg p-2.5 font-mono text-[10.5px] text-slate-100 dark:text-slate-300 max-h-48 overflow-y-auto whitespace-pre-wrap">
                     {cachePromptPreview || 'Prompt reference unavailable for heuristic fallback report.'}
                   </pre>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                  <span className="text-[10px] font-bold uppercase text-slate-600 dark:text-slate-400 block mb-1">
                     Compact Cached JSON + Transit Pack Preview
                   </span>
-                  <pre className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 font-mono text-[10.5px] text-emerald-200/90 max-h-48 overflow-y-auto whitespace-pre-wrap">
+                  <pre className="bg-slate-900/95 dark:bg-black/70 border border-slate-700/60 rounded-lg p-2.5 font-mono text-[10.5px] text-emerald-200 max-h-48 overflow-y-auto whitespace-pre-wrap">
                     {buildCompactReportContextPack(activeContext, activeNarrative, questionInput || 'general overview', {
                       promptSent: cachePromptPreview,
                       cacheTitle: activeCacheEntry?.title
@@ -786,10 +790,10 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
               </div>
             ) : (
               <div>
-                <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                <span className="text-[10px] font-bold uppercase text-slate-600 dark:text-slate-400 block mb-1">
                   Complete Cached JSON (Browser Cache + Disk — promptSent + context + eventManufacturingSuperset + narrative)
                 </span>
-                <pre className="bg-slate-900 border border-slate-800 rounded-lg p-2.5 font-mono text-[10.5px] text-cyan-200/90 max-h-72 overflow-y-auto whitespace-pre-wrap">
+                <pre className="bg-slate-900/95 dark:bg-black/70 border border-slate-700/60 rounded-lg p-2.5 font-mono text-[10.5px] text-cyan-200 max-h-72 overflow-y-auto whitespace-pre-wrap">
                   {fullCachedJsonText}
                 </pre>
               </div>
@@ -801,11 +805,11 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
       {/* BODY: DYNAMIC PREDICTION-DRIVEN CARDS + FREE-FORM QUESTION BOX + CHAT THREAD */}
       <div className="p-4 space-y-4">
         {!activeNarrative ? (
-          <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-300 flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="glass-subpanel p-4 rounded-xl text-slate-700 dark:text-slate-300 flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-amber-300">Select a Cached Prediction JSON Above or Generate a Report First</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
+              <p className="font-bold text-amber-800 dark:text-amber-300">Select a Cached Prediction JSON Above or Generate a Report First</p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                 Once a Monthly or Yearly report is generated or loaded from the cache dropdown, contextual question cards tailored to that prediction will appear here automatically.
               </p>
             </div>
@@ -816,11 +820,11 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
             {dynamicCards.length > 0 && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
-                    <Compass className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-purple-800 dark:text-purple-300 flex items-center gap-1.5">
+                    <Compass className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     <span>Relevant Follow-Up Questions From This Prediction (Click to Pre-Fill &amp; Personalize)</span>
                   </span>
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-[10px] text-slate-600 dark:text-slate-400">
                     Clicking fills the box below so you can add your real backstory before sending
                   </span>
                 </div>
@@ -830,18 +834,18 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                       key={card.id}
                       type="button"
                       onClick={() => handleSelectSuggestionCard(card)}
-                      className="text-left p-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-700/80 hover:border-purple-400/60 transition group cursor-pointer space-y-1 shadow-sm"
+                      className="glass-subpanel text-left p-2.5 rounded-xl hover:border-purple-500/60 dark:hover:border-purple-400/60 transition group cursor-pointer space-y-1"
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-bold text-amber-300 truncate">
+                        <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 truncate">
                           {card.badge}
                         </span>
-                        <Sparkles className="w-3 h-3 text-purple-400 opacity-60 group-hover:opacity-100 shrink-0" />
+                        <Sparkles className="w-3 h-3 text-purple-600 dark:text-purple-400 opacity-60 group-hover:opacity-100 shrink-0" />
                       </div>
-                      <div className="text-[11.5px] font-bold text-white leading-snug group-hover:text-purple-200">
+                      <div className="text-[11.5px] font-bold text-slate-900 dark:text-white leading-snug group-hover:text-purple-800 dark:group-hover:text-purple-200">
                         {card.title}
                       </div>
-                      <p className="text-[10px] text-slate-400 leading-snug line-clamp-2">
+                      <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug line-clamp-2">
                         {card.reasoningTag}
                       </p>
                     </button>
@@ -852,39 +856,39 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
 
             {/* CONVERSATION THREAD */}
             {messages.length > 0 && (
-              <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1 rounded-xl bg-slate-950/70 border border-slate-800/90 p-3">
+              <div className="glass-subpanel space-y-3 max-h-[460px] overflow-y-auto pr-1 rounded-xl p-3">
                 {messages.map(msg => (
                   <div
                     key={msg.id}
                     className={`rounded-xl p-3 border ${
                       msg.role === 'user'
-                        ? 'bg-purple-950/35 border-purple-500/40 ml-4 sm:ml-10'
+                        ? 'bg-purple-500/15 dark:bg-purple-950/35 border-purple-500/40 ml-4 sm:ml-10'
                         : msg.isOfflineFallback
-                        ? 'bg-amber-950/20 border-amber-500/40 mr-2 sm:mr-6'
-                        : 'bg-slate-900/95 border-slate-700/80 mr-2 sm:mr-6'
+                        ? 'bg-amber-500/15 dark:bg-amber-950/25 border-amber-500/40 mr-2 sm:mr-6'
+                        : 'glass-panel mr-2 sm:mr-6'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                       <div className="flex items-center gap-1.5 text-[10.5px] font-bold">
                         {msg.role === 'user' ? (
-                          <span className="text-purple-300 flex items-center gap-1">
+                          <span className="text-purple-800 dark:text-purple-300 flex items-center gap-1">
                             <MessageSquare className="w-3 h-3" />
                             <span>Your Specific Question</span>
                           </span>
                         ) : (
-                          <span className="text-emerald-300 flex items-center gap-1">
+                          <span className="text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
                             <Bot className="w-3.5 h-3.5" />
                             <span>{msg.modelUsed || effectiveModel}</span>
                           </span>
                         )}
-                        <span className="text-slate-500 font-mono font-normal">{msg.timestamp}</span>
+                        <span className="text-slate-600 dark:text-slate-400 font-mono font-normal tabular-nums">{msg.timestamp}</span>
                         {msg.durationMs !== undefined && (
-                          <span className="text-slate-500 font-mono font-normal">
+                          <span className="text-slate-600 dark:text-slate-400 font-mono font-normal tabular-nums">
                             • {(msg.durationMs / 1000).toFixed(1)}s
                           </span>
                         )}
                         {msg.evalCount !== undefined && (
-                          <span className="text-slate-500 font-mono font-normal">
+                          <span className="text-slate-600 dark:text-slate-400 font-mono font-normal tabular-nums">
                             • {msg.evalCount} tok
                           </span>
                         )}
@@ -894,16 +898,16 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopyMessage(msg.id, msg.text)}
-                          className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/80 cursor-pointer"
+                          className="glass-control flex items-center gap-1 text-[10px] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded cursor-pointer"
                         >
-                          {copiedId === msg.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          {copiedId === msg.id ? <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3 h-3" />}
                           <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
                         </button>
                       )}
                     </div>
 
                     {msg.role === 'user' ? (
-                      <p className="text-xs sm:text-[13px] text-white whitespace-pre-wrap leading-relaxed">
+                      <p className="text-xs sm:text-[13px] text-slate-900 dark:text-white whitespace-pre-wrap leading-relaxed">
                         {msg.text}
                       </p>
                     ) : (
@@ -913,9 +917,9 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                 ))}
 
                 {isAsking && (
-                  <div className="rounded-xl p-3 bg-slate-900/90 border border-purple-500/40 flex flex-wrap items-center justify-between gap-2.5 text-purple-200 mr-6">
+                  <div className="glass-panel rounded-xl p-3 border-purple-500/40 flex flex-wrap items-center justify-between gap-2.5 text-purple-800 dark:text-purple-200 mr-6">
                     <div className="flex items-center gap-2.5">
-                      <RefreshCw className="w-4 h-4 text-purple-400 animate-spin" />
+                      <RefreshCw className="w-4 h-4 text-purple-600 dark:text-purple-400 animate-spin" />
                       <span className="text-xs font-mono">
                         Consulting local model <strong>{effectiveModel}</strong> against cached prediction JSON &amp; ephemeris windows...
                       </span>
@@ -923,7 +927,7 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                     <button
                       type="button"
                       onClick={handleCancelAsking}
-                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                       <span>Cancel Request</span>
@@ -937,8 +941,8 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
             {/* FREE-FORM QUESTION COMPOSER */}
             <form onSubmit={handleAskPrivateLLM} className="space-y-2">
               <div className="flex items-center justify-between text-[11px]">
-                <label className="font-bold text-white flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-emerald-400" />
+                <label className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   <span>Ask Your Specific Personal Question Privately (stays 100% on your machine):</span>
                 </label>
                 {messages.length > 0 && (
@@ -946,15 +950,15 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                     <button
                       type="button"
                       onClick={handleDownloadTranscript}
-                      className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10.5px] cursor-pointer"
+                      className="glass-control flex items-center gap-1 px-2 py-0.5 rounded text-slate-700 dark:text-slate-200 text-[10.5px] cursor-pointer"
                     >
-                      <Download className="w-3 h-3 text-amber-400" />
+                      <Download className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                       <span>Save Q&amp;A (.md)</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setMessages([])}
-                      className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-rose-300 text-[10.5px] cursor-pointer"
+                      className="glass-control flex items-center gap-1 px-2 py-0.5 rounded text-rose-700 dark:text-rose-300 text-[10.5px] cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>Clear</span>
@@ -975,19 +979,19 @@ export const PrivateReportCopilot: React.FC<PrivateReportCopilotProps> = ({
                   }
                 }}
                 placeholder="Type anything specific — e.g., During [past period] I met someone and [what happened] — based on Venus Direct, Neecha Bhanga, and the relationship predictions above, will things clear up here or should I move on?"
-                className="w-full rounded-xl bg-slate-900 border border-purple-500/40 focus:border-amber-400 p-3 text-xs sm:text-[13px] text-white placeholder:text-slate-500 focus:outline-none resize-y leading-relaxed shadow-inner"
+                className="w-full glass-control rounded-xl border-purple-500/40 focus:border-amber-500 p-3 text-xs sm:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none resize-y leading-relaxed"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10.5px] text-slate-400">
-                  Engine: <strong className="text-amber-300 font-mono">{effectiveModel}</strong> &bull; Endpoint: <code className="text-slate-300">{ollamaEndpoint}</code> &bull; Press <kbd className="px-1 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px]">Ctrl+Enter</kbd> to send
+                <span className="text-[10.5px] text-slate-600 dark:text-slate-400">
+                  Engine: <strong className="text-amber-800 dark:text-amber-300 font-mono">{effectiveModel}</strong> &bull; Endpoint: <code className="text-slate-800 dark:text-slate-200">{ollamaEndpoint}</code> &bull; Press <kbd className="glass-control px-1 py-0.5 rounded text-[10px]">Ctrl+Enter</kbd> to send
                 </span>
                 <div className="flex items-center gap-2">
                   {isAsking && (
                     <button
                       type="button"
                       onClick={handleCancelAsking}
-                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs cursor-pointer transition"
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-xs cursor-pointer transition"
                     >
                       <X className="w-3.5 h-3.5" />
                       <span>Cancel Request</span>

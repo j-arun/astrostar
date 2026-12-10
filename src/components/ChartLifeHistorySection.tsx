@@ -51,7 +51,7 @@ interface ChartLifeHistorySectionProps {
   onContextReady?: (ctx: LifeHistoryComputedContext) => void;
 }
 
-function renderDarkMarkdown(md: string): React.ReactNode {
+function renderGlassMarkdown(md: string): React.ReactNode {
   const lines = md.split('\n');
   const elements: React.ReactNode[] = [];
   let i = 0;
@@ -61,14 +61,17 @@ function renderDarkMarkdown(md: string): React.ReactNode {
     return parts.map((part, idx) => {
       if (part.startsWith('**') && part.endsWith('**')) {
         return (
-          <strong key={idx} className="text-white font-semibold">
+          <strong key={idx} className="text-slate-900 dark:text-white font-semibold">
             {part.slice(2, -2)}
           </strong>
         );
       }
       if (part.startsWith('`') && part.endsWith('`')) {
         return (
-          <code key={idx} className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 text-xs font-mono">
+          <code
+            key={idx}
+            className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-white/10 text-amber-800 dark:text-amber-300 text-xs font-mono"
+          >
             {part.slice(1, -1)}
           </code>
         );
@@ -96,22 +99,22 @@ function renderDarkMarkdown(md: string): React.ReactNode {
       const header = rows[0] || [];
       const body = rows.slice(1);
       elements.push(
-        <div key={`tbl-${i}`} className="overflow-x-auto my-3 rounded-xl border border-slate-800">
+        <div key={`tbl-${i}`} className="glass-table-wrap overflow-x-auto my-3 rounded-xl">
           <table className="w-full text-xs text-left border-collapse">
-            <thead className="bg-slate-900 text-amber-300 border-b border-slate-800">
+            <thead className="glass-thead text-amber-800 dark:text-amber-300">
               <tr>
                 {header.map((h, cIdx) => (
-                  <th key={cIdx} className="px-3 py-2 font-bold whitespace-nowrap">
+                  <th key={cIdx} className="px-3.5 py-2.5 font-bold whitespace-nowrap">
                     {renderInline(h)}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70 bg-slate-950/60">
+            <tbody className="glass-tbody">
               {body.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-slate-900/50">
+                <tr key={rIdx}>
                   {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-slate-300 align-top">
+                    <td key={cIdx} className="px-3.5 py-2.5 text-slate-700 dark:text-slate-200 align-top">
                       {renderInline(cell)}
                     </td>
                   ))}
@@ -128,7 +131,7 @@ function renderDarkMarkdown(md: string): React.ReactNode {
       elements.push(
         <h4
           key={`h3-${i}`}
-          className="text-sm sm:text-base font-bold text-amber-300 mt-5 mb-2 border-b border-slate-800 pb-1"
+          className="text-sm sm:text-base font-bold text-amber-800 dark:text-amber-300 mt-5 mb-2 border-b border-slate-300/60 dark:border-white/10 pb-1"
         >
           {renderInline(trimmed.slice(4))}
         </h4>
@@ -138,7 +141,7 @@ function renderDarkMarkdown(md: string): React.ReactNode {
     }
     if (trimmed.startsWith('## ')) {
       elements.push(
-        <h3 key={`h2-${i}`} className="text-base font-bold text-white mt-5 mb-2">
+        <h3 key={`h2-${i}`} className="text-base font-bold text-slate-900 dark:text-white mt-5 mb-2">
           {renderInline(trimmed.slice(3))}
         </h3>
       );
@@ -147,7 +150,7 @@ function renderDarkMarkdown(md: string): React.ReactNode {
     }
     if (trimmed.startsWith('# ')) {
       elements.push(
-        <h2 key={`h1-${i}`} className="text-lg font-extrabold text-amber-300 mt-4 mb-2">
+        <h2 key={`h1-${i}`} className="text-lg font-extrabold text-amber-800 dark:text-amber-300 mt-4 mb-2">
           {renderInline(trimmed.slice(2))}
         </h2>
       );
@@ -161,7 +164,7 @@ function renderDarkMarkdown(md: string): React.ReactNode {
         i++;
       }
       elements.push(
-        <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1.5 my-2 text-xs sm:text-sm text-slate-300">
+        <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1.5 my-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
           {items.map((it, idx) => (
             <li key={idx} className="leading-relaxed">
               {renderInline(it)}
@@ -173,7 +176,7 @@ function renderDarkMarkdown(md: string): React.ReactNode {
     }
 
     elements.push(
-      <p key={`p-${i}`} className="text-xs sm:text-sm text-slate-300 leading-relaxed my-2">
+      <p key={`p-${i}`} className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed my-2">
         {renderInline(trimmed)}
       </p>
     );
@@ -377,40 +380,40 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   const effectivePromptTokens = Math.round(effectivePromptChars / 4);
 
   const pillars: Array<{ id: NatalAspectId; title: string; icon: React.ComponentType<{ className?: string }>; color: string }> = [
-    { id: 'family', title: 'Family Life', icon: Users, color: 'text-purple-400' },
-    { id: 'career', title: 'Career', icon: Briefcase, color: 'text-cyan-400' },
-    { id: 'health', title: 'Health', icon: Activity, color: 'text-emerald-400' },
-    { id: 'love', title: 'Love & Romance', icon: Heart, color: 'text-rose-400' },
-    { id: 'finance', title: 'Income & Finance', icon: Wallet, color: 'text-amber-400' }
+    { id: 'family', title: 'Family Life', icon: Users, color: 'text-purple-700 dark:text-purple-300' },
+    { id: 'career', title: 'Career', icon: Briefcase, color: 'text-cyan-700 dark:text-cyan-300' },
+    { id: 'health', title: 'Health', icon: Activity, color: 'text-emerald-700 dark:text-emerald-300' },
+    { id: 'love', title: 'Love & Romance', icon: Heart, color: 'text-rose-700 dark:text-rose-300' },
+    { id: 'finance', title: 'Income & Finance', icon: Wallet, color: 'text-amber-700 dark:text-amber-300' }
   ];
 
   return (
-    <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl transition-all">
+    <div className="glass-panel rounded-2xl overflow-hidden transition-all">
       {/* Header */}
       <div
         onClick={onToggleExpand}
-        className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-slate-800/40 border-b border-slate-800 select-none"
+        className="glass-header-slab p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none"
       >
         <div className="flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-amber-400" />
-          <h4 className="text-sm font-bold text-white">
+          <BookOpen className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+          <h4 className="text-sm font-bold text-slate-900 dark:text-white">
             5. Complete Life History &amp; Life Overview PDF (Gemini &amp; Fable)
           </h4>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {geminiReport?.success && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+            <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
               Gemini Ready
             </span>
           )}
           {fableReport?.success && (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+            <span className="text-[11px] font-bold text-purple-800 dark:text-purple-300">
               Fable Ready
             </span>
           )}
           <button
             type="button"
-            className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
+            className="glass-control p-1.5 rounded-lg text-slate-700 dark:text-slate-300 transition cursor-pointer"
             title={expanded ? 'Minimize Life History' : 'Expand Life History'}
           >
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -422,12 +425,12 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
         <div className="p-4 sm:p-5 space-y-5">
           {/* 5-Pillar Natal Summary + Life Lifeline Preview */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+            <div className="lg:col-span-7 glass-subpanel rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-300/60 dark:border-white/10 pb-2">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                   5 Core Life History Pillars (Chart Baseline)
                 </span>
-                <span className="text-[11px] font-mono text-slate-400">
+                <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
                   D1 + D9 + Vargas + SAV + Shadbala
                 </span>
               </div>
@@ -438,18 +441,18 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   return (
                     <div
                       key={p.id}
-                      className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 flex items-start justify-between gap-2"
+                      className="glass-control rounded-xl p-2.5 flex items-start justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                           <Icon className={`w-3.5 h-3.5 shrink-0 ${p.color}`} />
                           <span>{p.title}</span>
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5 truncate" title={base.verdict}>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate" title={base.verdict}>
                           {base.verdict}
                         </div>
                       </div>
-                      <span className="text-xs font-mono font-bold text-amber-300 bg-slate-950 px-2 py-0.5 rounded border border-slate-800 shrink-0">
+                      <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 tabular-nums shrink-0">
                         {base.score}%
                       </span>
                     </div>
@@ -458,12 +461,12 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
               </div>
             </div>
 
-            <div className="lg:col-span-5 bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+            <div className="lg:col-span-5 glass-subpanel rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-300/60 dark:border-white/10 pb-2">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
                   Life Lifeline (Vimshottari Spine)
                 </span>
-                <span className="text-[11px] font-mono text-amber-400">
+                <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300 tabular-nums">
                   {computedContext.dashaTree.length} Mahadashas
                 </span>
               </div>
@@ -477,20 +480,20 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                       key={md.index}
                       className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
                         isActive
-                          ? 'bg-amber-500/15 border-amber-500/50 text-amber-200'
+                          ? 'bg-amber-500/15 border-amber-500/50 text-amber-900 dark:text-amber-200'
                           : isPast
-                          ? 'bg-slate-900/50 border-slate-800/80 text-slate-400'
-                          : 'bg-slate-900/80 border-slate-800 text-slate-200'
+                          ? 'bg-black/5 dark:bg-white/5 border-slate-300/40 dark:border-white/10 text-slate-500 dark:text-slate-400'
+                          : 'glass-control text-slate-800 dark:text-slate-200'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono font-bold text-amber-400 shrink-0">MD{md.index}</span>
+                        <span className="font-mono font-bold text-amber-700 dark:text-amber-400 shrink-0 tabular-nums">MD{md.index}</span>
                         <span className="font-semibold truncate">{md.cleanMdLord}</span>
-                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-950/80 text-slate-400 border border-slate-800 shrink-0">
-                          {getLifeStageTag(idx, computedContext.dashaTree.length)}
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+                          · {getLifeStageTag(idx, computedContext.dashaTree.length)}
                         </span>
                       </div>
-                      <span className="font-mono text-[10px] shrink-0">
+                      <span className="font-mono text-[10px] shrink-0 tabular-nums">
                         {md.startDate.slice(0, 4)}–{md.endDate.slice(0, 4)}
                       </span>
                     </div>
@@ -501,14 +504,14 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
           </div>
 
           {/* Separate Manual Trigger Bar (Never Automatic, Never Simultaneous) */}
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="glass-subpanel rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h5 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-400" />
+                <h5 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-700 dark:text-amber-300" />
                   <span>Generate Complete Life History (Run Separately on User Trigger)</span>
                 </h5>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                   Sends full D1 &amp; D9 charts, 11-body placements, Vargas, SAV/BAV, Shadbala, Yogas &amp; Vimshottari life lifeline to the selected LLM to write Family, Career, Health, Love/Marriage &amp; Income/Revenue Streams.
                 </p>
               </div>
@@ -516,54 +519,54 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 <button
                   type="button"
                   onClick={() => handleCopyPrompt('main', effectiveSystemPrompt, effectiveUserPrompt)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition whitespace-nowrap shrink-0 ${
                     copiedPromptTarget === 'main'
-                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                      : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300'
+                      : 'glass-control text-slate-800 dark:text-slate-200 hover:brightness-105'
                   }`}
                   title="Copy the full system instruction & natal prompt used for Life History generation"
                 >
                   {copiedPromptTarget === 'main' ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-amber-400" />
+                    <Copy className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
                   )}
                   <span>{copiedPromptTarget === 'main' ? 'Prompt Copied!' : 'Copy Prompt'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowPromptDrawer(!showPromptDrawer)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 cursor-pointer transition"
+                  className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs text-slate-800 dark:text-slate-200 cursor-pointer transition whitespace-nowrap shrink-0"
                   title="Inspect the exact prompt sent to Gemini / Fable"
                 >
                   {showPromptDrawer ? (
-                    <EyeOff className="w-3.5 h-3.5 text-cyan-400" />
+                    <EyeOff className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
                   ) : (
-                    <Eye className="w-3.5 h-3.5 text-cyan-400" />
+                    <Eye className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
                   )}
                   <span>{showPromptDrawer ? 'Hide Prompt' : 'View Prompt'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowApiKeys(!showApiKeys)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 cursor-pointer transition"
+                  className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs text-slate-800 dark:text-slate-200 cursor-pointer transition whitespace-nowrap shrink-0"
                 >
-                  <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                  <KeyRound className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
                   <span>API Keys</span>
                 </button>
               </div>
             </div>
 
             {showPromptDrawer && (
-              <div className="p-3 rounded-lg bg-slate-900/95 border border-cyan-500/30 space-y-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                  <div className="flex items-center gap-2 text-[11px] text-cyan-300 font-semibold">
+              <div className="glass-control p-3 rounded-xl space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-white/10 pb-2">
+                  <div className="flex items-center gap-2 text-[11px] text-cyan-800 dark:text-cyan-300 font-semibold">
                     <span>
                       {activeReport?.success && activeReport.promptUsed
                         ? `Saved Generation Prompt (${activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'})`
                         : 'Full Generation Prompt (System Instruction + Natal Lifeline Prompt)'}
                     </span>
-                    <span className="font-mono text-slate-400">
+                    <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                       ({effectivePromptChars.toLocaleString()} chars &bull; ~
                       {effectivePromptTokens.toLocaleString()} tokens)
                     </span>
@@ -571,26 +574,26 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   <button
                     type="button"
                     onClick={() => handleCopyPrompt('main', effectiveSystemPrompt, effectiveUserPrompt)}
-                    className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold cursor-pointer"
+                    className="glass-control flex items-center gap-1 px-2.5 py-1 rounded-lg text-slate-800 dark:text-slate-200 text-[11px] font-semibold cursor-pointer"
                   >
                     {copiedPromptTarget === 'main' ? (
-                      <Check className="w-3 h-3 text-emerald-400" />
+                      <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <Copy className="w-3 h-3 text-amber-400" />
+                      <Copy className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                     )}
                     <span>{copiedPromptTarget === 'main' ? 'Copied' : 'Copy Full Prompt'}</span>
                   </button>
                 </div>
-                <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-300 bg-slate-950 p-3 rounded-lg border border-slate-800">
+                <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-800 dark:text-slate-200 bg-white/60 dark:bg-slate-950/60 p-3 rounded-lg border border-slate-300/60 dark:border-white/10">
                   {effectivePromptFullText}
                 </pre>
               </div>
             )}
 
             {showApiKeys && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
+              <div className="glass-control grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-xl text-xs">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-amber-300 block">
+                  <label className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 block">
                     Google Gemini API Key (Optional if set in .env)
                   </label>
                   <input
@@ -604,11 +607,11 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                       } catch {}
                     }}
                     placeholder="AIza..."
-                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                    className="glass-control w-full rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-400"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-purple-300 block">
+                  <label className="text-[11px] font-semibold text-purple-800 dark:text-purple-300 block">
                     Anthropic Claude / Fable API Key (Optional if set in .env)
                   </label>
                   <input
@@ -622,7 +625,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                       } catch {}
                     }}
                     placeholder="sk-ant-..."
-                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-purple-400"
+                    className="glass-control w-full rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-purple-400"
                   />
                 </div>
               </div>
@@ -635,7 +638,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 value={customFocusNote}
                 onChange={e => setCustomFocusNote(e.target.value)}
                 placeholder="Optional extra focus note (e.g., Emphasize middle-life business revenue streams or marriage timing)..."
-                className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
+                className="glass-control w-full rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
               />
             </div>
 
@@ -651,18 +654,18 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                       ? `Already generated and saved for ${personId} (one-time per profile)`
                       : 'Run Gemini Life History generation once for this profile'
                   }
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow ${
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow whitespace-nowrap shrink-0 ${
                     isGeminiLocked
-                      ? 'bg-emerald-950/40 text-emerald-400/80 border border-emerald-500/30 cursor-not-allowed'
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 cursor-not-allowed'
                       : runningProvider !== null || isLoadingSavedReports
-                      ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'
+                      ? 'glass-control text-slate-400 cursor-not-allowed'
+                      : 'glass-btn-primary text-slate-950 cursor-pointer'
                   }`}
                 >
                   {runningProvider === 'gemini_pro' ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isGeminiLocked ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   ) : (
                     <Sparkles className="w-4 h-4" />
                   )}
@@ -684,18 +687,18 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                       ? `Already generated and saved for ${personId} (one-time per profile)`
                       : 'Run Fable Life History generation once for this profile'
                   }
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow ${
+                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow whitespace-nowrap shrink-0 ${
                     isFableLocked
-                      ? 'bg-emerald-950/40 text-emerald-400/80 border border-emerald-500/30 cursor-not-allowed'
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 cursor-not-allowed'
                       : runningProvider !== null || isLoadingSavedReports
-                      ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                      : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer'
+                      ? 'glass-control text-slate-400 cursor-not-allowed'
+                      : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer border-t border-purple-300/40'
                   }`}
                 >
                   {runningProvider === 'claude_fable' ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isFableLocked ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   ) : (
                     <ScrollText className="w-4 h-4" />
                   )}
@@ -712,7 +715,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   <button
                     type="button"
                     onClick={handleCancelRun}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-semibold cursor-pointer transition"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-800 dark:text-rose-200 border border-rose-500/40 text-xs font-semibold cursor-pointer transition"
                   >
                     <XCircle className="w-3.5 h-3.5" />
                     <span>Cancel</span>
@@ -726,7 +729,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   <button
                     type="button"
                     onClick={() => handleDownloadProviderPdf('both')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition shadow"
                     title="Download Combined Overview PDF (Overview + Charts + Placements + Gemini & Fable)"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -738,8 +741,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
           </div>
 
           {/* Provider Output Tabs (Separate Views for Gemini & Fable) */}
-          <div className="bg-slate-950/90 border border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="glass-subpanel rounded-2xl overflow-hidden">
+            <div className="glass-header-slab px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -747,10 +750,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                     userPickedTabRef.current = true;
                     setActiveProviderTab('gemini_pro');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     activeProviderTab === 'gemini_pro'
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'bg-slate-800 text-slate-300 hover:text-white'
+                      ? 'glass-nav-active text-white dark:text-amber-100'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
                   <span>Gemini Life History</span>
@@ -762,10 +765,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                     userPickedTabRef.current = true;
                     setActiveProviderTab('claude_fable');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     activeProviderTab === 'claude_fable'
-                      ? 'bg-purple-600 text-white'
-                      : 'bg-slate-800 text-slate-300 hover:text-white'
+                      ? 'bg-purple-600 text-white shadow'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
                   <span>Fable Life History</span>
@@ -777,7 +780,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 <button
                   type="button"
                   onClick={() => handleDownloadProviderPdf(activeProviderTab)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer transition"
+                  className="glass-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-950 text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
                   title="Download Complete Life History & Overview PDF"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -791,26 +794,26 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
             <div className="p-4 sm:p-5">
               {runningProvider === activeProviderTab ? (
                 <div className="py-10 flex flex-col items-center justify-center text-center space-y-3">
-                  <Loader2 className="w-7 h-7 text-amber-400 animate-spin" />
-                  <div className="text-sm font-semibold text-white">
+                  <Loader2 className="w-7 h-7 text-amber-600 dark:text-amber-400 animate-spin" />
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
                     Generating Complete Life History via{' '}
                     {activeProviderTab === 'gemini_pro' ? 'Google Gemini Pro' : 'Claude Fable 5.1'}...
                   </div>
-                  <p className="text-xs text-slate-400 max-w-lg">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 max-w-lg">
                     Analyzing D1, D9, Divisional Vargas, SAV/BAV, Shadbala, Yogas, and the full Vimshottari Mahadasha spine across early, middle, and later life.
                   </p>
                 </div>
               ) : activeReport ? (
                 activeReport.success ? (
                   <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-300/60 dark:border-white/10 text-[11px] text-slate-600 dark:text-slate-400">
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="font-semibold text-emerald-400 flex items-center gap-1">
+                        <span className="font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>Completed</span>
                         </span>
                         <span
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-medium"
+                          className="inline-flex items-center gap-1 text-emerald-800 dark:text-emerald-300 font-medium"
                           title={`Stored with profile ${personId} in data/life_histories/${personId.toUpperCase()}.json`}
                         >
                           <HardDrive className="w-3 h-3" />
@@ -826,15 +829,15 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                               : ''}
                           </span>
                         </span>
-                        <span className="font-mono text-slate-300">Model: {activeReport.modelUsed}</span>
-                        <span className="flex items-center gap-1">
+                        <span className="font-mono text-slate-700 dark:text-slate-300">Model: {activeReport.modelUsed}</span>
+                        <span className="flex items-center gap-1 tabular-nums">
                           <Clock className="w-3 h-3" />
                           {(activeReport.executionTimeMs / 1000).toFixed(1)}s
                         </span>
                       </div>
                       <div className="flex items-center gap-2 flex-wrap">
                         {activeReport.tokenTelemetry && (
-                          <span className="font-mono text-slate-400">
+                          <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                             {activeReport.tokenTelemetry.inputTokens.toLocaleString()} in /{' '}
                             {activeReport.tokenTelemetry.outputTokens.toLocaleString()} out tokens
                           </span>
@@ -848,52 +851,52 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                               activeReport.promptUsed
                             )
                           }
-                          className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-semibold cursor-pointer transition ${
+                          className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
                             copiedPromptTarget === 'report'
-                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                              : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-800 dark:text-emerald-300'
+                              : 'glass-control text-slate-800 dark:text-slate-200'
                           }`}
                           title="Copy the exact prompt used for this saved generation"
                         >
                           {copiedPromptTarget === 'report' ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <Copy className="w-3 h-3 text-amber-400" />
+                            <Copy className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                           )}
                           <span>{copiedPromptTarget === 'report' ? 'Prompt Copied!' : 'Copy Prompt Used'}</span>
                         </button>
                       </div>
                     </div>
                     <div className="max-h-[680px] overflow-y-auto pr-2">
-                      {renderDarkMarkdown(activeReport.answerMarkdown)}
+                      {renderGlassMarkdown(activeReport.answerMarkdown)}
                     </div>
                   </div>
                 ) : (
-                  <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5">
-                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <div className="font-bold">
                         {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'} Synthesis Failed
                       </div>
-                      <div className="text-rose-300/90">{activeReport.error || 'Unknown error occurred.'}</div>
+                      <div className="text-rose-700 dark:text-rose-300/90">{activeReport.error || 'Unknown error occurred.'}</div>
                     </div>
                   </div>
                 )
               ) : (
-                <div className="py-8 text-center space-y-2 text-slate-400">
-                  <div className="text-xs font-semibold text-slate-200">
+                <div className="py-8 text-center space-y-2 text-slate-600 dark:text-slate-400">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     No {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'} Life History generated yet for{' '}
-                    <span className="text-amber-300 font-mono">{personId}</span>.
+                    <span className="text-amber-700 dark:text-amber-300 font-mono">{personId}</span>.
                   </div>
                   <p className="text-[11px] max-w-xl mx-auto">
                     Click{' '}
-                    <strong className="text-slate-200">
+                    <strong className="text-slate-900 dark:text-slate-100">
                       {activeProviderTab === 'gemini_pro'
                         ? 'Generate Life History — Gemini'
                         : 'Generate Life History — Fable'}
                     </strong>{' '}
                     above to send the complete chart, placements, and lifeline to that engine. You can also click{' '}
-                    <strong className="text-slate-200">Download Overview PDF</strong> anytime to export the Overview, Charts, Placements &amp; Life Lifeline.
+                    <strong className="text-slate-900 dark:text-slate-100">Download Overview PDF</strong> anytime to export the Overview, Charts, Placements &amp; Life Lifeline.
                   </p>
                 </div>
               )}

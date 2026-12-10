@@ -987,22 +987,22 @@ Return ONLY a valid JSON object matching this schema:
   };
 
   return (
-    <div className="bg-slate-900/95 border-2 border-purple-500/40 rounded-2xl p-5 sm:p-6 space-y-5 shadow-2xl shadow-purple-950/20">
+    <div className="glass-panel border-purple-500/35 rounded-2xl p-5 sm:p-6 space-y-5">
       {/* HEADER: TITLE & CORE CONTROLS */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
+      <div className="glass-header-slab rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-purple-500/20 border border-purple-500/40 text-purple-300">
+            <div className="glass-control p-2 rounded-xl border-purple-500/40 text-purple-700 dark:text-purple-300">
               <Zap className="w-5 h-5 fill-current animate-pulse" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-black text-white tracking-wide flex items-center gap-2">
+              <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-wide flex items-center gap-2">
                 <span>Event Manufacturing Engine</span>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-purple-500/15 text-purple-800 dark:text-purple-300 border border-purple-500/35">
                   Nadi &amp; Parashara Gates
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 Delivering Hand ({toCleanEnglishPlanet(selectedHandKey)}) + 3 Entry Gates + Graha Ingress Passages = Direct Event Manufacture in LLM.
               </p>
             </div>
@@ -1016,12 +1016,12 @@ Return ONLY a valid JSON object matching this schema:
             <button
               type="button"
               onClick={() => setShowDownloadMenu(prev => !prev)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 text-slate-200 font-bold text-xs transition cursor-pointer shadow-sm active:scale-95"
+              className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-800 dark:text-slate-200 font-bold text-xs transition cursor-pointer active:scale-95"
               title="Download Event Manufacturing Engine Report as PDF or HTML"
             >
-              <Download className="w-3.5 h-3.5 text-cyan-400" />
+              <Download className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
               <span>Download Report</span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
+              <ChevronDown className="w-3 h-3 text-slate-500 dark:text-slate-400" />
             </button>
 
             {showDownloadMenu && (
@@ -1030,21 +1030,21 @@ Return ONLY a valid JSON object matching this schema:
                   className="fixed inset-0 z-20"
                   onClick={() => setShowDownloadMenu(false)}
                 />
-                <div className="absolute right-0 mt-1.5 w-56 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-1.5 z-30 space-y-1">
+                <div className="glass-panel absolute right-0 mt-1.5 w-56 rounded-xl p-1.5 z-30 space-y-1">
                   <button
                     type="button"
                     onClick={() => {
                       setShowDownloadMenu(false);
                       handleDownloadPdf();
                     }}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-bold text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 transition cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 flex items-center gap-2.5 transition cursor-pointer"
                   >
-                    <div className="p-1.5 rounded-md bg-rose-500/20 text-rose-400">
+                    <div className="p-1.5 rounded-md bg-rose-500/20 text-rose-700 dark:text-rose-400">
                       <FileText className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="font-extrabold text-white">Download PDF Report</div>
-                      <div className="text-[10px] text-slate-400 font-normal">Formatted print report with charts</div>
+                      <div className="font-extrabold text-slate-900 dark:text-white">Download PDF Report</div>
+                      <div className="text-[10px] text-slate-600 dark:text-slate-400 font-normal">Formatted print report with charts</div>
                     </div>
                   </button>
 
@@ -1054,14 +1054,14 @@ Return ONLY a valid JSON object matching this schema:
                       setShowDownloadMenu(false);
                       handleDownloadHtml();
                     }}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-bold text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 transition cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 flex items-center gap-2.5 transition cursor-pointer"
                   >
-                    <div className="p-1.5 rounded-md bg-amber-500/20 text-amber-400">
+                    <div className="p-1.5 rounded-md bg-amber-500/20 text-amber-700 dark:text-amber-400">
                       <FileCode className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="font-extrabold text-white">Download HTML Report</div>
-                      <div className="text-[10px] text-slate-400 font-normal">Standalone responsive document</div>
+                      <div className="font-extrabold text-slate-900 dark:text-white">Download HTML Report</div>
+                      <div className="text-[10px] text-slate-600 dark:text-slate-400 font-normal">Standalone responsive document</div>
                     </div>
                   </button>
                 </div>
@@ -1073,32 +1073,32 @@ Return ONLY a valid JSON object matching this schema:
           <button
             type="button"
             onClick={() => setShowPromptModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-purple-500/40 text-purple-300 font-bold text-xs transition cursor-pointer shadow-sm active:scale-95"
+            className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-purple-500/40 text-purple-800 dark:text-purple-300 font-bold text-xs transition cursor-pointer active:scale-95"
             title="Inspect complete raw prompt payload generated by the engine that gets posted to LLM"
           >
-            <Eye className="w-3.5 h-3.5 text-purple-400" />
+            <Eye className="w-3.5 h-3.5 text-purple-700 dark:text-purple-400" />
             <span>Inspect Prompt</span>
           </button>
 
           {/* Model Selector */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-slate-400 font-semibold">Model:</span>
+            <span className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold">Model:</span>
             <select
               value={selectedProvider}
               onChange={e => setSelectedProvider(e.target.value as LLMProviderId)}
-              className="bg-slate-950 border border-slate-700 text-purple-300 font-bold text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-purple-400 cursor-pointer"
+              className="glass-control text-purple-800 dark:text-purple-300 font-bold text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-purple-400 cursor-pointer"
             >
-              <option value="gemini_pro" className="bg-slate-900 text-white">Google Gemini 2.5 Flash / Pro</option>
-              <option value="claude_fable" className="bg-slate-900 text-white">Anthropic Claude Fable 5.1</option>
-              <option value="claude_sonnet" className="bg-slate-900 text-white">Anthropic Claude 3.5 Sonnet</option>
-              <option value="local_qwen" className="bg-slate-900 text-white">Local Qwen (Ollama)</option>
+              <option value="gemini_pro" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Google Gemini 2.5 Flash / Pro</option>
+              <option value="claude_fable" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Anthropic Claude Fable 5.1</option>
+              <option value="claude_sonnet" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Anthropic Claude 3.5 Sonnet</option>
+              <option value="local_qwen" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Local Qwen (Ollama)</option>
             </select>
           </div>
 
           {/* INLINE KEY CONTROLS (EXACTLY MATCHING MONTHLY VIEW & PREDICTION STUDIO) */}
           {selectedProvider === 'gemini_pro' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950 border border-purple-500/40 text-[11px] shadow-inner">
-              <Key className="w-3 h-3 text-amber-400" />
+            <div className="glass-control flex items-center gap-1.5 px-2.5 py-1 rounded-xl border-purple-500/40 text-[11px]">
+              <Key className="w-3 h-3 text-amber-600 dark:text-amber-400" />
               <input
                 type="password"
                 value={geminiApiKey}
@@ -1108,14 +1108,14 @@ Return ONLY a valid JSON object matching this schema:
                   localStorage.setItem('astro_gemini_api_key', val);
                 }}
                 placeholder="Paste Gemini API Key..."
-                className="bg-transparent text-amber-200 w-32 focus:outline-none font-mono text-[10px] placeholder:text-slate-600"
+                className="bg-transparent text-amber-800 dark:text-amber-200 w-32 focus:outline-none font-mono text-[10px] placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 title="Enter your Google Gemini API Key from aistudio.google.com/apikey"
               />
               <button
                 type="button"
                 onClick={handleTestGemini}
                 disabled={isTestingGemini}
-                className="px-2 py-0.5 rounded bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                className="px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-500 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 disabled:opacity-50"
                 title="Fire a test query ping to verify your Gemini API key"
               >
                 {isTestingGemini ? <RefreshCw className="w-2.5 h-2.5 animate-spin" /> : <span>⚡</span>}
@@ -1125,8 +1125,8 @@ Return ONLY a valid JSON object matching this schema:
                 <span
                   className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
                     geminiTestFeedback.success
-                      ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
-                      : 'bg-rose-950 text-rose-300 border border-rose-500/30'
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35'
+                      : 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/35'
                   }`}
                   title={geminiTestFeedback.message}
                 >
@@ -1137,8 +1137,8 @@ Return ONLY a valid JSON object matching this schema:
           )}
 
           {(selectedProvider === 'claude_sonnet' || selectedProvider === 'claude_fable' || selectedProvider === 'claude_haiku') && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950 border border-amber-500/40 text-[11px] shadow-inner">
-              <Key className="w-3 h-3 text-amber-400" />
+            <div className="glass-control flex items-center gap-1.5 px-2.5 py-1 rounded-xl border-amber-500/40 text-[11px]">
+              <Key className="w-3 h-3 text-amber-600 dark:text-amber-400" />
               <input
                 type="password"
                 value={anthropicApiKey}
@@ -1148,14 +1148,14 @@ Return ONLY a valid JSON object matching this schema:
                   localStorage.setItem('astro_anthropic_api_key', val);
                 }}
                 placeholder="Paste Claude API Key..."
-                className="bg-transparent text-amber-200 w-32 focus:outline-none font-mono text-[10px] placeholder:text-slate-600"
+                className="bg-transparent text-amber-800 dark:text-amber-200 w-32 focus:outline-none font-mono text-[10px] placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 title="Enter your Anthropic Claude API Key (stored in localStorage)"
               />
               <button
                 type="button"
                 onClick={handleTestClaude}
                 disabled={isTestingClaude}
-                className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                className="glass-btn-primary px-2 py-0.5 rounded text-slate-950 font-bold text-[10px] transition cursor-pointer flex items-center gap-1 disabled:opacity-50"
                 title="Fire a test query ping to verify your Claude API key"
               >
                 {isTestingClaude ? <RefreshCw className="w-2.5 h-2.5 animate-spin" /> : <span>⚡</span>}
@@ -1165,8 +1165,8 @@ Return ONLY a valid JSON object matching this schema:
                 <span
                   className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
                     claudeTestFeedback.success
-                      ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
-                      : 'bg-rose-950 text-rose-300 border border-rose-500/30'
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35'
+                      : 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/35'
                   }`}
                   title={claudeTestFeedback.message}
                 >
@@ -1177,8 +1177,8 @@ Return ONLY a valid JSON object matching this schema:
           )}
 
           {selectedProvider === 'local_qwen' && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-cyan-300 font-mono">
-              <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+            <div className="glass-control flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] text-cyan-800 dark:text-cyan-300 font-mono">
+              <Cpu className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
               <span className="text-[10px]">Ollama Local :11434 (No Key Needed)</span>
             </div>
           )}
@@ -1188,7 +1188,7 @@ Return ONLY a valid JSON object matching this schema:
             <button
               type="button"
               onClick={handleCancelSynthesis}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer active:scale-95"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-xs transition cursor-pointer active:scale-95"
             >
               <XCircle className="w-3.5 h-3.5" />
               <span>Cancel Request</span>
@@ -1201,27 +1201,27 @@ Return ONLY a valid JSON object matching this schema:
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-white font-extrabold text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSynthesizing ? 'animate-spin' : ''}`} />
-            <span>{isSynthesizing ? `Synthesizing via ${activeProviderName} (${synthesisSeconds}s)...` : 'Manufacture Events in LLM'}</span>
+            <span className="tabular-nums">{isSynthesizing ? `Synthesizing via ${activeProviderName} (${synthesisSeconds}s)...` : 'Manufacture Events in LLM'}</span>
           </button>
         </div>
       </div>
 
       {/* ERROR BANNER IF LLM CALL RETURNED AN ERROR */}
       {synthesisError && (
-        <div className="bg-rose-950/60 border border-rose-500/70 p-3.5 rounded-xl space-y-2.5 text-rose-200 text-xs animate-shake">
+        <div className="bg-rose-500/15 dark:bg-rose-950/60 border border-rose-500/60 p-3.5 rounded-xl space-y-2.5 text-rose-900 dark:text-rose-200 text-xs animate-shake">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <span className="font-extrabold text-white">{activeProviderName} Generation Error:</span>
-              <p className="font-mono text-[11.5px] text-rose-300 leading-snug">{synthesisError}</p>
+              <span className="font-extrabold text-slate-900 dark:text-white">{activeProviderName} Generation Error:</span>
+              <p className="font-mono text-[11.5px] text-rose-800 dark:text-rose-300 leading-snug">{synthesisError}</p>
               {(synthesisError.includes('503') || synthesisError.includes('demand') || synthesisError.includes('UNAVAILABLE')) && (
-                <p className="text-[11px] text-amber-300 font-semibold mt-1">
+                <p className="text-[11px] text-amber-800 dark:text-amber-300 font-semibold mt-1">
                   💡 Google Gemini servers are experiencing temporary high demand spikes. You can switch to Anthropic Claude 3.5 Sonnet below to synthesize immediately, or retry.
                 </p>
               )}
             </div>
           </div>
-          <div className="pt-2 border-t border-rose-800/40 flex flex-wrap items-center justify-between gap-2">
+          <div className="pt-2 border-t border-rose-500/30 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -1239,7 +1239,7 @@ Return ONLY a valid JSON object matching this schema:
                     setSynthesisError(null);
                     setTimeout(() => handleSynthesizeEvents(), 100);
                   }}
-                  className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] transition cursor-pointer flex items-center gap-1"
+                  className="glass-btn-primary px-3 py-1 rounded-lg text-slate-950 font-extrabold text-[11px] transition cursor-pointer flex items-center gap-1"
                 >
                   <Cpu className="w-3 h-3" />
                   <span>Switch to Claude Sonnet &amp; Generate</span>
@@ -1251,7 +1251,7 @@ Return ONLY a valid JSON object matching this schema:
               type="button"
               onClick={handleTestGemini}
               disabled={isTestingGemini}
-              className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold text-[11px] border border-slate-700 cursor-pointer disabled:opacity-50"
+              className="glass-control px-3 py-1 rounded-lg text-slate-800 dark:text-slate-200 font-semibold text-[11px] cursor-pointer disabled:opacity-50"
             >
               {isTestingGemini ? 'Testing Key...' : 'Test Key Connection'}
             </button>
@@ -1260,34 +1260,34 @@ Return ONLY a valid JSON object matching this schema:
       )}
 
       {/* SPECIAL EVENTS ONE-LINER IN EVENT ENGINE */}
-      <div className="bg-gradient-to-r from-purple-950/50 via-indigo-950/40 to-amber-950/40 border border-purple-500/40 rounded-xl p-3 text-xs space-y-1 shadow-md">
+      <div className="glass-subpanel border-purple-500/35 rounded-xl p-3 text-xs space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-extrabold text-amber-300 text-[10.5px] uppercase tracking-wider flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
+          <span className="font-extrabold text-amber-800 dark:text-amber-300 text-[10.5px] uppercase tracking-wider flex items-center gap-1.5">
+            <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
             <span>Month Parivartana, Neecha Bhanga &amp; Vakra↔Direct One-Liner ({MONTH_NAMES[selectedMonth]} {selectedYear})</span>
           </span>
-          <div className="flex items-center gap-1.5 text-[10px] font-bold">
-            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-500/40">
+          <div className="flex items-center gap-1.5 text-[10px] font-bold tabular-nums">
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/35">
               {vedicSpecialEvents.parivartanaYogas.length} Parivartana
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/40">
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/35">
               {vedicSpecialEvents.debilitationEvents.length} Neecha Bhanga
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/40">
+            <span className="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-800 dark:text-purple-200 border border-purple-500/35">
               {vedicSpecialEvents.sameSignStations.length} Stations
             </span>
           </div>
         </div>
-        <p className="text-slate-100 font-medium leading-relaxed">{vedicSpecialEvents.consolidatedOneLiner}</p>
+        <p className="text-slate-800 dark:text-slate-100 font-medium leading-relaxed">{vedicSpecialEvents.consolidatedOneLiner}</p>
       </div>
 
       {/* SECTION 1: DELIVERING HAND & DASHA SELECTION (MD, AD, ALL 9 PDS) */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3.5 shadow-xl">
+      <div className="glass-panel rounded-2xl p-4 space-y-3.5">
         {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-700/60 pb-3">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-amber-400" />
-            <h3 className="text-xs md:text-sm font-extrabold text-white uppercase tracking-wider">
+            <Clock className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+            <h3 className="text-xs md:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
               1. Delivering Hand &amp; Dasha Selection (MD &bull; AD &bull; All 9 PDs)
             </h3>
           </div>
@@ -1296,15 +1296,15 @@ Return ONLY a valid JSON object matching this schema:
             <button
               type="button"
               onClick={handleResetToActiveDasha}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-semibold border border-slate-700 transition cursor-pointer"
+              className="glass-control flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-[11px] font-semibold transition cursor-pointer"
               title={`Reset to active period of ${MONTH_NAMES[selectedMonth]} ${selectedYear}`}
             >
-              <RefreshCw className="w-3 h-3 text-cyan-400" />
+              <RefreshCw className="w-3 h-3 text-cyan-700 dark:text-cyan-400" />
               <span>Reset to Active Month</span>
             </button>
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono">
-              <span className="text-slate-400">Current Target:</span>
-              <span className="text-amber-300 font-bold">{toCleanEnglishPlanet(selectedHandKey)} Hand</span>
+            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg glass-subpanel text-[11px] font-mono">
+              <span className="text-slate-600 dark:text-slate-400">Current Target:</span>
+              <span className="text-amber-800 dark:text-amber-300 font-bold">{toCleanEnglishPlanet(selectedHandKey)} Hand</span>
             </div>
           </div>
         </div>
@@ -1313,17 +1313,17 @@ Return ONLY a valid JSON object matching this schema:
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {/* MD Dropdown */}
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 uppercase">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase">
               <span>Mahadasha (MD)</span>
-              <span className="text-[10px] text-purple-400 font-mono">Lifetime Timeline</span>
+              <span className="text-[10px] text-purple-700 dark:text-purple-400 font-mono">Lifetime Timeline</span>
             </div>
             <select
               value={selectedMd}
               onChange={(e) => handleSelectMd(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white font-medium focus:outline-none transition cursor-pointer"
+              className="w-full glass-control focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-medium focus:outline-none transition cursor-pointer"
             >
               {mdList.map(md => (
-                <option key={md.key} value={md.key} className="bg-slate-900 text-white">
+                <option key={md.key} value={md.key} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {md.label} {md.startYear && md.endYear ? `(${md.startYear} – ${md.endYear})` : ''}
                 </option>
               ))}
@@ -1332,17 +1332,17 @@ Return ONLY a valid JSON object matching this schema:
 
           {/* AD Dropdown */}
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 uppercase">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase">
               <span>Antardasha (AD)</span>
-              <span className="text-[10px] text-cyan-400 font-mono">Saral Delivery Hand</span>
+              <span className="text-[10px] text-cyan-700 dark:text-cyan-400 font-mono">Saral Delivery Hand</span>
             </div>
             <select
               value={selectedAd}
               onChange={(e) => handleSelectAd(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-white font-medium focus:outline-none transition cursor-pointer"
+              className="w-full glass-control focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-medium focus:outline-none transition cursor-pointer"
             >
               {adList.map(ad => (
-                <option key={ad.key} value={ad.key} className="bg-slate-900 text-white">
+                <option key={ad.key} value={ad.key} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {ad.label} {ad.startDate && ad.endDate ? `(${ad.startDate} to ${ad.endDate})` : ''}
                 </option>
               ))}
@@ -1351,9 +1351,9 @@ Return ONLY a valid JSON object matching this schema:
 
           {/* AD Carrier as Delivering Hand Option */}
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 uppercase">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase">
               <span>Macro Delivery Carrier</span>
-              <span className="text-[10px] text-amber-400 font-mono">AD Level Hand</span>
+              <span className="text-[10px] text-amber-700 dark:text-amber-400 font-mono">AD Level Hand</span>
             </div>
             <button
               type="button"
@@ -1363,40 +1363,40 @@ Return ONLY a valid JSON object matching this schema:
               }}
               className={`w-full px-3 py-2 rounded-xl text-xs font-bold transition flex items-center justify-between border cursor-pointer ${
                 normalizeLordKey(selectedHandKey) === normalizeLordKey(selectedAd)
-                  ? 'bg-gradient-to-r from-cyan-900/70 via-purple-900/60 to-slate-950 border-cyan-400 text-white ring-2 ring-cyan-500/40 shadow-md'
-                  : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-850 hover:text-white'
+                  ? 'bg-cyan-500/20 dark:bg-cyan-900/50 border-cyan-500 text-slate-900 dark:text-white ring-2 ring-cyan-500/35 shadow-md'
+                  : 'glass-control text-slate-800 dark:text-slate-200'
               }`}
             >
               <div className="flex items-center gap-1.5 truncate">
-                <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40">
                   AD Hand
                 </span>
                 <span className="truncate">{toCleanEnglishPlanet(selectedAd)}</span>
               </div>
               {normalizeLordKey(selectedHandKey) === normalizeLordKey(selectedAd) ? (
-                <span className="text-[10px] text-cyan-300 font-mono flex items-center gap-0.5">
+                <span className="text-[10px] text-cyan-800 dark:text-cyan-300 font-mono flex items-center gap-0.5">
                   <Zap className="w-3 h-3 fill-current" /> Active Hand
                 </span>
               ) : (
-                <span className="text-[10px] text-slate-400 font-mono">Select</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Select</span>
               )}
             </button>
           </div>
         </div>
 
         {/* ALL NINE PRATYANTARDASHAS (PDS) SLIDE */}
-        <div className="space-y-2 pt-2 border-t border-slate-800/70">
+        <div className="space-y-2 pt-2 border-t border-slate-300/60 dark:border-slate-700/60">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5 uppercase tracking-wider">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 uppercase tracking-wider">
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               <span>All 9 Pratyantardashas (PDs) in {toCleanEnglishPlanet(selectedAd)} AD:</span>
             </label>
-            <div className="flex items-center gap-3 text-[11px] text-slate-400">
+            <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400">
               <span className="flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                 <span>Active in {MONTH_NAMES[selectedMonth]} {selectedYear}</span>
               </span>
-              <span className="text-slate-600">&bull;</span>
+              <span className="text-slate-400 dark:text-slate-600">&bull;</span>
               <span>Click any PD to set Delivering Hand</span>
             </div>
           </div>
@@ -1417,47 +1417,47 @@ Return ONLY a valid JSON object matching this schema:
                     title={`${pd.pdLord} PD${pd.startDate && pd.endDate ? ` (${pd.startDate} to ${pd.endDate})` : ''} - Click to set as Delivering Hand`}
                     className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between relative group ${
                       isSelected
-                        ? 'bg-gradient-to-b from-purple-900/80 via-slate-900 to-slate-950 border-purple-400 text-white ring-2 ring-purple-500/50 shadow-lg shadow-purple-950/60'
+                        ? 'bg-purple-500/20 dark:bg-purple-900/60 border-purple-500 text-slate-900 dark:text-white ring-2 ring-purple-500/45 shadow-lg'
                         : pd.isMonthActive
-                        ? 'bg-slate-950 border-amber-500/50 text-slate-200 hover:border-amber-400 hover:bg-slate-900 shadow-sm shadow-amber-950/30'
-                        : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-700 hover:bg-slate-900/60 hover:text-slate-200'
+                        ? 'glass-subpanel border-amber-500/60 text-slate-900 dark:text-slate-100 hover:border-amber-500'
+                        : 'glass-subpanel text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {/* Top Row: Index and Active Indicator */}
                     <div className="flex items-center justify-between mb-1.5 w-full">
-                      <span className={`text-[9px] font-mono font-bold px-1 py-0.2 rounded ${
+                      <span className={`text-[9px] font-mono font-bold px-1 py-0.2 rounded tabular-nums ${
                         isSelected
-                          ? 'bg-purple-500/30 text-purple-200'
+                          ? 'bg-purple-500/25 text-purple-800 dark:text-purple-200'
                           : pd.isMonthActive
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-slate-800 text-slate-400'
+                          ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                          : 'glass-control text-slate-600 dark:text-slate-300'
                       }`}>
                         PD {pd.index}
                       </span>
                       {isSelected ? (
-                        <Zap className="w-3 h-3 text-amber-400 fill-current animate-pulse" />
+                        <Zap className="w-3 h-3 text-amber-600 dark:text-amber-400 fill-current animate-pulse" />
                       ) : pd.isMonthActive ? (
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Active in target month" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="Active in target month" />
                       ) : null}
                     </div>
 
                     {/* Planet Clean Name */}
-                    <span className="text-xs font-black truncate block text-slate-100">
+                    <span className="text-xs font-black truncate block text-slate-900 dark:text-slate-100">
                       {pd.cleanName}
                     </span>
 
                     {/* Date Span or In-between status */}
-                    <div className="mt-1 pt-1 border-t border-slate-800/60 text-[9px] font-mono leading-tight">
+                    <div className="mt-1 pt-1 border-t border-slate-300/60 dark:border-slate-700/60 text-[9px] font-mono leading-tight tabular-nums">
                       {pd.startDate && pd.endDate ? (
-                        <span className="text-slate-400 block truncate" title={`${pd.startDate} to ${pd.endDate}`}>
+                        <span className="text-slate-600 dark:text-slate-400 block truncate" title={`${pd.startDate} to ${pd.endDate}`}>
                           {pd.startDate.slice(5)} &rarr; {pd.endDate.slice(5)}
                         </span>
                       ) : (
-                        <span className="text-slate-500 block truncate">Vimshottari PD</span>
+                        <span className="text-slate-500 dark:text-slate-400 block truncate">Vimshottari PD</span>
                       )}
 
                       {pd.isMonthActive && (
-                        <span className="text-amber-300 font-bold block truncate mt-0.5">
+                        <span className="text-amber-800 dark:text-amber-300 font-bold block truncate mt-0.5">
                           &bull; In Month
                         </span>
                       )}
@@ -1476,12 +1476,12 @@ Return ONLY a valid JSON object matching this schema:
       {/* SECTION 2: THREE NAKSHATRA ENTRY GATES WITH ICON-BASED PERSPECTIVE SWITCHES */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5 uppercase tracking-wider">
-            <Layers className="w-3.5 h-3.5 text-purple-400" />
+          <label className="text-xs font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 uppercase tracking-wider">
+            <Layers className="w-3.5 h-3.5 text-purple-700 dark:text-purple-400" />
             <span>2. Three Nakshatra Entry Gates for {toCleanEnglishPlanet(selectedHandKey)}:</span>
           </label>
-          <span className="text-[11px] text-purple-300">
-            Switch perspectives with icons: <strong className="text-cyan-300">Asc</strong> (Lagna) &bull; <strong className="text-amber-300">Moon</strong> (Janma) &bull; <strong className="text-purple-300">Both</strong> (Combined)
+          <span className="text-[11px] text-purple-800 dark:text-purple-300">
+            Switch perspectives with icons: <strong className="text-cyan-800 dark:text-cyan-300">Asc</strong> (Lagna) &bull; <strong className="text-amber-800 dark:text-amber-300">Moon</strong> (Janma) &bull; <strong className="text-purple-800 dark:text-purple-300">Both</strong> (Combined)
           </span>
         </div>
 
@@ -1492,54 +1492,54 @@ Return ONLY a valid JSON object matching this schema:
             return (
               <div
                 key={gate.nakshatraName}
-                className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5 hover:border-purple-500/40 transition flex flex-col justify-between"
+                className="glass-subpanel rounded-xl p-3.5 space-y-2.5 hover:border-purple-500/45 transition flex flex-col justify-between"
               >
                 <div className="space-y-2">
                   {/* Gate Title & Rashi */}
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-full bg-purple-500/20 text-purple-300 font-mono text-xs flex items-center justify-center font-bold">
+                      <span className="w-5 h-5 rounded-full bg-purple-500/20 text-purple-800 dark:text-purple-300 font-mono text-xs flex items-center justify-center font-bold tabular-nums">
                         {idx + 1}
                       </span>
-                      <span className="text-sm font-extrabold text-white">
+                      <span className="text-sm font-extrabold text-slate-900 dark:text-white">
                         {gate.nakshatraName}
                       </span>
                     </div>
-                    <span className="text-xs font-bold text-amber-300 bg-amber-950/40 px-2 py-0.5 rounded border border-amber-800/50">
+                    <span className="text-xs font-bold text-amber-800 dark:text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/35">
                       {gate.rashiName.split(' ')[0]}
                     </span>
                   </div>
 
                   {/* Dual House Coordinates */}
                   <div className="grid grid-cols-2 gap-1.5 text-center text-xs">
-                    <div className="bg-slate-900 p-1.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 block font-semibold">From Lagna</span>
-                      <span className="font-extrabold text-cyan-300">House {gate.houseFromLagna}</span>
+                    <div className="glass-control p-1.5 rounded-lg">
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-semibold">From Lagna</span>
+                      <span className="font-extrabold text-cyan-800 dark:text-cyan-300 tabular-nums">House {gate.houseFromLagna}</span>
                     </div>
-                    <div className="bg-slate-900 p-1.5 rounded-lg border border-slate-800">
-                      <span className="text-[10px] text-slate-400 block font-semibold">From Janma</span>
-                      <span className="font-extrabold text-amber-300">House {gate.houseFromRashi}</span>
+                    <div className="glass-control p-1.5 rounded-lg">
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 block font-semibold">From Janma</span>
+                      <span className="font-extrabold text-amber-800 dark:text-amber-300 tabular-nums">House {gate.houseFromRashi}</span>
                     </div>
                   </div>
 
                   {/* Anatomy & Significations */}
-                  <div className="text-[11px] text-slate-300 bg-slate-900/60 p-2 rounded-lg border border-slate-800/70 space-y-0.5">
-                    <span className="font-bold text-purple-300 block text-[10.5px]">Anatomical Seat:</span>
-                    <p className="text-slate-300 leading-tight">{gate.anatomicalSeat}</p>
+                  <div className="glass-control text-[11px] text-slate-700 dark:text-slate-300 p-2 rounded-lg space-y-0.5">
+                    <span className="font-bold text-purple-800 dark:text-purple-300 block text-[10.5px]">Anatomical Seat:</span>
+                    <p className="text-slate-700 dark:text-slate-300 leading-tight">{gate.anatomicalSeat}</p>
                   </div>
 
                   {/* ALL TRANSITING GRAHAS PASSING THROUGH / CRASHED IN THIS GATE */}
-                  <div className="text-[11px] pt-1 border-t border-slate-800/80 space-y-1.5">
+                  <div className="text-[11px] pt-1 border-t border-slate-300/60 dark:border-slate-700/60 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-400 font-semibold text-[10.5px]">
+                      <span className="text-slate-600 dark:text-slate-400 font-semibold text-[10.5px] tabular-nums">
                         Grahas Active in Gate ({gate.activeGrahasInGate.length}):
                       </span>
                       {gate.activeGrahasInGate.length > 0 ? (
-                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/35">
                           Active Ingress
                         </span>
                       ) : (
-                        <span className="text-[10px] text-slate-500 italic">Clear Gate</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 italic">Clear Gate</span>
                       )}
                     </div>
 
@@ -1550,17 +1550,17 @@ Return ONLY a valid JSON object matching this schema:
                             key={gr.name}
                             className={`px-1.5 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 ${
                               gr.type === 'natal'
-                                ? 'bg-slate-800 border-slate-600 text-slate-300'
+                                ? 'glass-control text-slate-700 dark:text-slate-300'
                                 : gr.isExalted
-                                ? 'bg-amber-950/80 border-amber-500/70 text-amber-200'
-                                : 'bg-gradient-to-r from-rose-950/80 to-purple-950/80 border-rose-500/50 text-rose-200'
+                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-900 dark:text-amber-200'
+                                : 'bg-rose-500/15 border-rose-500/45 text-rose-900 dark:text-rose-200'
                             }`}
                             title={`${gr.name}: ${gr.passageWindow || 'In Gate'}`}
                           >
-                            <span className="text-amber-400 text-[8px]">{gr.isExalted ? '★' : '•'}</span>
+                            <span className="text-amber-600 dark:text-amber-400 text-[8px]">{gr.isExalted ? '★' : '•'}</span>
                             <span>{gr.name}</span>
                             {gr.passageWindow && (
-                              <span className="text-[8.5px] opacity-75 font-mono">
+                              <span className="text-[8.5px] opacity-80 font-mono tabular-nums">
                                 ({gr.passageWindow.replace(`${MONTH_NAMES[selectedMonth].slice(0, 3)} `, '')})
                               </span>
                             )}
@@ -1568,26 +1568,26 @@ Return ONLY a valid JSON object matching this schema:
                         ))}
                       </div>
                     ) : (
-                      <p className="text-[10.5px] text-slate-500 italic">
+                      <p className="text-[10.5px] text-slate-500 dark:text-slate-400 italic">
                         No planets currently occupying this sign
                       </p>
                     )}
 
                     {/* Chandra (Moon) 2.5-Day Ignition Window */}
-                    <div className="flex items-center justify-between text-[10.5px] font-mono bg-indigo-950/60 p-2 rounded-lg border border-cyan-500/40 text-cyan-200">
+                    <div className="flex items-center justify-between text-[10.5px] font-mono bg-indigo-500/15 dark:bg-indigo-950/60 p-2 rounded-lg border border-cyan-500/40 text-cyan-900 dark:text-cyan-200">
                       <div className="flex items-center gap-1.5">
-                        <Moon className="w-3.5 h-3.5 text-cyan-400 fill-current animate-pulse" />
+                        <Moon className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400 fill-current animate-pulse" />
                         <div>
-                          <div className="font-bold text-white flex items-center gap-1">
+                          <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1">
                             <span>Chandra Window:</span>
-                            <span className="text-amber-300 font-extrabold">{gate.moonIngressWindow || '~2.5-Day Ingress'}</span>
+                            <span className="text-amber-800 dark:text-amber-300 font-extrabold tabular-nums">{gate.moonIngressWindow || '~2.5-Day Ingress'}</span>
                           </div>
-                          <div className="text-[9.5px] text-slate-400 font-sans">
+                          <div className="text-[9.5px] text-slate-600 dark:text-slate-400 font-sans">
                             Ignites dormant grahas into felt manifestation
                           </div>
                         </div>
                       </div>
-                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                      <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40">
                         ⚡ Acute
                       </span>
                     </div>
@@ -1595,20 +1595,20 @@ Return ONLY a valid JSON object matching this schema:
                 </div>
 
                 {/* COMPACT SEGMENTED ICON SWITCH: [Asc] [Moon] [Asc + Moon] */}
-                <div className="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                <div className="pt-2.5 border-t border-slate-300/60 dark:border-slate-700/60 flex items-center justify-between gap-2">
+                  <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1">
                     <span>Perspective:</span>
                   </span>
 
-                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-800 shadow-inner">
+                  <div className="glass-segmented inline-flex items-center p-0.5 rounded-lg">
                     {/* Switch 1: Ascendant (Lagna) */}
                     <button
                       type="button"
                       onClick={() => handleSetGatePerspective(idx, 'lagna')}
                       className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition cursor-pointer ${
                         currentGatePerspective === 'lagna'
-                          ? 'bg-cyan-500 text-slate-950 font-black shadow'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'bg-cyan-600 dark:bg-cyan-500 text-white dark:text-slate-950 font-black shadow'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                       title="From Lagna (Ascendant - Physical Body, Anatomy & Scars)"
                     >
@@ -1622,8 +1622,8 @@ Return ONLY a valid JSON object matching this schema:
                       onClick={() => handleSetGatePerspective(idx, 'rashi')}
                       className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition cursor-pointer ${
                         currentGatePerspective === 'rashi'
-                          ? 'bg-amber-500 text-slate-950 font-black shadow'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'glass-btn-primary text-slate-950 font-black'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                       title="From Janma Rashi (Moon - Psychological Weather & Fortune)"
                     >
@@ -1637,8 +1637,8 @@ Return ONLY a valid JSON object matching this schema:
                       onClick={() => handleSetGatePerspective(idx, 'combined')}
                       className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-0.5 transition cursor-pointer ${
                         currentGatePerspective === 'combined'
-                          ? 'bg-purple-500 text-white font-black shadow'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? 'bg-purple-600 text-white font-black shadow'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                       title="Combined Dual Perspective (Ascendant + Moon)"
                     >
@@ -1657,33 +1657,33 @@ Return ONLY a valid JSON object matching this schema:
       {/* SECTION 3: MANUFACTURED EVENTS (DIRECT FROM LLM - NO HARDCODED PRE-POPULATION) */}
       <div className="space-y-3 pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-extrabold text-white flex items-center gap-1.5 uppercase tracking-wider">
-            <Activity className="w-4 h-4 text-emerald-400" />
+          <label className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 uppercase tracking-wider">
+            <Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             <span>3. Manufactured Probable Events ({manufacturedEvents.length} Events):</span>
           </label>
           <div className="flex items-center gap-2">
             {lastExecutionTimeMs !== null && (
-              <span className="text-[11px] text-emerald-400 font-mono font-semibold">
+              <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono font-semibold tabular-nums">
                 ✓ Generated in {(lastExecutionTimeMs / 1000).toFixed(1)}s via {lastSynthesizedModel}
               </span>
             )}
-            <div className="flex items-center gap-1 pl-2 border-l border-slate-800">
+            <div className="flex items-center gap-1 pl-2 border-l border-slate-300/60 dark:border-slate-700/60">
               <button
                 type="button"
                 onClick={handleDownloadPdf}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-rose-500/30 hover:border-rose-500/60 text-rose-300 hover:text-rose-200 text-[11px] font-bold transition cursor-pointer shadow-sm active:scale-95"
+                className="glass-control flex items-center gap-1 px-2.5 py-1 rounded-lg border-rose-500/35 text-rose-800 dark:text-rose-300 text-[11px] font-bold transition cursor-pointer active:scale-95"
                 title="Download this Event Manufacturing report as PDF"
               >
-                <FileText className="w-3 h-3 text-rose-400" />
+                <FileText className="w-3 h-3 text-rose-600 dark:text-rose-400" />
                 <span>PDF</span>
               </button>
               <button
                 type="button"
                 onClick={handleDownloadHtml}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-amber-500/30 hover:border-amber-500/60 text-amber-300 hover:text-amber-200 text-[11px] font-bold transition cursor-pointer shadow-sm active:scale-95"
+                className="glass-control flex items-center gap-1 px-2.5 py-1 rounded-lg border-amber-500/35 text-amber-800 dark:text-amber-300 text-[11px] font-bold transition cursor-pointer active:scale-95"
                 title="Download this Event Manufacturing report as standalone HTML"
               >
-                <FileCode className="w-3 h-3 text-amber-400" />
+                <FileCode className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                 <span>HTML</span>
               </button>
             </div>
@@ -1692,20 +1692,20 @@ Return ONLY a valid JSON object matching this schema:
 
         {/* LOADING STATE */}
         {isSynthesizing && (
-          <div className="bg-slate-950 border-2 border-dashed border-purple-500/50 rounded-xl p-8 text-center space-y-3">
-            <RefreshCw className="w-8 h-8 text-purple-400 animate-spin mx-auto" />
+          <div className="glass-subpanel border-2 border-dashed border-purple-500/50 rounded-xl p-8 text-center space-y-3">
+            <RefreshCw className="w-8 h-8 text-purple-600 dark:text-purple-400 animate-spin mx-auto" />
             <div className="space-y-1">
-              <h4 className="text-sm font-bold text-white">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
                 Contacting {activeProviderName} ({synthesisSeconds}s)...
               </h4>
-              <p className="text-xs text-slate-400 max-w-md mx-auto">
-                Synthesizing entry gate passages, Lagna somatic seats, and Rashi fortune conditions for Delivering Hand: <strong className="text-purple-300">{toCleanEnglishPlanet(selectedHandKey)}</strong> with customized icon perspectives.
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+                Synthesizing entry gate passages, Lagna somatic seats, and Rashi fortune conditions for Delivering Hand: <strong className="text-purple-800 dark:text-purple-300">{toCleanEnglishPlanet(selectedHandKey)}</strong> with customized icon perspectives.
               </p>
             </div>
             <button
               type="button"
               onClick={handleCancelSynthesis}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-xs transition cursor-pointer"
             >
               <XCircle className="w-3.5 h-3.5" />
               <span>Cancel Request</span>
@@ -1715,15 +1715,15 @@ Return ONLY a valid JSON object matching this schema:
 
         {/* EMPTY STATE: INVITING ACTION TO MANUFACTURE IN LLM */}
         {!isSynthesizing && manufacturedEvents.length === 0 && (
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-8 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-purple-500/10 border border-purple-500/30 text-purple-400 flex items-center justify-center mx-auto">
+          <div className="glass-subpanel rounded-xl p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-purple-500/15 border border-purple-500/35 text-purple-700 dark:text-purple-400 flex items-center justify-center mx-auto">
               <Sparkles className="w-6 h-6 animate-pulse" />
             </div>
             <div className="space-y-1 max-w-lg mx-auto">
-              <h4 className="text-sm font-bold text-white">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                 Ready to Manufacture Events for {toCleanEnglishPlanet(selectedHandKey)}
               </h4>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 The 3 Nakshatra entry gates, their transiting grahas, and your selected per-gate icon switches are set. Click below to synthesize and manifest the probable events in {activeProviderName}.
               </p>
             </div>
@@ -1741,21 +1741,21 @@ Return ONLY a valid JSON object matching this schema:
         {/* LIST OF EVENTS GENERATED BY LLM */}
         {!isSynthesizing && manufacturedEvents.length > 0 && (
           <div className="space-y-3">
-            <div className="p-3 rounded-xl bg-gradient-to-r from-purple-950/60 via-slate-900 to-slate-950 border border-purple-500/40 flex flex-wrap items-center justify-between gap-2">
+            <div className="glass-subpanel p-3 rounded-xl border-purple-500/40 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-xs font-black uppercase text-purple-200 tracking-wider">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-xs font-black uppercase text-purple-800 dark:text-purple-200 tracking-wider tabular-nums">
                   Showing All {manufacturedEvents.length} Possible Events
                 </span>
-                <span className="text-[11px] font-mono text-amber-300 font-bold bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                <span className="text-[11px] font-mono text-amber-800 dark:text-amber-300 font-bold bg-amber-500/15 border border-amber-500/35 px-2 py-0.5 rounded-full">
                   Ranked by Highest Likelihood
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-[10px] font-mono">
-                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
+              <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums">
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 font-bold">
                   {manufacturedEvents.filter(e => e.isHighProbability).length} High Likelihood (Acute)
                 </span>
-                <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                <span className="glass-control px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
                   {manufacturedEvents.filter(e => !e.isHighProbability).length} Latent / Dormant
                 </span>
               </div>
@@ -1766,16 +1766,16 @@ Return ONLY a valid JSON object matching this schema:
                 key={event.id}
                 className={`p-4 rounded-xl border transition space-y-2.5 ${
                   event.isHighProbability
-                    ? 'bg-slate-950 border-purple-500/50 shadow-md shadow-purple-950/20'
-                    : 'bg-slate-950/70 border-slate-800'
+                    ? 'glass-panel border-purple-500/50'
+                    : 'glass-subpanel'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-400">
+                    <span className="font-mono text-xs font-bold text-slate-600 dark:text-slate-400 tabular-nums">
                       Event {idx + 1}.
                     </span>
-                    <h4 className="text-sm font-extrabold text-white">
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                       {event.title}
                     </h4>
                   </div>
@@ -1783,18 +1783,18 @@ Return ONLY a valid JSON object matching this schema:
                   <div className="flex items-center gap-2">
                     {/* Optional Portfolio Tag */}
                     {event.portfolio && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                      <span className="glass-control text-[10px] font-bold px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
                         {event.portfolio}
                       </span>
                     )}
 
                     {/* Probability Score Badge */}
-                    <span className={`text-xs font-black px-2.5 py-0.5 rounded-lg border font-mono flex items-center gap-1 ${
+                    <span className={`text-xs font-black px-2.5 py-0.5 rounded-lg border font-mono flex items-center gap-1 tabular-nums ${
                       event.probabilityScore >= 70
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40'
                         : event.probabilityScore >= 50
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                        : 'bg-slate-800 text-slate-300 border-slate-700'
+                        ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40'
+                        : 'glass-control text-slate-700 dark:text-slate-300'
                     }`}>
                       <TrendingUp className="w-3 h-3" />
                       <span>{event.probabilityScore}% Probable</span>
@@ -1804,28 +1804,28 @@ Return ONLY a valid JSON object matching this schema:
 
                 {/* MOON TRIGGER & LATENCY STATUS BADGE */}
                 {(event.hasMoonSupport || event.latencyStatus === 'acute_moon_triggered') ? (
-                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/15 to-purple-500/15 border border-amber-500/40 text-amber-200 text-xs font-semibold">
-                    <Zap className="w-3.5 h-3.5 text-amber-400 fill-current animate-pulse" />
+                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-900 dark:text-amber-200 text-xs font-semibold">
+                    <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 fill-current animate-pulse" />
                     <span><strong>⚡ Chandra (Moon) Ignition Active</strong> {event.moonWindowDates ? `(${event.moonWindowDates})` : ''} &bull; Tangible Manifestation</span>
-                    <span className="text-[10px] text-slate-300 font-normal hidden sm:inline">— Moon transit or 7th aspect overlaps active window</span>
+                    <span className="text-[10px] text-slate-700 dark:text-slate-300 font-normal hidden sm:inline">— Moon transit or 7th aspect overlaps active window</span>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-700/60 text-slate-400 text-xs">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <div className="glass-control flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 text-xs tabular-nums">
+                    <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                     <span><strong>💤 Active Background Effort — No Moon Transit or 7th Aspect in Window</strong> ({event.probabilityScore}%) &bull; Less Felt</span>
-                    <span className="text-[10px] text-slate-500 hidden sm:inline">— Effort builds silently without an in-window Moon transit or aspect</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 hidden sm:inline">— Effort builds silently without an in-window Moon transit or aspect</span>
                   </div>
                 )}
 
                 {/* 1-2 LINE MANIFESTATION NARRATIVE */}
-                <p className="text-xs sm:text-[13px] text-slate-200 leading-relaxed font-medium bg-slate-900/70 p-3 rounded-lg border border-slate-800">
+                <p className="glass-control text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed font-medium p-3 rounded-lg">
                   {event.narrative}
                 </p>
 
                 {/* Astrological Gate Trigger */}
                 {event.gateTrigger && (
-                  <div className="text-[11px] text-slate-400 pt-0.5">
-                    <strong className="text-purple-300">Trigger Mechanism: </strong>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-0.5">
+                    <strong className="text-purple-800 dark:text-purple-300">Trigger Mechanism: </strong>
                     <span>{event.gateTrigger}</span>
                   </div>
                 )}
@@ -1856,21 +1856,21 @@ Return ONLY a valid JSON object matching this schema:
 
       {/* MODAL: RAW PROMPT INSPECTOR (EYE ICON) */}
       {showPromptModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 dark:bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+          <div className="glass-panel rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="glass-header-slab p-4 sm:p-5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-400">
+                <div className="glass-control p-2 rounded-xl border-purple-500/35 text-purple-700 dark:text-purple-400">
                   <Eye className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                     <span>Event Manufacturing Engine Prompt Payload</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/15 text-purple-800 dark:text-purple-300 border border-purple-500/35">
                       {LLM_PROVIDERS[selectedProvider]?.name || activeProviderName}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
                     Exact string payload transmitted to the LLM engine containing delivering hands, 3 Nakshatra gates, per-gate Lagna/Rashi icon switch states, and all transiting grahas.
                   </p>
                 </div>
@@ -1880,7 +1880,7 @@ Return ONLY a valid JSON object matching this schema:
                 <button
                   type="button"
                   onClick={handleCopyPrompt}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-500 hover:bg-purple-400 text-slate-950 font-bold text-xs transition cursor-pointer shadow active:scale-95"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition cursor-pointer shadow active:scale-95"
                   title="Copy complete raw prompt to clipboard"
                 >
                   {promptCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -1889,26 +1889,26 @@ Return ONLY a valid JSON object matching this schema:
                 <button
                   type="button"
                   onClick={() => setShowPromptModal(false)}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                  className="glass-control p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
                 >
                   &times;
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-auto p-4 bg-slate-950 font-mono text-xs text-slate-200 select-text">
+            <div className="flex-1 overflow-auto p-4 bg-slate-900/95 dark:bg-black/75 font-mono text-xs text-slate-100 dark:text-slate-200 select-text">
               <pre className="whitespace-pre-wrap leading-relaxed">{promptPayload}</pre>
             </div>
 
-            <div className="p-3 bg-slate-900 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-              <span className="flex items-center gap-1.5 text-purple-300">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <div className="glass-subpanel p-3 border-x-0 border-b-0 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+              <span className="flex items-center gap-1.5 text-purple-800 dark:text-purple-300">
+                <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 <span>Strict Parashara &amp; Nadi Gate Formulation</span>
               </span>
               <button
                 type="button"
                 onClick={() => setShowPromptModal(false)}
-                className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                className="glass-control px-4 py-1.5 rounded-xl text-slate-800 dark:text-slate-200 text-xs font-semibold cursor-pointer"
               >
                 Close Inspector
               </button>

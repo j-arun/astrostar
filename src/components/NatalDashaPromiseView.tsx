@@ -131,21 +131,21 @@ const ASPECT_ICONS: Record<NatalAspectId, React.ReactNode> = {
 function toneBadgeClasses(tone: AspectPeriodEval['tone']): string {
   switch (tone) {
     case 'High':
-      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+      return 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/40';
     case 'Supportive':
-      return 'bg-sky-500/15 text-sky-300 border-sky-500/40';
+      return 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/40';
     case 'Mixed':
-      return 'bg-amber-500/15 text-amber-300 border-amber-500/40';
+      return 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40';
     case 'Caution':
-      return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
+      return 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/40';
   }
 }
 
 function pdOverallBadgeClasses(tone: string): string {
-  if (tone.startsWith('Peak')) return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
-  if (tone.startsWith('Productive')) return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
-  if (tone.startsWith('Mixed')) return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
-  return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+  if (tone.startsWith('Peak')) return 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40';
+  if (tone.startsWith('Productive')) return 'bg-sky-500/20 text-sky-800 dark:text-sky-300 border-sky-500/40';
+  if (tone.startsWith('Mixed')) return 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40';
+  return 'bg-rose-500/20 text-rose-800 dark:text-rose-300 border-rose-500/40';
 }
 
 function renderSimpleMarkdown(md: string): React.ReactNode {
@@ -157,10 +157,10 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
     const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
     return parts.map((part, idx) => {
       if (part.startsWith('**') && part.endsWith('**')) {
-        return <strong key={idx} className="text-white font-semibold">{part.slice(2, -2)}</strong>;
+        return <strong key={idx} className="text-slate-950 dark:text-white font-semibold">{part.slice(2, -2)}</strong>;
       }
       if (part.startsWith('`') && part.endsWith('`')) {
-        return <code key={idx} className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 text-xs font-mono">{part.slice(1, -1)}</code>;
+        return <code key={idx} className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-amber-800 dark:text-amber-300 text-xs font-mono">{part.slice(1, -1)}</code>;
       }
       return <React.Fragment key={idx}>{part}</React.Fragment>;
     });
@@ -188,20 +188,20 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
       const header = rows[0] || [];
       const body = rows.slice(1);
       elements.push(
-        <div key={`tbl-${i}`} className="overflow-x-auto my-3 rounded-xl border border-slate-800">
+        <div key={`tbl-${i}`} className="glass-subpanel overflow-x-auto my-3 rounded-xl">
           <table className="w-full text-xs text-left border-collapse">
-            <thead className="bg-slate-900 text-amber-300 border-b border-slate-800">
+            <thead className="glass-header-slab text-amber-800 dark:text-amber-300 border-b border-slate-300/60 dark:border-white/10">
               <tr>
                 {header.map((h, cIdx) => (
                   <th key={cIdx} className="px-3 py-2 font-bold whitespace-nowrap">{renderInline(h)}</th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70 bg-slate-950/60">
+            <tbody className="divide-y divide-slate-300/50 dark:divide-white/10">
               {body.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-slate-900/50">
+                <tr key={rIdx} className="hover:bg-slate-200/40 dark:hover:bg-white/5">
                   {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-slate-300 align-top">{renderInline(cell)}</td>
+                    <td key={cIdx} className="px-3 py-2 text-slate-800 dark:text-slate-300 align-top">{renderInline(cell)}</td>
                   ))}
                 </tr>
               ))}
@@ -214,7 +214,7 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
 
     if (trimmed.startsWith('### ')) {
       elements.push(
-        <h4 key={`h3-${i}`} className="text-sm sm:text-base font-bold text-amber-300 mt-5 mb-2 border-b border-slate-800 pb-1">
+        <h4 key={`h3-${i}`} className="text-sm sm:text-base font-bold text-amber-800 dark:text-amber-300 mt-5 mb-2 border-b border-slate-300/60 dark:border-white/10 pb-1">
           {renderInline(trimmed.slice(4))}
         </h4>
       );
@@ -223,7 +223,7 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
     }
     if (trimmed.startsWith('## ')) {
       elements.push(
-        <h3 key={`h2-${i}`} className="text-base font-bold text-white mt-5 mb-2">
+        <h3 key={`h2-${i}`} className="text-base font-bold text-slate-900 dark:text-white mt-5 mb-2">
           {renderInline(trimmed.slice(3))}
         </h3>
       );
@@ -232,7 +232,7 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
     }
     if (trimmed.startsWith('# ')) {
       elements.push(
-        <h2 key={`h1-${i}`} className="text-lg font-extrabold text-amber-300 mt-4 mb-2">
+        <h2 key={`h1-${i}`} className="text-lg font-extrabold text-amber-800 dark:text-amber-300 mt-4 mb-2">
           {renderInline(trimmed.slice(2))}
         </h2>
       );
@@ -246,7 +246,7 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
         i++;
       }
       elements.push(
-        <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1.5 my-2 text-xs sm:text-sm text-slate-300">
+        <ul key={`ul-${i}`} className="list-disc pl-5 space-y-1.5 my-2 text-xs sm:text-sm text-slate-800 dark:text-slate-300">
           {items.map((it, idx) => (
             <li key={idx} className="leading-relaxed">{renderInline(it)}</li>
           ))}
@@ -256,7 +256,7 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
     }
 
     elements.push(
-      <p key={`p-${i}`} className="text-xs sm:text-sm text-slate-300 leading-relaxed my-2">
+      <p key={`p-${i}`} className="text-xs sm:text-sm text-slate-800 dark:text-slate-300 leading-relaxed my-2">
         {renderInline(trimmed)}
       </p>
     );
@@ -1345,9 +1345,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     const isLoadingFable = Boolean(slotLoading.claude_fable);
 
     return (
-      <div className="pt-2.5 mt-1 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+      <div className="pt-2.5 mt-1 border-t border-slate-300/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="font-bold text-slate-400">Ask This {shortTitle}:</span>
+          <span className="font-bold text-slate-600 dark:text-slate-400">Ask This {shortTitle}:</span>
           {hasGemini && (
             <button
               onClick={() => {
@@ -1355,7 +1355,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 setActiveProviderTab('gemini_pro');
                 scrollToDeliveredReports();
               }}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 font-semibold hover:bg-emerald-500/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35 font-semibold hover:bg-emerald-500/25 cursor-pointer"
               title="Jump to Gemini report tab below"
             >
               <CheckCircle2 className="w-3 h-3" />
@@ -1369,7 +1369,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 setActiveProviderTab('claude_fable');
                 scrollToDeliveredReports();
               }}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/35 font-semibold hover:bg-purple-500/25 cursor-pointer"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-800 dark:text-purple-300 border border-purple-500/35 font-semibold hover:bg-purple-500/25 cursor-pointer"
               title="Jump to Claude Fable 5.1 report tab below"
             >
               <CheckCircle2 className="w-3 h-3" />
@@ -1388,7 +1388,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   ...(isLoadingFable ? (['claude_fable'] as DualProviderId[]) : [])
                 ])
               }
-              className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
               title="Cancel active LLM request"
             >
               <X className="w-3 h-3" />
@@ -1399,7 +1399,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           <button
             onClick={() => handleAskDashaLevel(levelKey, ['gemini_pro'])}
             disabled={isLoadingGemini || Boolean(batchProgress?.active)}
-            className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+            className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
           >
             {isLoadingGemini ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
             <span>{isLoadingGemini ? 'Gemini...' : 'Ask Gemini'}</span>
@@ -1408,7 +1408,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           <button
             onClick={() => handleAskDashaLevel(levelKey, ['claude_fable'])}
             disabled={isLoadingFable || Boolean(batchProgress?.active)}
-            className="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-300 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+            className="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-800 dark:text-purple-300 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
           >
             {isLoadingFable ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
             <span>{isLoadingFable ? 'Fable...' : 'Ask Fable'}</span>
@@ -1417,7 +1417,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           <button
             onClick={() => handleAskDashaLevel(levelKey, ['gemini_pro', 'claude_fable'])}
             disabled={isLoadingGemini || isLoadingFable || Boolean(batchProgress?.active)}
-            className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer disabled:opacity-50 shadow-sm"
+            className="glass-btn-primary px-2.5 py-1 rounded-lg text-slate-950 text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
           >
             <ArrowDown className="w-3 h-3" />
             <span>Both</span>
@@ -1425,10 +1425,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
           <button
             onClick={() => handleInspectLevelPrompt(levelKey)}
-            className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+            className="glass-control px-2 py-1 rounded-lg text-slate-700 dark:text-slate-300 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
             title="Inspect full Natal + Dasha prompt built for this level"
           >
-            <Eye className="w-3 h-3 text-slate-400" />
+            <Eye className="w-3 h-3 text-slate-500 dark:text-slate-400" />
             <span>Prompt</span>
           </button>
         </div>
@@ -1441,46 +1441,46 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       {/* =================================================================== */}
       {/* TOP CONTROLS: PERSON PICKER (LIVE REST) + MD/AD + ZERO TRANSIT NOTE */}
       {/* =================================================================== */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800/80 pb-4">
+      <div className="glass-panel rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-300/60 dark:border-white/10 pb-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-700 dark:text-amber-400 shrink-0">
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
                   Natal Dasha–Bhukti Promise Studio
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">
                   Purely Natal &bull; Zero Transits
                 </span>
                 {bundle && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
                     {bundle.restSource === 'live_rest' ? `REST Synced (${bundle.restDurationMs}ms)` : 'Local Cache'}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-1 max-w-3xl leading-relaxed">
-                Evaluates structural natal promise using <strong className="text-slate-200">D1, D9, Divisional Vargas (D2–D30), SAV/BAV, Shadbala, Yogas &amp; Jaimini</strong> across <strong className="text-amber-300">Mahadasha &rarr; Antardasha &rarr; all 9 PDs</strong>. External Gochara delivery timing is intentionally excluded here.
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-3xl leading-relaxed">
+                Evaluates structural natal promise using <strong className="text-slate-900 dark:text-slate-200">D1, D9, Divisional Vargas (D2–D30), SAV/BAV, Shadbala, Yogas &amp; Jaimini</strong> across <strong className="text-amber-800 dark:text-amber-300">Mahadasha &rarr; Antardasha &rarr; all 9 PDs</strong>. External Gochara delivery timing is intentionally excluded here.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-col items-end gap-2 text-right text-xs text-slate-400 font-mono">
+          <div className="flex flex-col items-end gap-2 text-right text-xs text-slate-600 dark:text-slate-400 font-mono">
             <div>
-              <div>Lagna: <span className="text-amber-300 font-bold">{evaluation.lagnaSign}</span> (L1)</div>
-              <div>Rashi: <span className="text-sky-300 font-bold">{evaluation.moonSign}</span> &bull; {evaluation.janmaStar}</div>
+              <div>Lagna: <span className="text-amber-800 dark:text-amber-300 font-bold">{evaluation.lagnaSign}</span> (L1)</div>
+              <div>Rashi: <span className="text-sky-800 dark:text-sky-300 font-bold">{evaluation.moonSign}</span> &bull; {evaluation.janmaStar}</div>
             </div>
             <button
               onClick={handleDownloadCompletePdf}
-              className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-emerald-300 text-xs font-sans font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
+              className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-emerald-800 dark:text-emerald-300 text-xs font-sans font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
               title="Download complete Natal Dasha PDF including deterministic scores, all AI predictions, and all follow-up Q&As"
             >
               {copiedKey === 'pdf-complete' ? (
-                <Check className="w-3.5 h-3.5 text-emerald-300" />
+                <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
               ) : (
-                <FileDown className="w-3.5 h-3.5 text-emerald-300" />
+                <FileDown className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
               )}
               <span>{copiedKey === 'pdf-complete' ? 'PDF Saved' : 'Download Full PDF'}</span>
             </button>
@@ -1488,7 +1488,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         </div>
 
         {personLoadError && (
-          <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+          <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300 bg-amber-500/10 border border-amber-500/35 rounded-xl px-3 py-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{personLoadError}</span>
           </div>
@@ -1498,14 +1498,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* Person ID Dropdown */}
           {/* === [ADDON: NATAL_V1_START] === */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
-            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="glass-subpanel rounded-xl p-3 space-y-2">
+            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
               <span className="flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-amber-400" />
+                <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Person ID (Live REST Query)</span>
               </span>
               <span className="flex items-center gap-2">
-                {isLoadingPerson && <span className="text-amber-400 font-mono animate-pulse">Fetching...</span>}
+                {isLoadingPerson && <span className="text-amber-700 dark:text-amber-400 font-mono animate-pulse">Fetching...</span>}
                 <button
                   type="button"
                   onClick={() => {
@@ -1516,7 +1516,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                       setIsEditingPersonLabel(true);
                     }
                   }}
-                  className="inline-flex items-center gap-1 text-[10px] font-sans normal-case font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[10px] font-sans normal-case font-semibold text-amber-800 dark:text-amber-300 hover:underline cursor-pointer"
                   title="Mark or rename symbolic label for this ID (app-only, never sent to LLM)"
                 >
                   <Tag className="w-3 h-3" />
@@ -1530,7 +1530,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 setIsEditingPersonLabel(false);
                 handlePersonDropdownChange(e.target.value);
               }}
-              className="w-full bg-slate-900 border border-slate-700 hover:border-amber-500/50 rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
+              className="glass-control w-full rounded-lg px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
             >
               {personsList.map(p => {
                 const pid = p.id || p.person_id || '';
@@ -1542,7 +1542,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 const rashiShort = p.birth_rashi ? p.birth_rashi.split(' ')[0] : '';
                 const chartSuffix = lagnaShort && rashiShort ? ` (${lagnaShort} / ${rashiShort})` : '';
                 return (
-                  <option key={pid} value={pid}>
+                  <option key={pid} value={pid} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                     {pid} — {displayLabel}{chartSuffix}
                   </option>
                 );
@@ -1565,7 +1565,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     }
                   }}
                   placeholder={`Symbolic label for ${selectedPersonId} (app-only)`}
-                  className="flex-1 min-w-0 bg-slate-900 border border-amber-500/50 rounded-md px-2.5 py-1 text-xs text-white focus:outline-none focus:border-amber-400"
+                  className="glass-control flex-1 min-w-0 rounded-md px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-400"
                   autoFocus
                 />
                 <button
@@ -1575,7 +1575,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     setSymbolicLabels(updated);
                     setIsEditingPersonLabel(false);
                   }}
-                  className="p-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                  className="glass-btn-primary p-1.5 rounded-md text-slate-950 cursor-pointer"
                   title="Save label"
                 >
                   <Check className="w-3.5 h-3.5" />
@@ -1583,7 +1583,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingPersonLabel(false)}
-                  className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                  className="glass-control p-1.5 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer"
                   title="Cancel"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1594,10 +1594,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           {/* === [ADDON: NATAL_V1_END] === */}
 
           {/* Mahadasha (MD) Picker */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
-            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+          <div className="glass-subpanel rounded-xl p-3">
+            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
               <span className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-amber-400" />
+                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Mahadasha (MD)</span>
               </span>
               <span className="text-[10px] font-mono text-slate-500">9 Cycles</span>
@@ -1609,12 +1609,12 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 setSelectedAdIndex(0);
                 setFocusedPdIndex(null);
               }}
-              className="w-full bg-slate-900 border border-slate-700 hover:border-amber-500/50 rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
+              className="glass-control w-full rounded-lg px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
             >
               {dashaTree.map((md, idx) => {
                 const isNow = md.startDate <= todayIso && md.endDate >= todayIso;
                 return (
-                  <option key={`${md.cleanMdLord}-${idx}`} value={idx}>
+                  <option key={`${md.cleanMdLord}-${idx}`} value={idx} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                     {md.cleanMdLord} MD ({md.startDate} to {md.endDate}){isNow ? ' ★ Active' : ''}
                   </option>
                 );
@@ -1623,10 +1623,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           </div>
 
           {/* Antardasha (AD) Picker */}
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
-            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+          <div className="glass-subpanel rounded-xl p-3">
+            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
               <span className="flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                <Layers className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
                 <span>Antardasha (AD) inside {evaluation.selectedMd.cleanMdLord}</span>
               </span>
               <span className="text-[10px] font-mono text-slate-500">{evaluation.selectedMd.antardashas.length} ADs</span>
@@ -1637,12 +1637,12 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 setSelectedAdIndex(Number(e.target.value));
                 setFocusedPdIndex(null);
               }}
-              className="w-full bg-slate-900 border border-slate-700 hover:border-cyan-500/50 rounded-lg px-3 py-2 text-xs sm:text-sm text-white font-semibold focus:outline-none focus:border-cyan-400 cursor-pointer"
+              className="glass-control w-full rounded-lg px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-cyan-400 cursor-pointer"
             >
               {evaluation.selectedMd.antardashas.map((ad, idx) => {
                 const isNow = ad.startDate <= todayIso && ad.endDate >= todayIso;
                 return (
-                  <option key={`${ad.cleanAdLord}-${idx}`} value={idx}>
+                  <option key={`${ad.cleanAdLord}-${idx}`} value={idx} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                     {evaluation.selectedMd.cleanMdLord}–{ad.cleanAdLord} AD ({ad.startDate} to {ad.endDate}){isNow ? ' ★ Active' : ''}
                   </option>
                 );
@@ -1654,13 +1654,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         {/* 6-Aspect Filter Pills + Dual View Selector */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Life Aspects:</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mr-1">Life Aspects:</span>
             <button
               onClick={() => setAspectFilter('all')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                 aspectFilter === 'all'
-                  ? 'bg-amber-500 text-slate-950 shadow'
-                  : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-600'
+                  ? 'glass-btn-primary text-slate-950 shadow'
+                  : 'glass-control text-slate-700 dark:text-slate-300'
               }`}
             >
               All 6 Aspects
@@ -1671,8 +1671,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 onClick={() => setAspectFilter(id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
                   aspectFilter === id
-                    ? 'bg-amber-500 text-slate-950 shadow'
-                    : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-600'
+                    ? 'glass-btn-primary text-slate-950 shadow'
+                    : 'glass-control text-slate-700 dark:text-slate-300'
                 }`}
               >
                 {ASPECT_ICONS[id]}
@@ -1681,27 +1681,27 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 p-0.5 rounded-lg text-[11px]">
+          <div className="glass-segmented flex items-center gap-1 p-1 rounded-xl text-[11px]">
             <button
               onClick={() => setViewDisplayMode('both')}
-              className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
-                viewDisplayMode === 'both' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                viewDisplayMode === 'both' ? 'glass-btn-primary text-slate-950' : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
               Both Views (Scores + AI Reports)
             </button>
             <button
               onClick={() => setViewDisplayMode('scores_only')}
-              className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
-                viewDisplayMode === 'scores_only' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                viewDisplayMode === 'scores_only' ? 'glass-btn-primary text-slate-950' : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
               Deterministic Scores
             </button>
             <button
               onClick={() => setViewDisplayMode('reports_only')}
-              className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
-                viewDisplayMode === 'reports_only' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+              className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                viewDisplayMode === 'reports_only' ? 'glass-btn-primary text-slate-950' : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
               AI Reports View
@@ -1716,23 +1716,23 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       {viewDisplayMode !== 'reports_only' && (
         <>
           {/* SECTION 1: MD + AD SUMMARY & SAMBANDHA ACROSS ALL 6 ASPECTS */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+          <div className="glass-panel rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-400" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               <span>
                 {evaluation.selectedMd.cleanMdLord} Mahadasha &rarr; {evaluation.selectedAd.cleanAdLord} Antardasha Promise
               </span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5 font-mono">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
               MD: {evaluation.selectedMd.startDate} to {evaluation.selectedMd.endDate} &bull; AD: {evaluation.selectedAd.startDate} to {evaluation.selectedAd.endDate} ({evaluation.selectedAd.totalDays} days)
             </p>
           </div>
           <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
             evaluation.mdAdSambandha.patternTone === 'Testing-6/8' || evaluation.mdAdSambandha.patternTone === 'Friction-2/12'
-              ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-              : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+              ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40'
+              : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/40'
           }`}>
             MD–AD Axis: {evaluation.mdAdSambandha.patternLabel}
           </span>
@@ -1741,25 +1741,25 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         {/* MD Lord, MD-AD Sambandha, AD Lord Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           {/* MD Dossier */}
-          <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between gap-2">
+          <div className="glass-subpanel rounded-xl p-3.5 flex flex-col justify-between gap-2">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Mahadasha Lord (MD)</span>
-                <span className="text-[11px] font-mono text-slate-400">{evaluation.mdSummary.functionalNature}</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">Mahadasha Lord (MD)</span>
+                <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">{evaluation.mdSummary.functionalNature}</span>
               </div>
-              <div className="text-sm font-extrabold text-white">
+              <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                 {evaluation.mdSummary.planet} in {evaluation.mdSummary.signName} (L{evaluation.mdSummary.hLagna} / M{evaluation.mdSummary.hMoon})
               </div>
-              <div className="text-xs text-slate-300 space-y-0.5">
+              <div className="text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
                 <div>
-                  Owns: <strong className="text-slate-100">{evaluation.mdSummary.ownedHousesL.length ? `L${evaluation.mdSummary.ownedHousesL.join(' & L')}` : 'Nodal Axis'}</strong>
-                  {' '}&bull; Dignity: <strong className="text-amber-300">{evaluation.mdSummary.dignity || 'Neutral'}{evaluation.mdSummary.hasNeechaBhanga ? ' (Neecha Bhanga)' : ''}{evaluation.mdSummary.isCombust ? ' (Combust)' : ''}{evaluation.mdSummary.isRetro ? ' [R]' : ''}</strong>
+                  Owns: <strong className="text-slate-900 dark:text-slate-100">{evaluation.mdSummary.ownedHousesL.length ? `L${evaluation.mdSummary.ownedHousesL.join(' & L')}` : 'Nodal Axis'}</strong>
+                  {' '}&bull; Dignity: <strong className="text-amber-800 dark:text-amber-300">{evaluation.mdSummary.dignity || 'Neutral'}{evaluation.mdSummary.hasNeechaBhanga ? ' (Neecha Bhanga)' : ''}{evaluation.mdSummary.isCombust ? ' (Combust)' : ''}{evaluation.mdSummary.isRetro ? ' [R]' : ''}</strong>
                 </div>
-                <div>
-                  D9 Navamsa: <strong className="text-sky-300">H{evaluation.mdSummary.d9House} {evaluation.mdSummary.d9Sign}</strong>
-                  {evaluation.mdSummary.isVargottama && <span className="ml-1 text-emerald-300 font-bold">(Vargottama)</span>}
-                  {' '}&bull; SAV Seat: <strong className="text-slate-100">{evaluation.mdSummary.savAtSeat}</strong>
-                  {evaluation.mdSummary.shadbalaStatus && <span> &bull; Shadbala: <strong className="text-emerald-300">{evaluation.mdSummary.shadbalaStatus}</strong></span>}
+                <div className="tabular-nums">
+                  D9 Navamsa: <strong className="text-sky-800 dark:text-sky-300">H{evaluation.mdSummary.d9House} {evaluation.mdSummary.d9Sign}</strong>
+                  {evaluation.mdSummary.isVargottama && <span className="ml-1 text-emerald-700 dark:text-emerald-300 font-bold">(Vargottama)</span>}
+                  {' '}&bull; SAV Seat: <strong className="text-slate-900 dark:text-slate-100">{evaluation.mdSummary.savAtSeat}</strong>
+                  {evaluation.mdSummary.shadbalaStatus && <span> &bull; Shadbala: <strong className="text-emerald-700 dark:text-emerald-300">{evaluation.mdSummary.shadbalaStatus}</strong></span>}
                 </div>
               </div>
             </div>
@@ -1767,38 +1767,38 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           </div>
 
           {/* MD-AD Sambandha Bridge */}
-          <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+          <div className="glass-subpanel rounded-xl p-3.5 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-purple-300">MD–AD Mutual Sambandha</span>
-              <span className="text-[11px] font-mono text-slate-400">{evaluation.mdAdSambandha.friendshipLabel}</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">MD–AD Mutual Sambandha</span>
+              <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">{evaluation.mdAdSambandha.friendshipLabel}</span>
             </div>
-            <div className="text-sm font-bold text-white">
+            <div className="text-sm font-bold text-slate-900 dark:text-white">
               {evaluation.mdSummary.planet} &harr; {evaluation.adSummary.planet} ({evaluation.mdAdSambandha.houseDistanceD1}th House Axis)
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
+            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
               {evaluation.mdAdSambandha.mutualConnection}. {evaluation.adExecutiveSummary}
             </p>
           </div>
 
           {/* AD Dossier */}
-          <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+          <div className="glass-subpanel rounded-xl p-3.5 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400">Antardasha Lord (AD)</span>
-              <span className="text-[11px] font-mono text-slate-400">{evaluation.adSummary.functionalNature}</span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-400">Antardasha Lord (AD)</span>
+              <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">{evaluation.adSummary.functionalNature}</span>
             </div>
-            <div className="text-sm font-extrabold text-white">
+            <div className="text-sm font-extrabold text-slate-900 dark:text-white">
               {evaluation.adSummary.planet} in {evaluation.adSummary.signName} (L{evaluation.adSummary.hLagna} / M{evaluation.adSummary.hMoon})
             </div>
-            <div className="text-xs text-slate-300 space-y-0.5">
+            <div className="text-xs text-slate-700 dark:text-slate-300 space-y-0.5">
               <div>
-                Owns: <strong className="text-slate-100">{evaluation.adSummary.ownedHousesL.length ? `L${evaluation.adSummary.ownedHousesL.join(' & L')}` : 'Nodal Axis'}</strong>
-                {' '}&bull; Dignity: <strong className="text-cyan-300">{evaluation.adSummary.dignity || 'Neutral'}{evaluation.adSummary.hasNeechaBhanga ? ' (Neecha Bhanga)' : ''}{evaluation.adSummary.isCombust ? ' (Combust)' : ''}{evaluation.adSummary.isRetro ? ' [R]' : ''}</strong>
+                Owns: <strong className="text-slate-900 dark:text-slate-100">{evaluation.adSummary.ownedHousesL.length ? `L${evaluation.adSummary.ownedHousesL.join(' & L')}` : 'Nodal Axis'}</strong>
+                {' '}&bull; Dignity: <strong className="text-cyan-800 dark:text-cyan-300">{evaluation.adSummary.dignity || 'Neutral'}{evaluation.adSummary.hasNeechaBhanga ? ' (Neecha Bhanga)' : ''}{evaluation.adSummary.isCombust ? ' (Combust)' : ''}{evaluation.adSummary.isRetro ? ' [R]' : ''}</strong>
               </div>
-              <div>
-                D9 Navamsa: <strong className="text-sky-300">H{evaluation.adSummary.d9House} {evaluation.adSummary.d9Sign}</strong>
-                {evaluation.adSummary.isVargottama && <span className="ml-1 text-emerald-300 font-bold">(Vargottama)</span>}
-                {' '}&bull; SAV Seat: <strong className="text-slate-100">{evaluation.adSummary.savAtSeat}</strong>
-                {evaluation.adSummary.shadbalaStatus && <span> &bull; Shadbala: <strong className="text-emerald-300">{evaluation.adSummary.shadbalaStatus}</strong></span>}
+              <div className="tabular-nums">
+                D9 Navamsa: <strong className="text-sky-800 dark:text-sky-300">H{evaluation.adSummary.d9House} {evaluation.adSummary.d9Sign}</strong>
+                {evaluation.adSummary.isVargottama && <span className="ml-1 text-emerald-700 dark:text-emerald-300 font-bold">(Vargottama)</span>}
+                {' '}&bull; SAV Seat: <strong className="text-slate-900 dark:text-slate-100">{evaluation.adSummary.savAtSeat}</strong>
+                {evaluation.adSummary.shadbalaStatus && <span> &bull; Shadbala: <strong className="text-emerald-700 dark:text-emerald-300">{evaluation.adSummary.shadbalaStatus}</strong></span>}
               </div>
             </div>
           </div>
@@ -1806,7 +1806,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
         {/* AD Summary Grid Across All 6 Aspects */}
         <div>
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-2.5">
             Antardasha Summary Across All {visibleAspectIds.length} Life Aspect{visibleAspectIds.length > 1 ? 's' : ''} (MD Baseline &rarr; AD Output)
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -1815,24 +1815,24 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               const mdEval = evaluation.mdAspects[id];
               const baseEval = evaluation.baselineAspects[id];
               return (
-                <div key={id} className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between gap-2">
+                <div key={id} className="glass-subpanel rounded-xl p-3.5 flex flex-col justify-between gap-2">
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="flex items-center gap-1.5 text-sm font-bold text-white">
-                        <span className="text-amber-400">{ASPECT_ICONS[id]}</span>
+                      <span className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
+                        <span className="text-amber-600 dark:text-amber-400">{ASPECT_ICONS[id]}</span>
                         <span>{NATAL_ASPECT_SPECS[id].label}</span>
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${toneBadgeClasses(adEval.tone)}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${toneBadgeClasses(adEval.tone)}`}>
                         {adEval.score}% &bull; {adEval.tone}
                       </span>
                     </div>
-                    <div className="text-xs font-semibold text-amber-200 mb-1">{adEval.verdict}</div>
-                    <p className="text-xs text-slate-300 leading-relaxed">{adEval.rationale}</p>
+                    <div className="text-xs font-semibold text-amber-800 dark:text-amber-200 mb-1">{adEval.verdict}</div>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{adEval.rationale}</p>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 border-t border-slate-800/80 pt-2">
+                  <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 border-t border-slate-300/60 dark:border-slate-800/80 pt-2">
                     <span>Natal Base: {baseEval.score}%</span>
                     <span>{evaluation.selectedMd.cleanMdLord} MD: {mdEval.score}%</span>
-                    <span className="text-cyan-300">{evaluation.selectedAd.cleanAdLord} AD: {adEval.score}%</span>
+                    <span className="text-cyan-800 dark:text-cyan-300 font-bold">{evaluation.selectedAd.cleanAdLord} AD: {adEval.score}%</span>
                   </div>
                 </div>
               );
@@ -1845,25 +1845,25 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       {/* =================================================================== */}
       {/* SECTION 2: ALL 9 PRATYANTARDASHAS (PD 1-9) SEQUENTIAL WALKTHROUGH   */}
       {/* =================================================================== */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+      <div className="glass-panel rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Clock className="w-4 h-4 text-cyan-400" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Clock className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />
               <span>
                 All {evaluation.pdWalkthrough.length} Pratyantardashas (PD) Sequential Walkthrough — {evaluation.selectedMd.cleanMdLord}–{evaluation.selectedAd.cleanAdLord}
               </span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
               Chronological step-by-step natal progression showing how each PD steers Career, Finance, Love, Family, Health, and Litigations.
             </p>
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 p-0.5 rounded-lg text-xs">
+          <div className="flex items-center gap-1 glass-segmented p-0.5 rounded-lg text-xs">
             <button
               onClick={() => setPdDisplayMode('cards')}
               className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
-                pdDisplayMode === 'cards' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                pdDisplayMode === 'cards' ? 'glass-btn-primary text-slate-950' : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
               Sequential Cards
@@ -1871,7 +1871,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             <button
               onClick={() => setPdDisplayMode('matrix')}
               className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer ${
-                pdDisplayMode === 'matrix' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                pdDisplayMode === 'matrix' ? 'glass-btn-primary text-slate-950' : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
               6-Aspect Matrix
@@ -1890,28 +1890,28 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 onClick={() => setFocusedPdIndex(isSelected ? null : item.pdOption.index)}
                 className={`text-left p-2 rounded-xl border transition cursor-pointer ${
                   isSelected
-                    ? 'bg-amber-500/20 border-amber-400 ring-1 ring-amber-400/50'
+                    ? 'bg-amber-500/20 border-amber-500 dark:border-amber-400 ring-1 ring-amber-400/50 shadow-sm'
                     : isNow
-                    ? 'bg-emerald-500/10 border-emerald-500/40 hover:border-emerald-400'
-                    : 'bg-slate-950/90 border-slate-800 hover:border-slate-600'
+                    ? 'bg-emerald-500/12 border-emerald-500/50 hover:border-emerald-400'
+                    : 'glass-control hover:brightness-105'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                   <span>PD #{item.pdOption.index}</span>
-                  <span className="font-bold text-slate-200">{item.overallScore}%</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200">{item.overallScore}%</span>
                 </div>
-                <div className="text-xs font-extrabold text-white truncate mt-0.5">{item.pdSummary.planet}</div>
-                <div className="text-[10px] font-mono text-slate-400 truncate">{item.pdOption.startDate}</div>
-                <div className="text-[10px] font-mono text-slate-500">{item.pdOption.totalDays}d{isNow ? ' • NOW' : ''}</div>
+                <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate mt-0.5">{item.pdSummary.planet}</div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-400 truncate">{item.pdOption.startDate}</div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">{item.pdOption.totalDays}d{isNow ? ' • NOW' : ''}</div>
               </button>
             );
           })}
         </div>
 
         {pdDisplayMode === 'matrix' ? (
-          <div className="overflow-x-auto rounded-xl border border-slate-800">
+          <div className="overflow-x-auto glass-table-wrap rounded-xl">
             <table className="w-full text-xs text-left border-collapse">
-              <thead className="bg-slate-950 text-slate-300 border-b border-slate-800">
+              <thead className="glass-thead text-slate-800 dark:text-slate-200">
                 <tr>
                   <th className="px-3 py-2.5 font-bold">PD # / Lord</th>
                   <th className="px-3 py-2.5 font-bold whitespace-nowrap">Date Span</th>
@@ -1922,34 +1922,34 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   <th className="px-3 py-2.5 font-bold whitespace-nowrap">Ask AI</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80 bg-slate-950/50">
+              <tbody className="glass-tbody">
                 {evaluation.pdWalkthrough.map(item => {
                   const isNow = item.pdOption.startDate <= todayIso && item.pdOption.endDate >= todayIso;
                   const pdKey: ReportLevelKey = `pd-${item.pdOption.index}`;
                   const slot = reportsBySlot[makeSlotKey(pdKey)] || {};
                   const loadingSlot = loadingBySlot[makeSlotKey(pdKey)] || {};
                   return (
-                    <tr key={item.pdOption.index} className={isNow ? 'bg-emerald-500/5' : 'hover:bg-slate-900/50'}>
-                      <td className="px-3 py-2.5 font-bold text-white whitespace-nowrap">
+                    <tr key={item.pdOption.index} className={isNow ? 'bg-emerald-500/10' : ''}>
+                      <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
                         #{item.pdOption.index} {item.pdSummary.planet}
-                        <div className="text-[10px] font-mono text-slate-400">{item.pdOption.totalDays} days {isNow ? '• ACTIVE' : ''}</div>
+                        <div className="text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-400">{item.pdOption.totalDays} days {isNow ? '• ACTIVE' : ''}</div>
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-slate-300 whitespace-nowrap">
+                      <td className="px-3 py-2.5 font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         <div>{item.pdOption.startDate}</div>
-                        <div className="text-slate-500">to {item.pdOption.endDate}</div>
+                        <div className="text-slate-500 dark:text-slate-400">to {item.pdOption.endDate}</div>
                       </td>
-                      <td className="px-3 py-2.5 text-slate-300 min-w-[200px]">
+                      <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300 min-w-[200px]">
                         <div>L{item.pdSummary.hLagna}/M{item.pdSummary.hMoon} ({item.pdSummary.dignity || 'Neutral'}), D9 H{item.pdSummary.d9House}</div>
-                        <div className="text-[11px] text-slate-400">AD Link: {item.linkToAd.patternLabel}</div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400">AD Link: {item.linkToAd.patternLabel}</div>
                       </td>
                       {visibleAspectIds.map(id => {
                         const ev = item.aspectEvaluations[id];
                         return (
                           <td key={id} className="px-3 py-2.5 align-top min-w-[140px]">
-                            <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold border mb-1 ${toneBadgeClasses(ev.tone)}`}>
+                            <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold border mb-1 tabular-nums ${toneBadgeClasses(ev.tone)}`}>
                               {ev.score}% {ev.tone}
                             </span>
-                            <div className="text-[11px] text-slate-300 leading-snug">{ev.verdict}</div>
+                            <div className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">{ev.verdict}</div>
                           </td>
                         );
                       })}
@@ -1958,21 +1958,21 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                           <button
                             onClick={() => handleAskDashaLevel(pdKey, ['gemini_pro'])}
                             disabled={Boolean(loadingSlot.gemini_pro) || Boolean(batchProgress?.active)}
-                            className="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                            className="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-[10px] font-bold cursor-pointer disabled:opacity-50"
                           >
                             {loadingSlot.gemini_pro ? 'Gemini...' : slot.gemini_pro?.success ? 'Gemini ✓' : 'Gemini'}
                           </button>
                           <button
                             onClick={() => handleAskDashaLevel(pdKey, ['claude_fable'])}
                             disabled={Boolean(loadingSlot.claude_fable) || Boolean(batchProgress?.active)}
-                            className="px-2 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-300 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                            className="px-2 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-800 dark:text-purple-300 text-[10px] font-bold cursor-pointer disabled:opacity-50"
                           >
                             {loadingSlot.claude_fable ? 'Fable...' : slot.claude_fable?.success ? 'Fable ✓' : 'Fable'}
                           </button>
                           <button
                             onClick={() => handleAskDashaLevel(pdKey, ['gemini_pro', 'claude_fable'])}
                             disabled={Boolean(loadingSlot.gemini_pro) || Boolean(loadingSlot.claude_fable) || Boolean(batchProgress?.active)}
-                            className="px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-extrabold cursor-pointer disabled:opacity-50"
+                            className="px-2 py-1 rounded glass-btn-primary text-slate-950 text-[10px] font-extrabold cursor-pointer disabled:opacity-50"
                           >
                             Both
                           </button>
@@ -1994,53 +1994,53 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 return (
                   <div
                     key={item.pdOption.index}
-                    className={`bg-slate-950/85 border rounded-xl p-4 space-y-3 ${
-                      isNow ? 'border-emerald-500/45' : 'border-slate-800'
+                    className={`glass-subpanel rounded-xl p-4 space-y-3 ${
+                      isNow ? 'ring-1 ring-emerald-500/50 border-emerald-500/45' : ''
                     }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800/80 pb-2.5">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 text-xs font-mono font-bold">
+                          <span className="px-2 py-0.5 rounded glass-control text-amber-800 dark:text-amber-300 text-xs font-mono font-bold tabular-nums">
                             PD #{item.pdOption.index}
                           </span>
-                          <span className="text-sm sm:text-base font-extrabold text-white">
+                          <span className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
                             {p.planet} Pratyantardasha
                           </span>
-                          <span className="text-xs font-mono text-slate-400">
+                          <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
                             {item.pdOption.startDate} &rarr; {item.pdOption.endDate} ({item.pdOption.totalDays} days)
                           </span>
                           {isNow && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40">
                               Active Now
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-300 mt-1 leading-relaxed">{item.headlineSummary}</p>
+                        <p className="text-xs text-slate-700 dark:text-slate-300 mt-1 leading-relaxed">{item.headlineSummary}</p>
                       </div>
-                      <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${pdOverallBadgeClasses(item.overallTone)}`}>
+                      <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border tabular-nums ${pdOverallBadgeClasses(item.overallTone)}`}>
                         {item.overallScore}% &bull; {item.overallTone}
                       </span>
                     </div>
 
                     {/* PD D1/D9/Varga + Sambandha Bar */}
-                    <div className="flex flex-wrap gap-2 text-[11px] text-slate-300">
-                      <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800">
-                        D1 Seat: <strong className="text-white">L{p.hLagna}/M{p.hMoon} {p.signName}</strong> ({p.dignity || 'Neutral'}{p.hasNeechaBhanga ? '+NB' : ''}{p.isCombust ? ', Combust' : ''})
+                    <div className="flex flex-wrap gap-2 text-[11px] text-slate-700 dark:text-slate-300">
+                      <span className="px-2 py-1 rounded-lg glass-control">
+                        D1 Seat: <strong className="text-slate-900 dark:text-white">L{p.hLagna}/M{p.hMoon} {p.signName}</strong> ({p.dignity || 'Neutral'}{p.hasNeechaBhanga ? '+NB' : ''}{p.isCombust ? ', Combust' : ''})
                       </span>
-                      <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800">
-                        Link to AD ({evaluation.adSummary.planet}): <strong className="text-cyan-300">{item.linkToAd.patternLabel}</strong>
+                      <span className="px-2 py-1 rounded-lg glass-control">
+                        Link to AD ({evaluation.adSummary.planet}): <strong className="text-cyan-800 dark:text-cyan-300">{item.linkToAd.patternLabel}</strong>
                       </span>
-                      <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800">
-                        Link to MD ({evaluation.mdSummary.planet}): <strong className="text-amber-300">{item.linkToMd.patternLabel}</strong>
+                      <span className="px-2 py-1 rounded-lg glass-control">
+                        Link to MD ({evaluation.mdSummary.planet}): <strong className="text-amber-800 dark:text-amber-300">{item.linkToMd.patternLabel}</strong>
                       </span>
-                      <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-800">
-                        Vargas: <strong className="text-slate-100">{item.vargaHighlights.slice(0, 4).join(' • ')}</strong>
+                      <span className="px-2 py-1 rounded-lg glass-control">
+                        Vargas: <strong className="text-slate-900 dark:text-slate-100">{item.vargaHighlights.slice(0, 4).join(' • ')}</strong>
                       </span>
                     </div>
 
                     {item.pdOption.savedNote && (
-                      <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2 text-xs text-amber-200">
+                      <div className="bg-amber-500/12 border border-amber-500/35 rounded-lg px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                         <strong>Recorded PD Note{item.pdOption.savedRating !== null ? ` (Rating ${item.pdOption.savedRating}/10)` : ''}:</strong>{' '}
                         {item.pdOption.savedNote}
                       </div>
@@ -2088,7 +2088,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                       return (
                         <div className="space-y-3">
-                          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/75 border border-slate-800 rounded-xl p-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 glass-segmented rounded-xl p-1.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
@@ -2097,8 +2097,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 }
                                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                                   activePdTab === 'natal_overview'
-                                    ? 'bg-amber-500 text-slate-950 shadow'
-                                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                                    ? 'glass-btn-primary text-slate-950 shadow'
+                                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                                 }`}
                               >
                                 Natal PD Overview (Static)
@@ -2111,7 +2111,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
                                   activePdTab === 'transit_overlay'
                                     ? 'bg-cyan-500 text-slate-950 shadow'
-                                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                                 }`}
                               >
                                 <Clock className="w-3.5 h-3.5" />
@@ -2121,7 +2121,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 </span>
                               </button>
                             </div>
-                            <span className="text-[10px] font-mono text-slate-400 px-2">
+                            <span className="text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-400 px-2">
                               {splitPlan.windows.map(w => w.shortLabel).join('  |  ')}
                               {splitPlan.wasCappedAtSixMonths ? '  • Capped @ 6m (180d)' : ''}
                             </span>
@@ -2132,26 +2132,26 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               {visibleAspectIds.map(id => {
                                 const ev = item.aspectEvaluations[id];
                                 return (
-                                  <div key={id} className="bg-slate-900/70 border border-slate-800/80 rounded-lg p-2.5">
+                                  <div key={id} className="glass-control rounded-lg p-2.5">
                                     <div className="flex items-center justify-between gap-2 mb-1">
-                                      <span className="flex items-center gap-1.5 text-xs font-bold text-white">
-                                        <span className="text-amber-400">{ASPECT_ICONS[id]}</span>
+                                      <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                                        <span className="text-amber-600 dark:text-amber-400">{ASPECT_ICONS[id]}</span>
                                         <span>{NATAL_ASPECT_SPECS[id].shortLabel}</span>
                                       </span>
-                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${toneBadgeClasses(ev.tone)}`}>
+                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border tabular-nums ${toneBadgeClasses(ev.tone)}`}>
                                         {ev.score}% {ev.tone}
                                       </span>
                                     </div>
-                                    <div className="text-[11px] font-semibold text-slate-200">{ev.verdict}</div>
-                                    <div className="text-[11px] text-slate-400 mt-0.5 leading-snug">{ev.rationale}</div>
+                                    <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">{ev.verdict}</div>
+                                    <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-snug">{ev.rationale}</div>
                                   </div>
                                 );
                               })}
                             </div>
                           ) : overlayEval ? (
-                            <div className="bg-slate-900/60 border border-cyan-500/30 rounded-xl p-3.5 space-y-3.5">
+                            <div className="glass-panel border border-cyan-500/35 rounded-xl p-3.5 space-y-3.5">
                               {/* Window 1 / Window 2 Sub-Tabs + Cutoff Info */}
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800 pb-2.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   {splitPlan.windows.map(w => {
                                     const isWinSelected = activeSplit.windowIndex === w.windowIndex;
@@ -2169,43 +2169,43 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                         }
                                         className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
                                           isWinSelected
-                                            ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 ring-1 ring-cyan-400/40'
-                                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600'
+                                            ? 'bg-cyan-500/20 border-cyan-500 dark:border-cyan-400 text-cyan-900 dark:text-cyan-200 ring-1 ring-cyan-400/40'
+                                            : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
                                         }`}
                                       >
                                         <span>{w.label}</span>
-                                        <span className="text-[10px] font-mono opacity-80">
+                                        <span className="text-[10px] font-mono tabular-nums opacity-80">
                                           ({w.startDate}..{w.endDate})
                                         </span>
-                                        {hasGeminiRes && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                                        {hasGeminiRes && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
                                       </button>
                                     );
                                   })}
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                                  <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">
-                                    Natal: <strong className="text-white">{overlayEval.overallNatalScore}%</strong>
+                                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
+                                  <span className="px-2 py-0.5 rounded glass-control text-slate-700 dark:text-slate-300">
+                                    Natal: <strong className="text-slate-900 dark:text-white">{overlayEval.overallNatalScore}%</strong>
                                   </span>
                                   <span className="text-slate-500">+</span>
                                   <span
                                     className={`px-2 py-0.5 rounded border font-bold ${
                                       overlayEval.overallTransitDelta >= 0
-                                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                                        : 'bg-rose-500/15 border-rose-500/40 text-rose-800 dark:text-rose-300'
                                     }`}
                                   >
                                     Transit {overlayEval.overallTransitDelta >= 0 ? `+${overlayEval.overallTransitDelta}%` : `${overlayEval.overallTransitDelta}%`}
                                   </span>
                                   <span className="text-slate-500">=</span>
-                                  <span className="px-2.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-extrabold">
+                                  <span className="px-2.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/50 text-cyan-900 dark:text-cyan-200 font-extrabold">
                                     Combined {overlayEval.overallCombinedScore}%
                                   </span>
                                 </div>
                               </div>
 
                               {splitPlan.wasCappedAtSixMonths && (
-                                <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-1.5">
+                                <div className="text-[11px] text-amber-900 dark:text-amber-200 bg-amber-500/12 border border-amber-500/35 rounded-lg px-3 py-1.5">
                                   <strong>6-Month Cutoff Applied:</strong> This PD lasts {splitPlan.pdOriginalTotalDays}d ({splitPlan.pdStartDate} to {splitPlan.pdOriginalEndDate}). Per 6-month limit, only the first 180 days ({splitPlan.pdStartDate} to {splitPlan.effectiveEndDate}) are split and evaluated; {splitPlan.discardedDaysAfterSixMonths} days beyond Month 6 are discarded.
                                 </div>
                               )}
@@ -2215,26 +2215,26 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 {visibleAspectIds.map(id => {
                                   const ov = overlayEval.aspectOverlays[id];
                                   return (
-                                    <div key={id} className="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                                    <div key={id} className="glass-subpanel rounded-lg p-2.5 space-y-1">
                                       <div className="flex items-center justify-between gap-2">
-                                        <span className="flex items-center gap-1.5 text-xs font-bold text-white">
-                                          <span className="text-cyan-400">{ASPECT_ICONS[id]}</span>
+                                        <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                                          <span className="text-cyan-600 dark:text-cyan-400">{ASPECT_ICONS[id]}</span>
                                           <span>{NATAL_ASPECT_SPECS[id].shortLabel}</span>
                                         </span>
-                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${toneBadgeClasses(ov.combinedTone)}`}>
+                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border tabular-nums ${toneBadgeClasses(ov.combinedTone)}`}>
                                           {ov.combinedScore}% Combined
                                         </span>
                                       </div>
-                                      <div className="flex items-center gap-2 text-[10px] font-mono text-slate-400">
+                                      <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                                         <span>Natal: {ov.natalScore}%</span>
                                         <span>|</span>
-                                        <span className={ov.transitDelta >= 0 ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                                        <span className={ov.transitDelta >= 0 ? 'text-emerald-700 dark:text-emerald-300 font-bold' : 'text-rose-700 dark:text-rose-300 font-bold'}>
                                           Transit: {ov.transitDelta >= 0 ? `+${ov.transitDelta}%` : `${ov.transitDelta}%`}
                                         </span>
                                         <span>|</span>
                                         <span>{ov.combinedTone}</span>
                                       </div>
-                                      <div className="text-[11px] text-slate-300 leading-snug">
+                                      <div className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
                                         {ov.transitDrivers.slice(0, 2).join(' • ')}
                                       </div>
                                     </div>
@@ -2243,13 +2243,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               </div>
 
                               {/* Compact Gochara Snapshot & Key Triggers Strip */}
-                              <div className="bg-slate-950/75 border border-slate-800/80 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+                              <div className="glass-subpanel rounded-lg p-2.5 space-y-1.5 text-[11px]">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="font-bold text-cyan-300 uppercase tracking-wider text-[10px]">
+                                  <span className="font-bold text-cyan-700 dark:text-cyan-300 uppercase tracking-wider text-[10px]">
                                     Deterministic Gochara Transits ({activeSplit.startDate} &rarr; {activeSplit.endDate})
                                   </span>
                                   {overlayEval.doubleTransitHousesL.length > 0 && (
-                                    <span className="text-[10px] font-mono text-amber-300 font-bold">
+                                    <span className="text-[10px] font-mono tabular-nums text-amber-800 dark:text-amber-300 font-bold">
                                       Double Transit (Jup+Sat): L{overlayEval.doubleTransitHousesL.join(', L')}
                                     </span>
                                   )}
@@ -2260,10 +2260,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                     .map(g => (
                                       <span
                                         key={g.graha}
-                                        className={`px-2 py-0.5 rounded border text-[10px] font-mono ${
+                                        className={`px-2 py-0.5 rounded border text-[10px] font-mono tabular-nums ${
                                           g.isBeneficGocharaFromMoon
-                                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                                            : 'bg-slate-900 border-slate-800 text-slate-300'
+                                            ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+                                            : 'glass-control text-slate-700 dark:text-slate-300'
                                         }`}
                                       >
                                         <strong>{g.graha}</strong>:{' '}
@@ -2275,7 +2275,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                     ))}
                                 </div>
                                 {overlayEval.chandrashtamaSpans.length > 0 && (
-                                  <div className="text-[10px] font-mono text-rose-300">
+                                  <div className="text-[10px] font-mono tabular-nums text-rose-700 dark:text-rose-300">
                                     <strong>Chandrashtama Watch-Out Days (M8):</strong>{' '}
                                     {overlayEval.chandrashtamaSpans.map(c => `${c.startDate}..${c.endDate}`).join(' | ')}
                                   </div>
@@ -2283,13 +2283,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               </div>
 
                               {/* Ephemeral Personal Incident + Question -> Explicit Submit to Gemini Only */}
-                              <div className="bg-slate-950 border border-amber-500/30 rounded-xl p-3 space-y-2.5">
+                              <div className="glass-subpanel border border-amber-500/35 rounded-xl p-3 space-y-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="text-xs font-extrabold text-amber-300 flex items-center gap-1.5">
+                                  <div className="text-xs font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                                     <Sparkles className="w-3.5 h-3.5" />
                                     <span>Gemini-Only Overlay: Baseline Playout vs. Incident-Adjusted Playout</span>
                                   </div>
-                                  <span className="text-[10px] font-mono text-emerald-300">
+                                  <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300">
                                     Memory-Only (Never Saved) &bull; Sends Only When You Submit
                                   </span>
                                 </div>
@@ -2297,7 +2297,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 <div className="space-y-2">
                                   <div>
                                     <div className="flex items-center justify-between mb-1">
-                                      <label className="text-[11px] font-semibold text-slate-300">
+                                      <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                                         Personal Incident Over This Period (optional, ephemeral — never cached/saved)
                                       </label>
                                       {(incidentVal || overlayQuestionVal) && (
@@ -2315,7 +2315,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                               return next;
                                             });
                                           }}
-                                          className="text-[10px] font-bold text-slate-400 hover:text-rose-300 cursor-pointer"
+                                          className="text-[10px] font-bold text-slate-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
                                         >
                                           Clear Input
                                         </button>
@@ -2328,7 +2328,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                         setPdIncidentByWindow(prev => ({ ...prev, [winKey]: e.target.value }))
                                       }
                                       placeholder="Describe what happened or may trigger in real life during this window (e.g., 'Passed over for promotion on Day 12', 'Family disagreement over house purchase', etc.)..."
-                                      className="w-full bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                                      className="w-full glass-control focus:border-amber-500 dark:focus:border-amber-400 rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
                                     />
                                   </div>
 
@@ -2351,7 +2351,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                         }
                                       }}
                                       placeholder="Optional specific question for this window (leave blank for full 1. Without Incident + 2. With Incident comparison)..."
-                                      className="flex-1 bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                                      className="flex-1 glass-control focus:border-cyan-500 dark:focus:border-cyan-400 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
                                     />
 
                                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2363,9 +2363,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                             [winKey]: !prev[winKey]
                                           }))
                                         }
-                                        className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                                        className="px-3 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
                                       >
-                                        <Eye className="w-3.5 h-3.5 text-amber-400" />
+                                        <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                                         <span>{isPromptExpanded ? 'Hide Gemini Prompt' : 'Inspect Gemini Prompt'}</span>
                                       </button>
 
@@ -2373,7 +2373,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => handleCancelPdWindowGeminiOverlay(winKey)}
-                                          className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                          className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                         >
                                           <X className="w-3.5 h-3.5" />
                                           <span>Cancel</span>
@@ -2392,7 +2392,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                             userQuestion: overlayQuestionVal
                                           })
                                         }
-                                        className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow"
+                                        className="px-3.5 py-1.5 rounded-lg glass-btn-primary text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                                       >
                                         {isOverlayLoading ? (
                                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2411,9 +2411,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                                 {/* Clear Inspectable / Copyable Gemini Prompt Viewer */}
                                 {isPromptExpanded && inspectableGeminiPrompt && (
-                                  <div className="bg-slate-900 border border-amber-500/35 rounded-lg p-3 space-y-2">
+                                  <div className="glass-panel border border-amber-500/35 rounded-lg p-3 space-y-2">
                                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                      <span className="font-bold text-amber-300">
+                                      <span className="font-bold text-amber-800 dark:text-amber-300 tabular-nums">
                                         Gemini-Only Prompt ({inspectableGeminiPrompt.approxTokens.toLocaleString()} est. tokens &bull; {activeSplit.shortLabel})
                                       </span>
                                       <button
@@ -2424,17 +2424,17 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                             `${inspectableGeminiPrompt.systemInstruction}\n\n${inspectableGeminiPrompt.prompt}`
                                           )
                                         }
-                                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                                        className="px-2.5 py-1 rounded glass-control hover:brightness-105 text-[11px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5 cursor-pointer"
                                       >
                                         {copiedKey === `pd-ov-prompt-${winKey}` ? (
-                                          <Check className="w-3 h-3 text-emerald-400" />
+                                          <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                                         ) : (
                                           <Copy className="w-3 h-3" />
                                         )}
                                         <span>{copiedKey === `pd-ov-prompt-${winKey}` ? 'Copied' : 'Copy Gemini Prompt'}</span>
                                       </button>
                                     </div>
-                                    <pre className="max-h-64 overflow-auto p-2.5 rounded bg-slate-950 border border-slate-800 text-[10.5px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+                                    <pre className="max-h-64 overflow-auto p-2.5 rounded glass-subpanel text-[10.5px] font-mono text-slate-800 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                                       {`${inspectableGeminiPrompt.systemInstruction}\n\n${inspectableGeminiPrompt.prompt}`}
                                     </pre>
                                   </div>
@@ -2442,24 +2442,24 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                                 {/* Gemini Result (Strictly After Explicit User Submit) */}
                                 {isOverlayLoading ? (
-                                  <div className="py-6 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-300">
-                                    <Loader2 className="w-6 h-6 animate-spin text-amber-400" />
-                                    <div className="font-bold text-amber-200">
+                                  <div className="py-6 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                                    <Loader2 className="w-6 h-6 animate-spin text-amber-600 dark:text-amber-400" />
+                                    <div className="font-bold text-amber-800 dark:text-amber-200">
                                       Synthesizing Gemini Natal + Transit Overlay ({activeSplit.label})...
                                     </div>
-                                    <div className="text-[11px] text-slate-400">
+                                    <div className="text-[11px] text-slate-600 dark:text-slate-400">
                                       Building (1) Without-Incident Baseline and (2) With-Incident Real-Life Trajectory...
                                     </div>
                                   </div>
                                 ) : overlayRes ? (
                                   overlayRes.success ? (
-                                    <div className="bg-slate-900/90 border border-amber-500/35 rounded-lg p-3.5 space-y-2.5">
-                                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2 text-xs">
-                                        <span className="font-extrabold text-amber-300">
+                                    <div className="glass-panel border border-amber-500/35 rounded-lg p-3.5 space-y-2.5">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800 pb-2 text-xs">
+                                        <span className="font-extrabold text-amber-800 dark:text-amber-300">
                                           Google Gemini ({overlayRes.modelUsed}) &mdash; {activeSplit.label}
                                         </span>
                                         <div className="flex items-center gap-2">
-                                          <span className="text-[11px] font-mono text-slate-400">
+                                          <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                                             {(overlayRes.executionTimeMs / 1000).toFixed(2)}s
                                             {overlayRes.tokenTelemetry
                                               ? ` • ${overlayRes.tokenTelemetry.inputTokens.toLocaleString()} in / ${overlayRes.tokenTelemetry.outputTokens.toLocaleString()} out`
@@ -2468,10 +2468,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                           <button
                                             type="button"
                                             onClick={() => handleCopyText(`pd-ov-res-${winKey}`, overlayRes.answerMarkdown)}
-                                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+                                            className="px-2 py-1 rounded glass-control hover:brightness-105 text-[11px] font-bold text-slate-900 dark:text-white flex items-center gap-1 cursor-pointer"
                                           >
                                             {copiedKey === `pd-ov-res-${winKey}` ? (
-                                              <Check className="w-3 h-3 text-emerald-400" />
+                                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                                             ) : (
                                               <Copy className="w-3 h-3" />
                                             )}
@@ -2485,8 +2485,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                     <div
                                       className={`text-xs rounded-lg p-2.5 border ${
                                         overlayRes.cancelled
-                                          ? 'text-amber-200 bg-amber-500/10 border-amber-500/30'
-                                          : 'text-rose-300 bg-rose-500/10 border-rose-500/30'
+                                          ? 'text-amber-900 dark:text-amber-200 bg-amber-500/12 border-amber-500/35'
+                                          : 'text-rose-800 dark:text-rose-300 bg-rose-500/12 border-rose-500/35'
                                       }`}
                                     >
                                       {overlayRes.error}
@@ -2515,44 +2515,44 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       {/* =================================================================== */}
       {/* SECTION 3: INHERENT NATAL BASELINE & ALL DIVISIONAL VARGAS (COLLAPSIBLE) */}
       {/* =================================================================== */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+      <div className="glass-panel rounded-2xl overflow-hidden">
         <button
           onClick={() => setShowBaselineSection(!showBaselineSection)}
-          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition cursor-pointer"
+          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-200/40 dark:hover:bg-slate-800/40 transition cursor-pointer"
         >
           <div className="flex items-center gap-2.5">
-            <ShieldAlert className="w-4 h-4 text-amber-400" />
+            <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <div>
-              <div className="text-sm font-bold text-white">
+              <div className="text-sm font-bold text-slate-900 dark:text-white">
                 Fixed Natal Baseline Promise (6 Aspects) &amp; Divisional Vargas (D2–D30)
               </div>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-slate-600 dark:text-slate-400">
                 Inspect {evaluation.personId}&apos;s permanent D1/D9/Vargas, SAV (337), Yogas/Doshas &amp; Jaimini 7-Karaka backbone
               </div>
             </div>
           </div>
-          {showBaselineSection ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+          {showBaselineSection ? <ChevronUp className="w-4 h-4 text-slate-600 dark:text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-600 dark:text-slate-400" />}
         </button>
 
         {showBaselineSection && (
-          <div className="p-4 pt-0 space-y-4 border-t border-slate-800/80">
+          <div className="p-4 pt-0 space-y-4 border-t border-slate-300/60 dark:border-slate-800/80">
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 pt-4">
               {visibleAspectIds.map(id => {
                 const base = evaluation.baselineAspects[id];
                 return (
-                  <div key={id} className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                  <div key={id} className="glass-subpanel rounded-xl p-3 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5 text-xs font-bold text-white">
-                        <span className="text-amber-400">{ASPECT_ICONS[id]}</span>
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                        <span className="text-amber-600 dark:text-amber-400">{ASPECT_ICONS[id]}</span>
                         <span>{base.label}</span>
                       </span>
-                      <span className="text-xs font-mono font-bold text-amber-300">{base.score}% &bull; {base.band}</span>
+                      <span className="text-xs font-mono tabular-nums font-bold text-amber-800 dark:text-amber-300">{base.score}% &bull; {base.band}</span>
                     </div>
-                    <div className="text-xs font-semibold text-slate-200">{base.verdict}</div>
-                    <div className="text-[11px] text-slate-400">{base.focusHousesSummary}</div>
-                    <div className="text-[11px] text-sky-300/90 font-mono">{base.vargaSummary}</div>
+                    <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">{base.verdict}</div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400">{base.focusHousesSummary}</div>
+                    <div className="text-[11px] text-sky-800 dark:text-sky-300/90 font-mono">{base.vargaSummary}</div>
                     {base.keyFactors.length > 0 && (
-                      <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/70">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-300/60 dark:border-slate-800/70">
                         {base.keyFactors.join(' • ')}
                       </div>
                     )}
@@ -2572,9 +2572,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 : (vargaKeys.includes('D10') ? 'D10' : vargaKeys[0] || Object.keys(evaluation.vargas)[0]);
               const activeVarga = resolvedVargaTab ? evaluation.vargas[resolvedVargaTab] : undefined;
               return (
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                <div className="glass-subpanel rounded-xl p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                       Divisional Varga Charts ({Object.keys(evaluation.vargas).length} Charts Loaded)
                     </span>
                     <div className="flex flex-wrap gap-1">
@@ -2584,8 +2584,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                           onClick={() => setActiveVargaTab(code)}
                           className={`px-2 py-1 rounded text-[11px] font-mono font-bold cursor-pointer transition ${
                             resolvedVargaTab === code
-                              ? 'bg-amber-500 text-slate-950'
-                              : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-slate-600'
+                              ? 'glass-btn-primary text-slate-950'
+                              : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
                           }`}
                         >
                           {code}
@@ -2596,18 +2596,18 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                   {activeVarga && (
                     <div>
-                      <div className="text-xs text-amber-300 font-semibold mb-2">
+                      <div className="text-xs text-amber-800 dark:text-amber-300 font-semibold mb-2">
                         {activeVarga.code} ({activeVarga.name}) &mdash; Lagna: {activeVarga.lagnaSign} {activeVarga.lagnaDeg}
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                         {activeVarga.houses.map(h => (
-                          <div key={h.house} className="bg-slate-900/80 border border-slate-800 rounded-lg p-2 text-xs">
-                            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
-                              <span className="font-bold text-amber-300">H{h.house}</span>
+                          <div key={h.house} className="glass-control rounded-lg p-2 text-xs">
+                            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                              <span className="font-bold text-amber-800 dark:text-amber-300">H{h.house}</span>
                               <span>{h.sign}</span>
                             </div>
-                            <div className="mt-1 text-slate-200 font-medium">
-                              {h.planets.length > 0 ? h.planets.map(p => cleanNatalPlanetName(p)).join(', ') : <span className="text-slate-600">&mdash;</span>}
+                            <div className="mt-1 text-slate-800 dark:text-slate-200 font-medium">
+                              {h.planets.length > 0 ? h.planets.map(p => cleanNatalPlanetName(p)).join(', ') : <span className="text-slate-400 dark:text-slate-600">&mdash;</span>}
                             </div>
                           </div>
                         ))}
@@ -2631,25 +2631,25 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       {viewDisplayMode !== 'scores_only' && (
         <div
           ref={reportsSectionRef}
-          className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
+          className="glass-panel rounded-2xl p-4 sm:p-5 space-y-4"
         >
           {/* Header + Batch Runner + Export */}
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800/80 pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-300/60 dark:border-slate-800/80 pb-4">
             <div className="flex items-start gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/35 flex items-center justify-center text-purple-300 shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/35 flex items-center justify-center text-purple-700 dark:text-purple-300 shrink-0">
                 <MessageSquare className="w-5 h-5" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-extrabold text-white">
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
                     AI Prediction Reports Delivered — Gemini Pro &amp; Claude Fable 5.1
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
                     {activeLevelPrompt.zeroTransitsVerified ? 'ZERO TRANSITS VERIFIED' : 'NATAL ONLY'}
                   </span>
                 </div>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Full natal charts ({activeLevelPrompt.sectionSummary.length} Heartbeat sections, ~{activeLevelPrompt.approxTokens.toLocaleString()} tokens) sent per Dasha level to <strong className="text-amber-300">Google Gemini Pro</strong> and <strong className="text-purple-300">Claude Fable 5.1 (Phabble)</strong>.
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 tabular-nums">
+                  Full natal charts ({activeLevelPrompt.sectionSummary.length} Heartbeat sections, ~{activeLevelPrompt.approxTokens.toLocaleString()} tokens) sent per Dasha level to <strong className="text-amber-700 dark:text-amber-300">Google Gemini Pro</strong> and <strong className="text-purple-700 dark:text-purple-300">Claude Fable 5.1 (Phabble)</strong>.
                 </p>
               </div>
             </div>
@@ -2658,10 +2658,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               {batchProgress?.active ? (
                 <button
                   onClick={handleStopBatch}
-                  className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Square className="w-3.5 h-3.5" />
-                  <span>Stop Batch ({batchProgress.completed}/{batchProgress.total})</span>
+                  <span className="tabular-nums">Stop Batch ({batchProgress.completed}/{batchProgress.total})</span>
                 </button>
               ) : (
                 <button
@@ -2694,40 +2694,40 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   const usr = activeSlot?.promptSent || activeLevelPrompt.prompt;
                   handleCopyText('section-prompt', `${sys}\n\n${usr}`);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg glass-control hover:brightness-105 text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 title="Copy the full prompt used for this Dasha level & model"
               >
                 {copiedKey === 'section-prompt' ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                  <Copy className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                 )}
                 <span>{copiedKey === 'section-prompt' ? 'Prompt Copied!' : 'Copy Prompt'}</span>
               </button>
 
               <button
                 onClick={handleDownloadAllReportsMarkdown}
-                className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg glass-control hover:brightness-105 text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 title="Download all generated Gemini & Fable reports as Markdown"
               >
-                <Download className="w-3.5 h-3.5 text-amber-400" />
+                <Download className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Download .MD</span>
               </button>
             </div>
           </div>
 
           {batchProgress?.active && (
-            <div className="bg-slate-950 border border-amber-500/35 rounded-xl p-3 space-y-2">
+            <div className="glass-subpanel border border-amber-500/35 rounded-xl p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-amber-300 flex items-center gap-2">
+                <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-2">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span>{batchProgress.currentLabel}</span>
                 </span>
-                <span className="font-mono text-slate-300">
+                <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
                   {batchProgress.completed} / {batchProgress.total} reports
                 </span>
               </div>
-              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+              <div className="w-full h-1.5 bg-slate-300/70 dark:bg-slate-800 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-amber-400 to-purple-400 transition-all duration-300"
                   style={{ width: `${Math.round((batchProgress.completed / batchProgress.total) * 100)}%` }}
@@ -2737,7 +2737,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           )}
 
           {/* Optional Focus Question on Any Dasha Level */}
-          <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+          <div className="glass-subpanel rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-col lg:flex-row gap-2.5">
               <input
                 type="text"
@@ -2749,7 +2749,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   }
                 }}
                 placeholder={`Optional question for ${activeLevelPrompt.scopeLabel} (e.g., "Do I get married over Surya dasha?" or leave blank for full 6-aspect report)...`}
-                className="flex-1 bg-slate-900 border border-slate-700 focus:border-amber-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                className="flex-1 glass-control focus:border-amber-500 dark:focus:border-amber-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
               />
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -2759,7 +2759,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCancelDashaLevel(activeReportLevel, ['gemini_pro', 'claude_fable'])}
-                      className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                       <span>Cancel Request</span>
@@ -2768,7 +2768,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 <button
                   onClick={() => handleAskDashaLevel(activeReportLevel, ['gemini_pro'])}
                   disabled={Boolean(loadingBySlot[makeSlotKey(activeReportLevel)]?.gemini_pro) || Boolean(batchProgress?.active)}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Ask Gemini</span>
@@ -2776,7 +2776,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 <button
                   onClick={() => handleAskDashaLevel(activeReportLevel, ['claude_fable'])}
                   disabled={Boolean(loadingBySlot[makeSlotKey(activeReportLevel)]?.claude_fable) || Boolean(batchProgress?.active)}
-                  className="px-3.5 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/45 text-purple-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/45 text-purple-800 dark:text-purple-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Ask Fable (Phabble)</span>
@@ -2788,7 +2788,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     Boolean(loadingBySlot[makeSlotKey(activeReportLevel)]?.claude_fable) ||
                     Boolean(batchProgress?.active)
                   }
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow"
+                  className="px-4 py-2 rounded-xl glass-btn-primary text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Ask Both</span>
@@ -2802,7 +2802,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   key={idx}
                   onClick={() => handleAskDashaLevel(activeReportLevel, ['gemini_pro', 'claude_fable'], { overrideQuestion: q })}
                   disabled={Boolean(batchProgress?.active)}
-                  className="text-left px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 hover:text-amber-300 transition cursor-pointer"
+                  className="text-left px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-[11px] text-slate-700 dark:text-slate-300 hover:text-amber-800 dark:hover:text-amber-300 transition cursor-pointer"
                 >
                   {q}
                 </button>
@@ -2812,9 +2812,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
           {/* Dasha Level Selector Tabs: MD | AD | PD #1..#9 */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
               <span className="font-bold uppercase tracking-wider">Select Dasha Level Report to View / Generate</span>
-              <span className="font-mono text-amber-300">{activeLevelPrompt.scopeLabel}</span>
+              <span className="font-mono text-amber-800 dark:text-amber-300 font-semibold">{activeLevelPrompt.scopeLabel}</span>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -2840,8 +2840,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     onClick={() => setActiveReportLevel(tab.key)}
                     className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-2 transition cursor-pointer ${
                       isActive
-                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow'
-                        : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
+                        ? 'glass-btn-primary text-slate-950 border-amber-400 shadow'
+                        : 'glass-control text-slate-800 dark:text-slate-300 hover:brightness-105'
                     }`}
                   >
                     <span>{tab.label}</span>
@@ -2854,12 +2854,12 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             : gReady
                             ? isActive
                               ? 'bg-emerald-900'
-                              : 'bg-emerald-400'
+                              : 'bg-emerald-500 dark:bg-emerald-400'
                             : gErr
                             ? 'bg-rose-500'
                             : isActive
                             ? 'bg-slate-900/35'
-                            : 'bg-slate-700'
+                            : 'bg-slate-400 dark:bg-slate-700'
                         }`}
                       />
                       <span
@@ -2870,12 +2870,12 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             : fReady
                             ? isActive
                               ? 'bg-purple-950'
-                              : 'bg-purple-400'
+                              : 'bg-purple-500 dark:bg-purple-400'
                             : fErr
                             ? 'bg-rose-500'
                             : isActive
                             ? 'bg-slate-900/35'
-                            : 'bg-slate-700'
+                            : 'bg-slate-400 dark:bg-slate-700'
                         }`}
                       />
                     </span>
@@ -2887,16 +2887,16 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
           {/* Prompt Inspector Drawer (when clicking any card's "Prompt" button or toggle below) */}
           {inspectedPrompt && (
-            <div className="bg-slate-950 border border-amber-500/40 rounded-xl p-3.5 space-y-2.5">
+            <div className="glass-subpanel border border-amber-500/40 rounded-xl p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-bold text-amber-300">
+                  <span className="font-bold text-amber-800 dark:text-amber-300">
                     Inspected Prompt — {inspectedPrompt.promptResult.scopeLabel}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">
                     {inspectedPrompt.promptResult.zeroTransitsVerified ? 'ZERO TRANSITS VERIFIED' : 'NATAL ONLY'}
                   </span>
-                  <span className="text-slate-400 font-mono text-[11px]">
+                  <span className="text-slate-600 dark:text-slate-400 font-mono tabular-nums text-[11px]">
                     {inspectedPrompt.promptResult.charCount.toLocaleString()} chars &bull; ~{inspectedPrompt.promptResult.approxTokens.toLocaleString()} tokens
                   </span>
                 </div>
@@ -2908,14 +2908,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         `${inspectedPrompt.promptResult.systemInstruction}\n\n${inspectedPrompt.promptResult.prompt}`
                       )
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 cursor-pointer"
                   >
-                    {copiedKey === 'inspected-prompt' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedKey === 'inspected-prompt' ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedKey === 'inspected-prompt' ? 'Copied' : 'Copy Prompt'}</span>
                   </button>
                   <button
                     onClick={() => setInspectedPrompt(null)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
                   >
                     Close
                   </button>
@@ -2923,12 +2923,12 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {inspectedPrompt.promptResult.sectionSummary.map((sec, idx) => (
-                  <span key={idx} className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-slate-300">
+                  <span key={idx} className="px-2 py-0.5 rounded glass-control text-[10px] font-mono tabular-nums text-slate-700 dark:text-slate-300">
                     {sec.tag} ({sec.lines}L)
                   </span>
                 ))}
               </div>
-              <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+              <pre className="max-h-72 overflow-auto p-3 rounded-lg glass-subpanel text-[11px] font-mono text-slate-800 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                 {`${inspectedPrompt.promptResult.systemInstruction}\n\n${inspectedPrompt.promptResult.prompt}`}
               </pre>
             </div>
@@ -2980,25 +2980,25 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         className={`text-left px-4 py-3 rounded-xl border transition cursor-pointer flex items-center justify-between gap-3 ${
                           isTabSelected
                             ? isTabGemini
-                              ? 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400/40 shadow-lg'
-                              : 'bg-purple-500/15 border-purple-400 ring-1 ring-purple-400/40 shadow-lg'
-                            : 'bg-slate-950 border-slate-800 hover:border-slate-600'
+                              ? 'bg-amber-500/15 border-amber-500 dark:border-amber-400 ring-1 ring-amber-400/40 shadow-lg'
+                              : 'bg-purple-500/15 border-purple-500 dark:border-purple-400 ring-1 ring-purple-400/40 shadow-lg'
+                            : 'glass-control hover:brightness-105'
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span
                               className={`text-sm font-extrabold truncate ${
-                                isTabGemini ? 'text-amber-300' : 'text-purple-300'
+                                isTabGemini ? 'text-amber-800 dark:text-amber-300' : 'text-purple-800 dark:text-purple-300'
                               }`}
                             >
                               {tabName}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] font-mono text-slate-300 shrink-0">
+                            <span className="px-2 py-0.5 rounded glass-subpanel text-[10px] font-mono text-slate-700 dark:text-slate-300 shrink-0">
                               {tabReport?.modelUsed || LLM_PROVIDERS[tabProvider].model}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-400 font-mono mt-0.5 truncate">
+                          <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums mt-0.5 truncate">
                             {tabLoading
                               ? 'Generating full natal report...'
                               : tabReport?.success
@@ -3013,22 +3013,22 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                         <div className="shrink-0">
                           {tabLoading ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold border border-amber-500/40">
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-bold border border-amber-500/40">
                               <Loader2 className="w-3 h-3 animate-spin" />
                               <span>Running</span>
                             </span>
                           ) : tabReport?.success ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/40">
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold border border-emerald-500/40">
                               <CheckCircle2 className="w-3 h-3" />
                               <span>Ready</span>
                             </span>
                           ) : tabReport ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold border border-rose-500/40">
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-500/20 text-rose-800 dark:text-rose-300 text-[10px] font-bold border border-rose-500/40">
                               <AlertCircle className="w-3 h-3" />
                               <span>Issue</span>
                             </span>
                           ) : (
-                            <span className="px-2 py-1 rounded-full bg-slate-900 text-slate-400 text-[10px] font-semibold border border-slate-800">
+                            <span className="px-2 py-1 rounded-full glass-control text-slate-600 dark:text-slate-400 text-[10px] font-semibold">
                               Not Run
                             </span>
                           )}
@@ -3040,25 +3040,25 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                 {/* Full-Width Active Provider Report Card */}
                 <div
-                  className={`bg-slate-950 border rounded-xl p-4 sm:p-5 space-y-4 ${
+                  className={`glass-subpanel rounded-xl p-4 sm:p-5 space-y-4 ${
                     isGemini ? 'border-amber-500/40' : 'border-purple-500/40'
                   }`}
                 >
                   {/* Provider Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800 pb-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`text-base font-extrabold ${isGemini ? 'text-amber-300' : 'text-purple-300'}`}>
+                        <span className={`text-base font-extrabold ${isGemini ? 'text-amber-800 dark:text-amber-300' : 'text-purple-800 dark:text-purple-300'}`}>
                           {displayName}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300">
+                        <span className="px-2 py-0.5 rounded glass-control text-[11px] font-mono text-slate-700 dark:text-slate-300">
                           {modelLabel}
                         </span>
-                        <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono text-amber-200">
+                        <span className="px-2 py-0.5 rounded glass-control text-[11px] font-mono text-amber-800 dark:text-amber-200">
                           {activeLevelPrompt.scopeLabel}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-1 font-mono">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 font-mono tabular-nums">
                         {report
                           ? `Execution: ${(report.executionTimeMs / 1000).toFixed(2)}s${
                               report.tokenTelemetry
@@ -3073,13 +3073,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopyText(promptCopyKey, activePromptText)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 flex items-center gap-1.5 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5 cursor-pointer"
                         title="Copy the exact system instruction & prompt used when calling this model"
                       >
                         {copiedKey === promptCopyKey ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
-                          <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                          <Copy className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                         )}
                         <span>{copiedKey === promptCopyKey ? 'Prompt Copied!' : 'Copy Prompt'}</span>
                       </button>
@@ -3091,9 +3091,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             [providerId]: !prev[providerId]
                           }))
                         }
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1.5 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Eye className="w-3.5 h-3.5 text-amber-400" />
+                        <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                         <span>{isPromptShown ? 'Hide Prompt' : report?.promptSent ? 'Prompt Sent' : 'View Prompt'}</span>
                       </button>
                       {report?.success && (
@@ -3102,13 +3102,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             onClick={() =>
                               handleDownloadSingleReportPdf(activeReportLevel, providerId, report, followUpTurns)
                             }
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-bold text-emerald-300 flex items-center gap-1.5 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 cursor-pointer"
                             title="Download this level's prediction & all its follow-up Q&As as a formatted PDF"
                           >
                             {copiedKey === `pdf-tab-${activeReportLevel}-${providerId}` ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-300" />
+                              <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
                             ) : (
-                              <FileDown className="w-3.5 h-3.5 text-emerald-300" />
+                              <FileDown className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
                             )}
                             <span>
                               {copiedKey === `pdf-tab-${activeReportLevel}-${providerId}`
@@ -3120,10 +3120,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             onClick={() =>
                               handleCopyText(`${slotKey}-${providerId}`, report.answerMarkdown)
                             }
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
                           >
                             {copiedKey === `${slotKey}-${providerId}` ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}
@@ -3139,7 +3139,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               ? handleStopBatch()
                               : handleCancelDashaLevel(activeReportLevel, [providerId])
                           }
-                          className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                           <span>Cancel Request</span>
@@ -3150,7 +3150,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         disabled={isLoading || Boolean(batchProgress?.active)}
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow ${
                           isGemini
-                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                            ? 'glass-btn-primary text-slate-950'
                             : 'bg-purple-500 hover:bg-purple-400 text-white'
                         }`}
                       >
@@ -3162,9 +3162,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                   {/* Expandable Prompt Viewer (Always available before, during, on error, or after delivery) */}
                   {isPromptShown && (
-                    <div className="bg-slate-900/90 border border-cyan-500/30 rounded-xl p-3 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                        <span className="text-[11px] font-bold text-cyan-300">
+                    <div className="glass-panel border border-cyan-500/35 rounded-xl p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800 pb-2">
+                        <span className="text-[11px] font-bold text-cyan-800 dark:text-cyan-300">
                           {report?.promptSent
                             ? `Prompt Sent to ${displayName} (${activeLevelPrompt.scopeLabel})`
                             : `Prompt Ready for ${displayName} (${activeLevelPrompt.scopeLabel})`}
@@ -3172,17 +3172,17 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopyText(promptCopyKey, activePromptText)}
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-[11px] font-bold text-slate-900 dark:text-white flex items-center gap-1.5 cursor-pointer"
                         >
                           {copiedKey === promptCopyKey ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <Copy className="w-3 h-3 text-cyan-400" />
+                            <Copy className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
                           )}
                           <span>{copiedKey === promptCopyKey ? 'Prompt Copied!' : 'Copy Full Prompt'}</span>
                         </button>
                       </div>
-                      <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+                      <pre className="max-h-72 overflow-auto p-3 rounded-lg glass-subpanel text-[11px] font-mono text-slate-800 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                         {activePromptText}
                       </pre>
                     </div>
@@ -3190,10 +3190,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                   {/* Full-Width Prediction Body */}
                   {isLoading ? (
-                    <div className="py-12 flex flex-col items-center justify-center text-center gap-2.5 text-xs text-slate-300">
-                      <Loader2 className={`w-7 h-7 animate-spin ${isGemini ? 'text-amber-400' : 'text-purple-400'}`} />
-                      <div className="text-sm font-bold">Synthesizing {activeLevelPrompt.scopeLabel}</div>
-                      <div className="text-slate-400 max-w-xl">
+                    <div className="py-12 flex flex-col items-center justify-center text-center gap-2.5 text-xs text-slate-700 dark:text-slate-300">
+                      <Loader2 className={`w-7 h-7 animate-spin ${isGemini ? 'text-amber-600 dark:text-amber-400' : 'text-purple-600 dark:text-purple-400'}`} />
+                      <div className="text-sm font-bold text-slate-900 dark:text-white">Synthesizing {activeLevelPrompt.scopeLabel}</div>
+                      <div className="text-slate-600 dark:text-slate-400 max-w-xl">
                         Sending full natal charts (D1, D9, Vargas D2–D60, SAV/BAV, Shadbala, Yogas, Jaimini) to {displayName}...
                       </div>
                       <button
@@ -3203,7 +3203,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             ? handleStopBatch()
                             : handleCancelDashaLevel(activeReportLevel, [providerId])
                         }
-                        className="mt-2 px-3.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        className="mt-2 px-3.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                         <span>Cancel Request</span>
@@ -3217,23 +3217,23 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         </div>
 
                         {/* At the End of the Tab: Follow-Up Questions & Relative Impact */}
-                        <div className="border-t border-slate-800 pt-5 space-y-4">
+                        <div className="border-t border-slate-300/60 dark:border-slate-800 pt-5 space-y-4">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <div className="text-sm font-extrabold text-emerald-300 flex items-center gap-2">
+                              <div className="text-sm font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
                                 <MessageSquare className="w-4 h-4" />
                                 <span>
                                   Ask Follow-Up on This {isGemini ? 'Gemini Pro' : 'Claude Fable 5.1'} Prediction (Relative Impact &amp; Clarifications)
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-400 mt-0.5">
+                              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                                 Answers are anchored to this delivered prediction + all natal charts so you can evaluate relative impact across aspects and houses.
                               </p>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
                               {hasCompanionReport && (
-                                <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1">
+                                <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer select-none glass-control rounded-lg px-2.5 py-1">
                                   <input
                                     type="checkbox"
                                     checked={compareWithCompanion}
@@ -3245,10 +3245,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               )}
                               <button
                                 onClick={() => handleInspectFollowUpPrompt(activeReportLevel, providerId, draftVal)}
-                                className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 cursor-pointer"
                                 title="Inspect prompt sent with prior prediction for follow-up"
                               >
-                                <Eye className="w-3.5 h-3.5 text-amber-400" />
+                                <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                                 <span>Inspect Follow-Up Prompt</span>
                               </button>
                             </div>
@@ -3260,13 +3260,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               {followUpTurns.map((turn, tIdx) => (
                                 <div
                                   key={turn.id}
-                                  className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-2.5"
+                                  className="glass-panel rounded-xl p-4 space-y-2.5"
                                 >
-                                  <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2">
-                                    <div className="text-xs sm:text-sm font-bold text-amber-200">
+                                  <div className="flex items-start justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800/80 pb-2">
+                                    <div className="text-xs sm:text-sm font-bold text-amber-800 dark:text-amber-200">
                                       Follow-Up Q{tIdx + 1}: {turn.question}
                                     </div>
-                                    <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                                    <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
                                       {turn.createdAt}
                                     </span>
                                   </div>
@@ -3274,7 +3274,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                   {turn.result.success ? (
                                     <div className="space-y-2">
                                       <div>{renderSimpleMarkdown(turn.result.answerMarkdown)}</div>
-                                      <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 pt-2 border-t border-slate-800/60">
+                                      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-300/60 dark:border-slate-800/60">
                                         <span>
                                           {turn.result.modelUsed} &bull; {(turn.result.executionTimeMs / 1000).toFixed(2)}s
                                           {turn.result.tokenTelemetry
@@ -3283,10 +3283,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                         </span>
                                         <button
                                           onClick={() => handleCopyText(`fu-${turn.id}`, turn.result.answerMarkdown)}
-                                          className="text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
+                                          className="text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white flex items-center gap-1 cursor-pointer"
                                         >
                                           {copiedKey === `fu-${turn.id}` ? (
-                                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                           ) : (
                                             <Copy className="w-3.5 h-3.5" />
                                           )}
@@ -3295,7 +3295,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                       </div>
                                     </div>
                                   ) : (
-                                    <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5">
+                                    <div className="text-xs text-rose-800 dark:text-rose-300 bg-rose-500/12 border border-rose-500/35 rounded-lg p-2.5">
                                       Follow-up failed: {turn.result.error}
                                     </div>
                                   )}
@@ -3305,15 +3305,15 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                           )}
 
                           {isFollowUpLoading && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200 bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-800 dark:text-slate-200 glass-control rounded-xl px-4 py-3">
                               <div className="flex items-center gap-2">
-                                <Loader2 className={`w-4 h-4 animate-spin ${isGemini ? 'text-amber-400' : 'text-purple-400'}`} />
+                                <Loader2 className={`w-4 h-4 animate-spin ${isGemini ? 'text-amber-600 dark:text-amber-400' : 'text-purple-600 dark:text-purple-400'}`} />
                                 <span>Analyzing relative impact on {displayName} prediction...</span>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => handleCancelFollowUp(activeReportLevel, ['gemini_pro', 'claude_fable'])}
-                                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                               >
                                 <X className="w-3 h-3" />
                                 <span>Cancel</span>
@@ -3335,14 +3335,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 }
                               }}
                               placeholder={`Ask ${displayName} a follow-up on this prediction to understand relative impact...`}
-                              className="flex-1 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                              className="flex-1 glass-control focus:border-emerald-500 dark:focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
                             />
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
                               {(isFollowUpLoading || isCompanionFollowUpLoading) && (
                                 <button
                                   type="button"
                                   onClick={() => handleCancelFollowUp(activeReportLevel, ['gemini_pro', 'claude_fable'])}
-                                  className="px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                  className="px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                   <span>Cancel Follow-Up</span>
@@ -3353,7 +3353,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 disabled={isFollowUpLoading || !draftVal.trim()}
                                 className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow ${
                                   isGemini
-                                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                    ? 'glass-btn-primary text-slate-950'
                                     : 'bg-purple-500 hover:bg-purple-400 text-white'
                                 }`}
                               >
@@ -3383,7 +3383,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
                           {/* Relative Impact Quick Prompts */}
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mr-1">
                               Relative Impact Prompts:
                             </span>
                             {relativeImpactFollowUpQuestions.map((q, idx) => (
@@ -3391,7 +3391,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 key={idx}
                                 onClick={() => handleAskFollowUp(activeReportLevel, [providerId], q)}
                                 disabled={isFollowUpLoading}
-                                className="text-left px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 hover:text-emerald-300 transition cursor-pointer disabled:opacity-50"
+                                className="text-left px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-[11px] text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-emerald-300 transition cursor-pointer disabled:opacity-50"
                               >
                                 {q}
                               </button>
@@ -3400,15 +3400,15 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         </div>
                       </div>
                     ) : report.cancelled ? (
-                      <div className="flex items-start gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3.5">
-                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                      <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200 bg-amber-500/12 border border-amber-500/35 rounded-lg p-3.5">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                         <div className="space-y-1">
                           <div className="font-bold">{displayName} Request Cancelled</div>
-                          <div className="text-slate-300">Request cancelled by user. Click Generate Prediction whenever you want to run again.</div>
+                          <div className="text-slate-700 dark:text-slate-300">Request cancelled by user. Click Generate Prediction whenever you want to run again.</div>
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-start justify-between gap-3 text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-3.5">
+                      <div className="flex items-start justify-between gap-3 text-xs text-rose-800 dark:text-rose-300 bg-rose-500/12 border border-rose-500/35 rounded-lg p-3.5">
                         <div className="flex items-start gap-2">
                           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                           <div className="space-y-1">
@@ -3419,13 +3419,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCopyText(promptCopyKey, activePromptText)}
-                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-cyan-300 flex items-center gap-1.5 cursor-pointer"
+                          className="shrink-0 px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-[11px] font-bold text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5 cursor-pointer"
                           title="Copy the exact prompt used for this request"
                         >
                           {copiedKey === promptCopyKey ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <Copy className="w-3.5 h-3.5 text-cyan-400" />
+                            <Copy className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
                           )}
                           <span>{copiedKey === promptCopyKey ? 'Prompt Copied!' : 'Copy Prompt Used'}</span>
                         </button>
@@ -3433,11 +3433,11 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     )
                   ) : (
                     <div className="py-12 text-center space-y-3">
-                      <div className="text-sm text-slate-300 font-semibold">
-                        No {displayName} report generated yet for <span className="text-amber-300">{activeLevelPrompt.scopeLabel}</span>.
+                      <div className="text-sm text-slate-800 dark:text-slate-300 font-semibold">
+                        No {displayName} report generated yet for <span className="text-amber-700 dark:text-amber-300">{activeLevelPrompt.scopeLabel}</span>.
                       </div>
-                      <p className="text-xs text-slate-400 max-w-lg mx-auto">
-                        Click <strong className={isGemini ? 'text-amber-300' : 'text-purple-300'}>Generate Prediction</strong> above or click <strong className="text-slate-200">Ask {isGemini ? 'Gemini' : 'Fable'}</strong> on any MD, AD, or PD card. Once delivered, the full-width report and follow-up Q&amp;A appear here.
+                      <p className="text-xs text-slate-600 dark:text-slate-400 max-w-lg mx-auto">
+                        Click <strong className={isGemini ? 'text-amber-700 dark:text-amber-300' : 'text-purple-700 dark:text-purple-300'}>Generate Prediction</strong> above or click <strong className="text-slate-900 dark:text-slate-200">Ask {isGemini ? 'Gemini' : 'Fable'}</strong> on any MD, AD, or PD card. Once delivered, the full-width report and follow-up Q&amp;A appear here.
                       </p>
                     </div>
                   )}
@@ -3447,9 +3447,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           })()}
 
           {/* Optional Other Model Bar (Sonnet / Haiku / Local Ollama Qwen) */}
-          <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 space-y-2.5">
+          <div className="glass-subpanel rounded-xl p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
                 Alternate Engine Runner (Claude Sonnet 5.5 / Haiku 5.5 / Local Qwen 14B) for {activeLevelPrompt.scopeLabel}
               </span>
               <div className="flex flex-wrap items-center gap-2">
@@ -3462,19 +3462,19 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                       localStorage.setItem('astro_llm_provider', next);
                     } catch {}
                   }}
-                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-200 focus:outline-none focus:border-amber-400 cursor-pointer"
+                  className="glass-control rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-400 cursor-pointer"
                 >
-                  <option value="claude_sonnet">{LLM_PROVIDERS.claude_sonnet.name}</option>
-                  <option value="claude_haiku">{LLM_PROVIDERS.claude_haiku.name}</option>
-                  <option value="local_qwen">{LLM_PROVIDERS.local_qwen.name}</option>
-                  <option value="gemini_pro">{LLM_PROVIDERS.gemini_pro.name}</option>
-                  <option value="claude_fable">{LLM_PROVIDERS.claude_fable.name}</option>
+                  <option value="claude_sonnet" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_sonnet.name}</option>
+                  <option value="claude_haiku" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_haiku.name}</option>
+                  <option value="local_qwen" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.local_qwen.name}</option>
+                  <option value="gemini_pro" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.gemini_pro.name}</option>
+                  <option value="claude_fable" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_fable.name}</option>
                 </select>
                 {isRunningExtraProvider && (
                   <button
                     type="button"
                     onClick={handleCancelExtraProvider}
-                    className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                     <span>Cancel</span>
@@ -3483,32 +3483,32 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 <button
                   onClick={handleRunExtraProvider}
                   disabled={isRunningExtraProvider || Boolean(batchProgress?.active)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  {isRunningExtraProvider ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-400" />}
+                  {isRunningExtraProvider ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
                   <span>{isRunningExtraProvider ? 'Synthesizing...' : 'Run Selected Engine'}</span>
                 </button>
               </div>
             </div>
 
             {extraProviderResult && (
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between text-xs border-b border-slate-800 pb-2">
-                  <span className="font-bold text-amber-300">
+              <div className="glass-panel rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs border-b border-slate-300/60 dark:border-slate-800 pb-2">
+                  <span className="font-bold text-amber-800 dark:text-amber-300">
                     {extraProviderResult.success
                       ? `Alternate Report — ${extraProviderResult.modelUsed}`
                       : extraProviderResult.cancelled
                       ? 'Request Cancelled'
                       : 'Engine Issue'}
                   </span>
-                  <span className="text-slate-400 font-mono">
+                  <span className="text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                     {(extraProviderResult.executionTimeMs / 1000).toFixed(2)}s
                   </span>
                 </div>
                 {extraProviderResult.success ? (
                   renderSimpleMarkdown(extraProviderResult.answerMarkdown)
                 ) : (
-                  <div className={`text-xs ${extraProviderResult.cancelled ? 'text-amber-200' : 'text-rose-300'}`}>
+                  <div className={`text-xs ${extraProviderResult.cancelled ? 'text-amber-800 dark:text-amber-200' : 'text-rose-800 dark:text-rose-300'}`}>
                     {extraProviderResult.error}
                   </div>
                 )}
@@ -3523,26 +3523,26 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       {/* Evaluates ALL natal artifacts + full Vimshottari MD-AD-PD tree      */}
       {/* Irrespective of single Dasha-Bhukti; Upcoming First, Past Last      */}
       {/* =================================================================== */}
-      <div className="bg-slate-900 border border-emerald-500/35 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800/80 pb-4">
+      <div className="glass-panel border border-emerald-500/35 rounded-2xl p-4 sm:p-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-300/60 dark:border-slate-800/80 pb-4">
           <div className="flex items-start gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-300 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-700 dark:text-emerald-300 shrink-0">
               <Layers className="w-5 h-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base sm:text-lg font-extrabold text-white">
+                <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
                   General Lifetime Natal Predictions — Entire Life Stream (Final Report)
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
                   ZERO TRANSITS &bull; ALL NATAL ARTIFACTS
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-500/30">
                   UPCOMING FIRST &bull; PAST LAST &bull; INCLUDES PD
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Scans <strong className="text-slate-200">{lifetimeEval.chronologicalAds.length} lifetime MD&ndash;AD corridors &amp; all Pratyantardashas (PDs)</strong> using purely natal charts (D1, D9, D2&ndash;D60 Vargas, Shadbala, SAV/BAV, Yogas/Doshas, Jaimini). Upcoming/Active windows rank first by %; Past/Elapsed periods appear last even if higher %.
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                Scans <strong className="text-slate-900 dark:text-slate-200 tabular-nums">{lifetimeEval.chronologicalAds.length} lifetime MD&ndash;AD corridors &amp; all Pratyantardashas (PDs)</strong> using purely natal charts (D1, D9, D2&ndash;D60 Vargas, Shadbala, SAV/BAV, Yogas/Doshas, Jaimini). Upcoming/Active windows rank first by %; Past/Elapsed periods appear last even if higher %.
               </p>
             </div>
           </div>
@@ -3550,9 +3550,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setLifetimeInspectedPrompt(lifetimeInspectedPrompt ? null : activeLifetimePrompt)}
-              className="px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
             >
-              <Eye className="w-3.5 h-3.5 text-amber-400" />
+              <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               <span>{lifetimeInspectedPrompt ? 'Hide Prompt' : 'Inspect Lifetime Prompt'}</span>
             </button>
 
@@ -3573,7 +3573,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 setCopiedKey('pdf-lifetime');
                 setTimeout(() => setCopiedKey(null), 2200);
               }}
-              className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
             >
               {copiedKey === 'pdf-lifetime' ? <Check className="w-3.5 h-3.5" /> : <FileDown className="w-3.5 h-3.5" />}
               <span>{copiedKey === 'pdf-lifetime' ? 'Lifetime PDF Saved' : 'Download Lifetime PDF'}</span>
@@ -3582,7 +3582,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         </div>
 
         {/* Deterministic Lifetime Windows Matrix (Upcoming First by %, Past Last by % + PD Sub-Windows) */}
-        <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
+        <div className="glass-subpanel rounded-xl p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {(
@@ -3600,9 +3600,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   className={`px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition ${
                     lifetimeCategory === tab.id
                       ? tab.id === 'watchout'
-                        ? 'bg-rose-500 text-white border-rose-400'
-                        : 'bg-emerald-500 text-slate-950 border-emerald-400'
-                      : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600'
+                        ? 'bg-rose-500 text-white border-rose-400 shadow'
+                        : 'bg-emerald-500 text-slate-950 border-emerald-400 shadow'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
                   }`}
                 >
                   {tab.icon}
@@ -3611,7 +3611,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+            <div className="flex items-center gap-1 glass-segmented rounded-lg p-0.5 text-[11px]">
               {(
                 [
                   { id: 'top4_upcoming_first', label: 'Top 4 (Upcoming First, Past Last)' },
@@ -3623,7 +3623,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   key={m.id}
                   onClick={() => setLifetimeListMode(m.id)}
                   className={`px-2 py-1 rounded font-semibold cursor-pointer transition ${
-                    lifetimeListMode === m.id ? 'bg-slate-800 text-emerald-300' : 'text-slate-400 hover:text-slate-200'
+                    lifetimeListMode === m.id
+                      ? 'glass-control text-emerald-800 dark:text-emerald-300 font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   {m.label}
@@ -3647,26 +3649,26 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   const isWatch = lifetimeCategory === 'watchout';
                   const badgeCls =
                     win.horizon === 'active'
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40'
                       : win.horizon === 'upcoming'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                      : 'bg-slate-800 text-slate-400 border-slate-700';
+                      ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40'
+                      : 'glass-control text-slate-600 dark:text-slate-400';
 
                   return (
                     <div
                       key={`${win.mdIndex}-${win.adIndex}-${idx}`}
                       className={`rounded-xl border p-3.5 space-y-2.5 ${
                         win.isPast
-                          ? 'bg-slate-900/50 border-slate-800/80 opacity-85'
+                          ? 'glass-subpanel opacity-85'
                           : isWatch
-                          ? 'bg-rose-950/20 border-rose-500/35'
-                          : 'bg-slate-900/90 border-slate-800'
+                          ? 'glass-panel bg-rose-500/5 border-rose-500/35'
+                          : 'glass-panel'
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-mono font-extrabold text-white">
+                            <span className="text-xs font-mono font-extrabold text-slate-900 dark:text-white tabular-nums">
                               #{idx + 1} &bull; {win.mdLord} MD &gt; {win.adLord} AD
                             </span>
                             <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${badgeCls}`}>
@@ -3677,19 +3679,19 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                                 : 'PAST / ELAPSED (LAST)'}
                             </span>
                           </div>
-                          <div className="text-[11px] font-mono text-slate-400">
+                          <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                             {win.startDate} to {win.endDate} ({win.totalDays}d) &bull; {win.sambandhaLabel}
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2">
                           <span
-                            className={`px-2.5 py-1 rounded-lg text-xs font-mono font-extrabold border ${
+                            className={`px-2.5 py-1 rounded-lg text-xs font-mono font-extrabold border tabular-nums ${
                               isWatch
-                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                ? 'bg-rose-500/20 text-rose-800 dark:text-rose-300 border-rose-500/40'
                                 : win.score >= 72
-                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                : 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                                ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40'
+                                : 'bg-sky-500/20 text-sky-800 dark:text-sky-300 border-sky-500/40'
                             }`}
                           >
                             {win.score}% {isWatch ? 'Risk' : 'Possibility'}
@@ -3700,7 +3702,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               setSelectedAdIndex(win.adIndex - 1);
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
-                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer"
+                            className="px-2 py-1 rounded glass-control hover:brightness-105 text-[10px] font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
                             title="Load this MD > AD corridor in the Dasha explorer above"
                           >
                             Inspect AD
@@ -3708,32 +3710,32 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="text-[11px] text-slate-300 leading-relaxed">
+                      <div className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
                         {win.rationale}
                       </div>
 
                       {/* Top PD Sub-Windows Inside This MD > AD */}
-                      <div className="bg-slate-950/80 border border-slate-800/80 rounded-lg p-2 space-y-1">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      <div className="glass-subpanel rounded-lg p-2 space-y-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
                           Top Pratyantardasha (PD) Sub-Windows Inside {win.mdLord}&ndash;{win.adLord}:
                         </div>
                         <div className="space-y-1">
                           {win.topPds.map(pd => (
                             <div
                               key={pd.pdIndex}
-                              className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono border-t border-slate-900 pt-1 first:border-t-0 first:pt-0"
+                              className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums border-t border-slate-300/60 dark:border-slate-800/80 pt-1 first:border-t-0 first:pt-0"
                             >
-                              <span className={pd.isPast ? 'text-slate-500' : 'text-slate-200'}>
-                                <strong className="text-amber-300">PD #{pd.pdIndex}: {pd.pdLord}</strong> ({pd.startDate}..{pd.endDate}, {pd.totalDays}d)
+                              <span className={pd.isPast ? 'text-slate-500 dark:text-slate-500' : 'text-slate-800 dark:text-slate-200'}>
+                                <strong className="text-amber-800 dark:text-amber-300">PD #{pd.pdIndex}: {pd.pdLord}</strong> ({pd.startDate}..{pd.endDate}, {pd.totalDays}d)
                                 {pd.isPast ? ' [PAST]' : pd.horizon === 'active' ? ' [ACTIVE]' : ''}
                               </span>
                               <span
                                 className={`font-bold ${
                                   isWatch
-                                    ? 'text-rose-300'
+                                    ? 'text-rose-700 dark:text-rose-300'
                                     : pd.score >= 70
-                                    ? 'text-emerald-300'
-                                    : 'text-sky-300'
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : 'text-sky-700 dark:text-sky-300'
                                 }`}
                               >
                                 {pd.score}%
@@ -3751,7 +3753,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         </div>
 
         {/* Global Life-Stream Question Input, Single Adapter Chooser & Presets */}
-        <div className="bg-slate-950/75 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+        <div className="glass-subpanel rounded-xl p-3.5 space-y-2.5">
           <div className="flex flex-col lg:flex-row gap-2.5">
             <input
               type="text"
@@ -3763,23 +3765,23 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 }
               }}
               placeholder='Ask any entire-life question (e.g., "When is the benefit period for marriage?" or "When is the benefit period for buying a house?") or leave blank for Full General Life Report...'
-              className="flex-1 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
+              className="flex-1 glass-control focus:border-emerald-500 dark:focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
             />
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Adapter:</span>
+              <div className="flex items-center gap-1.5 glass-control rounded-xl px-2.5 py-1.5">
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Adapter:</span>
                 <select
                   value={lifetimeAdapter}
                   onChange={(e) => handleSelectLifetimeAdapter(e.target.value as LLMProviderId)}
-                  className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+                  className="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
                   aria-label="Choose LLM Adapter for Lifetime Report"
                 >
-                  <option value="gemini_pro" className="bg-slate-900 text-white">{LLM_PROVIDERS.gemini_pro.name}</option>
-                  <option value="claude_fable" className="bg-slate-900 text-white">{LLM_PROVIDERS.claude_fable.name}</option>
-                  <option value="claude_sonnet" className="bg-slate-900 text-white">{LLM_PROVIDERS.claude_sonnet.name}</option>
-                  <option value="claude_haiku" className="bg-slate-900 text-white">{LLM_PROVIDERS.claude_haiku.name}</option>
-                  <option value="local_qwen" className="bg-slate-900 text-white">{LLM_PROVIDERS.local_qwen.name}</option>
+                  <option value="gemini_pro" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.gemini_pro.name}</option>
+                  <option value="claude_fable" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_fable.name}</option>
+                  <option value="claude_sonnet" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_sonnet.name}</option>
+                  <option value="claude_haiku" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_haiku.name}</option>
+                  <option value="local_qwen" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.local_qwen.name}</option>
                 </select>
               </div>
               <button
@@ -3812,7 +3814,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 key={idx}
                 onClick={() => handleAskLifetimeGeneral(q)}
                 disabled={Boolean(lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter])}
-                className="text-left px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 hover:text-emerald-300 transition cursor-pointer disabled:opacity-50"
+                className="text-left px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-[11px] text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-emerald-300 transition cursor-pointer disabled:opacity-50"
               >
                 {q.split('?')[0]}{q.includes('?') ? '?' : ''}
               </button>
@@ -3822,13 +3824,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
 
         {/* Lifetime Prompt Inspector */}
         {lifetimeInspectedPrompt && (
-          <div className="bg-slate-950 border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
+          <div className="glass-subpanel border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-bold text-emerald-300">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
                   Inspected Lifetime Prompt ({lifetimeInspectedPrompt.approxTokens.toLocaleString()} est. tokens)
                 </span>
-                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">
                   {lifetimeInspectedPrompt.zeroTransitsVerified ? 'ZERO TRANSITS VERIFIED' : 'NATAL ONLY'}
                 </span>
               </div>
@@ -3840,20 +3842,20 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                       `${lifetimeInspectedPrompt.systemInstruction}\n\n${lifetimeInspectedPrompt.prompt}`
                     )
                   }
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 cursor-pointer"
                 >
-                  {copiedKey === 'lifetime-prompt' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedKey === 'lifetime-prompt' ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedKey === 'lifetime-prompt' ? 'Copied' : 'Copy Prompt'}</span>
                 </button>
                 <button
                   onClick={() => setLifetimeInspectedPrompt(null)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
                 >
                   Close
                 </button>
               </div>
             </div>
-            <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+            <pre className="max-h-72 overflow-auto p-3 rounded-lg glass-subpanel text-[11px] font-mono text-slate-800 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
               {`${lifetimeInspectedPrompt.systemInstruction}\n\n${lifetimeInspectedPrompt.prompt}`}
             </pre>
           </div>
@@ -3880,29 +3882,29 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             ? 'border-purple-500/40'
             : 'border-emerald-500/40';
           const titleColorCls = isGemini
-            ? 'text-amber-300'
+            ? 'text-amber-800 dark:text-amber-300'
             : isFable
-            ? 'text-purple-300'
-            : 'text-emerald-300';
+            ? 'text-purple-800 dark:text-purple-300'
+            : 'text-emerald-800 dark:text-emerald-300';
           const actionBtnCls = isGemini
-            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+            ? 'glass-btn-primary text-slate-950'
             : isFable
             ? 'bg-purple-500 hover:bg-purple-400 text-white'
             : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950';
           const spinnerColorCls = isGemini
-            ? 'text-amber-400'
+            ? 'text-amber-600 dark:text-amber-400'
             : isFable
-            ? 'text-purple-400'
-            : 'text-emerald-400';
+            ? 'text-purple-600 dark:text-purple-400'
+            : 'text-emerald-600 dark:text-emerald-400';
 
           return (
-            <div className={`bg-slate-950 border rounded-xl p-4 sm:p-5 space-y-4 ${cardBorderCls}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div className={`glass-subpanel rounded-xl p-4 sm:p-5 space-y-4 ${cardBorderCls}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800 pb-3">
                 <div>
                   <div className={`text-base font-extrabold ${titleColorCls}`}>
                     {displayName} &mdash; General Lifetime Report
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400">
+                  <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                     {report
                       ? `Execution: ${(report.executionTimeMs / 1000).toFixed(2)}s${report.tokenTelemetry ? ` • Tokens: ${report.tokenTelemetry.inputTokens.toLocaleString()} in / ${report.tokenTelemetry.outputTokens.toLocaleString()} out` : ''}`
                       : `Selected Adapter: ${displayName} • Evaluates full life stream (Upcoming First, Past Last + PD sub-windows)`}
@@ -3913,18 +3915,18 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     <>
                       <button
                         onClick={() => handleCopyText(`lt-${pid}-${providerId}`, report.answerMarkdown)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
                       >
-                        {copiedKey === `lt-${pid}-${providerId}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedKey === `lt-${pid}-${providerId}` ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedKey === `lt-${pid}-${providerId}` ? 'Copied' : 'Copy Report'}</span>
                       </button>
                       <button
                         onClick={() =>
                           setLifetimeExpandedPromptByProvider(prev => ({ ...prev, [providerId]: !prev[providerId] }))
                         }
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center gap-1.5 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Eye className="w-3.5 h-3.5 text-amber-400" />
+                        <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                         <span>{isPromptShown ? 'Hide Prompt' : 'Prompt Sent'}</span>
                       </button>
                     </>
@@ -3941,10 +3943,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               </div>
 
               {isLoading ? (
-                <div className="py-10 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-300">
+                <div className="py-10 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                   <Loader2 className={`w-7 h-7 animate-spin ${spinnerColorCls}`} />
-                  <div className="text-sm font-bold">Analyzing Entire Life Stream ({lifetimeEval.chronologicalAds.length} ADs + PDs)</div>
-                  <div className="text-slate-400 max-w-xl">
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">Analyzing Entire Life Stream ({lifetimeEval.chronologicalAds.length} ADs + PDs)</div>
+                  <div className="text-slate-600 dark:text-slate-400 max-w-xl">
                     Sending complete natal charts + lifetime Vimshottari timeline (Upcoming First, Past Last) to {displayName}...
                   </div>
                 </div>
@@ -3952,15 +3954,15 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 report.success ? (
                   <div className="space-y-5">
                     {isPromptShown && (
-                      <pre className="max-h-72 overflow-auto p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">
+                      <pre className="max-h-72 overflow-auto p-3 rounded-lg glass-subpanel text-[11px] font-mono text-slate-800 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                         {`${report.systemInstruction}\n\n${report.promptSent}`}
                       </pre>
                     )}
                     <div>{renderSimpleMarkdown(report.answerMarkdown)}</div>
 
                     {/* Follow-Up Questions on Lifetime Report */}
-                    <div className="border-t border-slate-800 pt-4 space-y-3">
-                      <div className="text-sm font-extrabold text-emerald-300 flex items-center gap-2">
+                    <div className="border-t border-slate-300/60 dark:border-slate-800 pt-4 space-y-3">
+                      <div className="text-sm font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
                         <MessageSquare className="w-4 h-4" />
                         <span>Ask Follow-Up on General Lifetime Report ({displayName})</span>
                       </div>
@@ -3968,15 +3970,15 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                       {followUps.length > 0 && (
                         <div className="space-y-2.5">
                           {followUps.map((t, tIdx) => (
-                            <div key={t.id} className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-2">
-                              <div className="flex items-center justify-between text-xs font-bold text-amber-200 border-b border-slate-800/80 pb-1.5">
+                            <div key={t.id} className="glass-panel rounded-xl p-3.5 space-y-2">
+                              <div className="flex items-center justify-between text-xs font-bold text-amber-800 dark:text-amber-200 border-b border-slate-300/60 dark:border-slate-800/80 pb-1.5">
                                 <span>Follow-Up Q{tIdx + 1}: {t.question}</span>
-                                <span className="text-[11px] font-mono text-slate-500">{t.createdAt}</span>
+                                <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">{t.createdAt}</span>
                               </div>
                               {t.result.success ? (
                                 <div>{renderSimpleMarkdown(t.result.answerMarkdown)}</div>
                               ) : (
-                                <div className="text-xs text-rose-300">{t.result.error}</div>
+                                <div className="text-xs text-rose-800 dark:text-rose-300">{t.result.error}</div>
                               )}
                             </div>
                           ))}
@@ -3994,7 +3996,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                             }
                           }}
                           placeholder="Ask a follow-up comparing percentages, PD windows, or specific life events..."
-                          className="flex-1 bg-slate-900 border border-slate-700 focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none"
+                          className="flex-1 glass-control focus:border-emerald-500 dark:focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
                         />
                         <button
                           onClick={() => handleAskLifetimeFollowUp(providerId, fuDraft, fuDraftKey)}
@@ -4008,13 +4010,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-3">
+                  <div className="text-xs text-rose-800 dark:text-rose-300 bg-rose-500/12 border border-rose-500/35 rounded-lg p-3">
                     {report.error}
                   </div>
                 )
               ) : (
-                <div className="py-8 text-center text-xs text-slate-400">
-                  Choose your adapter above and click a preset question (Marriage, Buying a House, Entire-Life Watch-Out) or <strong className="text-emerald-300">Run Lifetime Report</strong>.
+                <div className="py-8 text-center text-xs text-slate-600 dark:text-slate-400">
+                  Choose your adapter above and click a preset question (Marriage, Buying a House, Entire-Life Watch-Out) or <strong className="text-emerald-700 dark:text-emerald-300">Run Lifetime Report</strong>.
                 </div>
               )}
             </div>
@@ -4024,3 +4026,4 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     </div>
   );
 };
+

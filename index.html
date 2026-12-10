@@ -1,14 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="theme-quartz">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Horoscope Engine</title>
-    <meta name="description" content="Horoscope Engine - Vedic astrology data pipeline, South Indian charts, transit timeline, and dasha predictions." />
-    <meta property="og:title" content="Horoscope Engine" />
-    <meta property="og:description" content="Horoscope Engine - Vedic astrology data pipeline, South Indian charts, transit timeline, and dasha predictions." />
+    <title>ௐ — Vedic Astrology Studio</title>
+    <meta name="description" content="Vedic astrology data pipeline, South Indian charts, transit timeline, and dasha predictions." />
+    <meta property="og:title" content="ௐ — Vedic Astrology Studio" />
+    <meta property="og:description" content="Vedic astrology data pipeline, South Indian charts, transit timeline, and dasha predictions." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('astro_ui_theme_v2');
+          var root = document.documentElement;
+          if (saved === 'sapphire') {
+            root.classList.add('dark', 'theme-sapphire');
+            root.classList.remove('theme-quartz');
+          } else {
+            root.classList.remove('dark', 'theme-sapphire');
+            root.classList.add('theme-quartz');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

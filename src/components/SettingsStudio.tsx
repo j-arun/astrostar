@@ -242,78 +242,78 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
       {/* Top Banner / Breadcrumb */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl backdrop-blur-sm">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
+            <div className="p-2.5 rounded-xl glass-control text-amber-600 dark:text-amber-400">
               <Settings className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2 flex-wrap">
                 System &amp; Prompt Engine Settings
-                <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30">
                   Active: {PROMPT_VERSIONS[selectedVersion].shortTitle}
                 </span>
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                 Manage prompt architecture versions, Vedic reasoning stances, and inference parameters.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono text-slate-400 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800 flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <span className="text-xs font-mono text-slate-700 dark:text-slate-300 glass-control px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span>Classical Parashara Compliant</span>
             </span>
           </div>
         </div>
 
         {saveBanner && (
-          <div className="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2 animate-fade-in">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <div className="m-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2 animate-fade-in">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{saveBanner}</span>
           </div>
         )}
       </div>
 
       {/* SECTION 1: PROMPT VERSION SELECTOR */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-6">
-        <div className="flex items-start justify-between flex-wrap gap-3">
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab p-5 sm:p-6 flex items-start justify-between flex-wrap gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-amber-400" />
-              <h3 className="text-base sm:text-lg font-bold text-white">
+              <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+              <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
                 Vedic Prompt Architecture &amp; Versioning
               </h3>
             </div>
-            <p className="text-xs text-slate-400 mt-1 max-w-3xl">
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 max-w-3xl">
               Choose the astrological reasoning prompt format dispatched to all reasoning engines (Gemini, Claude, local Ollama Qwen).
               The selected version governs all monthly forecasts, Dasha narratives, and audio scripts.
             </p>
           </div>
 
           <div className="text-right">
-            <div className="text-[11px] uppercase tracking-wider text-slate-500 font-bold">Currently Active</div>
-            <div className="text-sm font-bold text-amber-400 font-mono">
+            <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">Currently Active</div>
+            <div className="text-sm font-bold text-amber-700 dark:text-amber-400 font-mono">
               {PROMPT_VERSIONS[selectedVersion].name}
             </div>
           </div>
         </div>
 
         {/* Version Selection Cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-5">
           {/* Version 3 Card (Default & Recommended) */}
           <div
             onClick={() => handleSelectVersion('v3')}
             className={`rounded-2xl p-5 border-2 transition-all cursor-pointer relative ${
               selectedVersion === 'v3'
-                ? 'bg-amber-500/5 border-amber-500 shadow-lg shadow-amber-500/10'
-                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-950/90'
+                ? 'glass-subpanel border-amber-500 shadow-lg shadow-amber-500/15 ring-1 ring-amber-400/40'
+                : 'glass-subpanel border-transparent hover:border-amber-500/40'
             }`}
           >
             {selectedVersion === 'v3' && (
-              <div className="absolute top-4 right-4 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold text-[11px]">
+              <div className="absolute top-4 right-4 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold text-[11px] shadow-sm">
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
                 <span>Active Default</span>
               </div>
@@ -321,36 +321,36 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
 
             <div className="space-y-3.5">
               <div className="flex items-center gap-2 flex-wrap pr-24">
-                <span className="text-base font-extrabold text-white">
+                <span className="text-base font-extrabold text-slate-900 dark:text-white">
                   Prompt v3 (Dual-Fold Lagna + Moon)
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30">
                   Recommended
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
                   Tag: V3
                 </span>
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-slate-300">
-                  <span className="text-amber-400 font-bold">Astrological Stance: </span>
+                <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span className="text-amber-700 dark:text-amber-400 font-bold">Astrological Stance: </span>
                   {PROMPT_VERSIONS.v3.astrologicalStance}
                 </div>
-                <div className="bg-slate-900/90 border border-slate-800/80 rounded-xl p-3 text-xs text-slate-300 leading-relaxed font-sans">
-                  <span className="font-bold text-amber-300 block mb-1">Refinement Remark:</span>
+                <div className="glass-control rounded-xl p-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-sans">
+                  <span className="font-bold text-amber-800 dark:text-amber-300 block mb-1">Refinement Remark:</span>
                   {PROMPT_VERSIONS.v3.refinementRemark}
                 </div>
               </div>
 
               <div className="space-y-1.5 pt-1">
-                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                   Dual-Fold Rules Enforced:
                 </div>
-                <ul className="space-y-1 text-xs text-slate-300">
+                <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
                   {PROMPT_VERSIONS.v3.keyPrinciples.map((item, idx) => (
                     <li key={idx} className="flex items-start gap-2">
-                      <span className="text-emerald-400 font-bold">✓</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">✓</span>
                       <span className="leading-tight">{item}</span>
                     </li>
                   ))}
@@ -364,10 +364,10 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
                     e.stopPropagation();
                     handleSelectVersion('v3');
                   }}
-                  className={`w-full py-2 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`w-full py-2 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
                     selectedVersion === 'v3'
-                      ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                      : 'bg-slate-800 hover:bg-slate-700 text-white'
+                      ? 'glass-btn-primary text-slate-950'
+                      : 'glass-control hover:brightness-105 text-slate-900 dark:text-white'
                   }`}
                 >
                   {selectedVersion === 'v3' ? (
@@ -388,12 +388,12 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
             onClick={() => handleSelectVersion('v2')}
             className={`rounded-2xl p-5 border-2 transition-all cursor-pointer relative ${
               selectedVersion === 'v2'
-                ? 'bg-amber-500/5 border-amber-500 shadow-lg shadow-amber-500/10'
-                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-950/90'
+                ? 'glass-subpanel border-amber-500 shadow-lg shadow-amber-500/15 ring-1 ring-amber-400/40'
+                : 'glass-subpanel border-transparent hover:border-amber-500/40'
             }`}
           >
             {selectedVersion === 'v2' && (
-              <div className="absolute top-4 right-4 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold text-[11px]">
+              <div className="absolute top-4 right-4 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold text-[11px] shadow-sm">
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
                 <span>Active</span>
               </div>
@@ -401,38 +401,38 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
 
             <div className="space-y-3.5">
               <div className="flex items-center gap-2 flex-wrap pr-24">
-                <span className="text-base font-extrabold text-white">
+                <span className="text-base font-extrabold text-slate-900 dark:text-white">
                   Prompt v2 (Moon-Only Gochara)
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30">
                   Pure Moon Gochara
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold glass-control text-slate-700 dark:text-slate-300">
                   Tag: V2
                 </span>
               </div>
 
               {/* Astrological Stance & Refinement Remark */}
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-slate-300">
-                  <span className="text-amber-400 font-bold">Astrological Stance: </span>
+                <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span className="text-amber-700 dark:text-amber-400 font-bold">Astrological Stance: </span>
                   {PROMPT_VERSIONS.v2.astrologicalStance}
                 </div>
-                <div className="bg-slate-900/90 border border-slate-800/80 rounded-xl p-3 text-xs text-slate-300 leading-relaxed font-sans">
-                  <span className="font-bold text-amber-300 block mb-1">Refinement Remark:</span>
+                <div className="glass-control rounded-xl p-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-sans">
+                  <span className="font-bold text-amber-800 dark:text-amber-300 block mb-1">Refinement Remark:</span>
                   {PROMPT_VERSIONS.v2.refinementRemark}
                 </div>
               </div>
 
               {/* Key Principles List */}
               <div className="space-y-1.5 pt-1">
-                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                   Core Parashara Rules Enforced:
                 </div>
-                <ul className="space-y-1 text-xs text-slate-300">
+                <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
                   {PROMPT_VERSIONS.v2.keyPrinciples.map((item, idx) => (
                     <li key={idx} className="flex items-start gap-2">
-                      <span className="text-emerald-400 font-bold">✓</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-bold">✓</span>
                       <span className="leading-tight">{item}</span>
                     </li>
                   ))}
@@ -447,10 +447,10 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
                     e.stopPropagation();
                     handleSelectVersion('v2');
                   }}
-                  className={`w-full py-2 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`w-full py-2 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
                     selectedVersion === 'v2'
-                      ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                      : 'bg-slate-800 hover:bg-slate-700 text-white'
+                      ? 'glass-btn-primary text-slate-950'
+                      : 'glass-control hover:brightness-105 text-slate-900 dark:text-white'
                   }`}
                 >
                   {selectedVersion === 'v2' ? (
@@ -471,49 +471,49 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
             onClick={() => handleSelectVersion('v1')}
             className={`rounded-2xl p-5 border-2 transition-all cursor-pointer relative ${
               selectedVersion === 'v1'
-                ? 'bg-amber-500/5 border-amber-500 shadow-lg shadow-amber-500/10'
-                : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-950/90 opacity-90'
+                ? 'glass-subpanel border-amber-500 shadow-lg shadow-amber-500/15 ring-1 ring-amber-400/40'
+                : 'glass-subpanel border-transparent hover:border-amber-500/40 opacity-95'
             }`}
           >
             {selectedVersion === 'v1' ? (
-              <div className="absolute top-4 right-4 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold text-[11px]">
+              <div className="absolute top-4 right-4 flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-bold text-[11px] shadow-sm">
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
                 <span>Active</span>
               </div>
             ) : (
-              <div className="absolute top-4 right-4 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium text-[10px]">
+              <div className="absolute top-4 right-4 flex items-center gap-1 px-2 py-0.5 rounded-full glass-control text-slate-600 dark:text-slate-400 font-medium text-[10px]">
                 <span>Deprecated</span>
               </div>
             )}
 
             <div className="space-y-3.5">
               <div className="flex items-center gap-2 flex-wrap pr-20">
-                <span className="text-base font-extrabold text-white">
+                <span className="text-base font-extrabold text-slate-900 dark:text-white">
                   Prompt v1 (Legacy Hybrid)
                 </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
                   Legacy / Westernized
                 </span>
               </div>
 
               {/* Astrological Stance & Refinement Remark */}
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-slate-300">
-                  <span className="text-slate-400 font-bold">Astrological Stance: </span>
+                <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  <span className="text-slate-600 dark:text-slate-400 font-bold">Astrological Stance: </span>
                   {PROMPT_VERSIONS.v1.astrologicalStance}
                 </div>
-                <div className="bg-slate-900/90 border border-slate-800/80 rounded-xl p-3 text-xs text-slate-300 leading-relaxed font-sans">
-                  <span className="font-bold text-rose-300 block mb-1">Refinement Remark:</span>
+                <div className="glass-control rounded-xl p-3 text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-sans">
+                  <span className="font-bold text-rose-700 dark:text-rose-300 block mb-1">Refinement Remark:</span>
                   {PROMPT_VERSIONS.v1.refinementRemark}
                 </div>
               </div>
 
               {/* Key Principles / Limitations */}
               <div className="space-y-1.5 pt-1">
-                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                   Legacy Architecture Characteristics:
                 </div>
-                <ul className="space-y-1 text-xs text-slate-400">
+                <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
                   {PROMPT_VERSIONS.v1.keyPrinciples.map((item, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <span className="text-slate-500 font-bold">•</span>
@@ -531,10 +531,10 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
                     e.stopPropagation();
                     handleSelectVersion('v1');
                   }}
-                  className={`w-full py-2 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                  className={`w-full py-2 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap ${
                     selectedVersion === 'v1'
-                      ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                      : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                      ? 'glass-btn-primary text-slate-950'
+                      : 'glass-control hover:brightness-105 text-slate-700 dark:text-slate-200'
                   }`}
                 >
                   {selectedVersion === 'v1' ? (
@@ -553,29 +553,29 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
       </div>
 
       {/* SECTION 2: READ-ONLY PROMPT STRUCTURE PREVIEW PANE */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+      <div className="glass-panel rounded-2xl overflow-hidden">
         {/* Header with Read-Only Lock & Version Switcher Tabs */}
-        <div className="p-4 sm:p-5 bg-slate-950/80 border-b border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="glass-header-slab p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
+            <div className="p-2 rounded-xl glass-control text-amber-600 dark:text-amber-400">
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h4 className="text-sm sm:text-base font-bold text-white">
+                <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                   Read-Only Prompt Template Inspector
                 </h4>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700 flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-amber-400" />
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold glass-control text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                   <span>Protected Read-Only</span>
                 </span>
                 {inspectVersion === selectedVersion && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30">
                     Currently Dispatched
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                 Exact formatted payload structure dispatched to LLMs (Previewing Native ID: {activePersonId}).
               </p>
             </div>
@@ -583,56 +583,56 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
 
           <div className="flex items-center gap-2 flex-wrap">
             {/* Version preview switcher tabs */}
-            <div className="flex items-center rounded-xl bg-slate-900 border border-slate-800 p-1">
+            <div className="glass-segmented flex items-center rounded-xl p-1">
               <button
                 onClick={() => setInspectVersion('v3')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                   inspectVersion === 'v3'
-                    ? 'bg-amber-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'glass-btn-primary text-slate-950'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>v3 (Dual-Fold)</span>
-                {selectedVersion === 'v3' && <span className="w-1.5 h-1.5 rounded-full bg-slate-950" />}
+                {selectedVersion === 'v3' && <span className="w-1.5 h-1.5 rounded-full bg-slate-950 dark:bg-amber-300" />}
               </button>
               <button
                 onClick={() => setInspectVersion('v2')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                   inspectVersion === 'v2'
-                    ? 'bg-amber-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'glass-btn-primary text-slate-950'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>v2 (Moon-Only)</span>
-                {selectedVersion === 'v2' && <span className="w-1.5 h-1.5 rounded-full bg-slate-950" />}
+                {selectedVersion === 'v2' && <span className="w-1.5 h-1.5 rounded-full bg-slate-950 dark:bg-amber-300" />}
               </button>
               <button
                 onClick={() => setInspectVersion('v1')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                   inspectVersion === 'v1'
-                    ? 'bg-amber-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'glass-btn-primary text-slate-950'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span>v1 (Legacy)</span>
-                {selectedVersion === 'v1' && <span className="w-1.5 h-1.5 rounded-full bg-slate-950" />}
+                {selectedVersion === 'v1' && <span className="w-1.5 h-1.5 rounded-full bg-slate-950 dark:bg-amber-300" />}
               </button>
             </div>
 
             {/* Copy Button */}
             <button
               onClick={handleCopyPrompt}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition cursor-pointer shadow-sm"
+              className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-800 dark:text-slate-100 text-xs font-semibold hover:brightness-105 transition cursor-pointer whitespace-nowrap shrink-0"
               title="Copy prompt text to clipboard"
             >
               {copied ? (
                 <>
-                  <Check className="w-4 h-4 text-emerald-400" />
-                  <span className="text-emerald-300">Copied!</span>
+                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-emerald-700 dark:text-emerald-300">Copied!</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-4 h-4 text-amber-400" />
+                  <Copy className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   <span>Copy Prompt</span>
                 </>
               )}
@@ -641,36 +641,36 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
         </div>
 
         {/* Read-Only Notice Bar */}
-        <div className="px-5 py-2.5 bg-amber-500/5 border-b border-amber-500/20 text-xs text-amber-300/90 flex items-center justify-between flex-wrap gap-2">
+        <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-900 dark:text-amber-300 flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <Info className="w-4 h-4 text-amber-400 shrink-0" />
+            <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>
               <strong>Note:</strong> Prompt editing is disabled in this settings console. System prompts follow strict canonical scripture formulas.
             </span>
           </div>
-          <div className="flex items-center gap-4 text-[11px] font-mono text-slate-400">
+          <div className="flex items-center gap-4 text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
             <span>{lineCount} lines</span>
             <span>{charCount.toLocaleString()} chars</span>
           </div>
         </div>
 
         {/* Read-Only Code Block / Pane */}
-        <div className="relative bg-slate-950 p-4 sm:p-6 overflow-x-auto max-h-[520px] overflow-y-auto font-mono text-xs text-slate-300 leading-relaxed border-b border-slate-800 select-text">
+        <div className="relative glass-subpanel p-4 sm:p-6 overflow-x-auto max-h-[520px] overflow-y-auto font-mono text-xs text-slate-800 dark:text-slate-200 leading-relaxed border-b border-slate-300/60 dark:border-white/10 select-text">
           <pre className="whitespace-pre-wrap font-mono break-words">
             {renderedPromptText}
           </pre>
         </div>
 
         {/* Bottom Inspector Footer */}
-        <div className="p-4 bg-slate-950/60 flex items-center justify-between flex-wrap gap-3 text-xs text-slate-400">
+        <div className="p-4 flex items-center justify-between flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
             <span>Ready for dispatch via Gemini 2.5 Flash, Claude Sonnet 5.5, or Local Ollama Qwen.</span>
           </div>
           {onNavigateToReport && (
             <button
               onClick={onNavigateToReport}
-              className="flex items-center gap-1.5 text-amber-400 hover:text-amber-300 font-bold transition cursor-pointer"
+              className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 font-bold transition cursor-pointer"
             >
               <span>Test in Prediction Studio</span>
               <ArrowRight className="w-4 h-4" />
@@ -680,111 +680,117 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
       </div>
 
       {/* SECTION 3: ARCHITECTURAL DIFFERENCE MATRIX */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
-        <div className="flex items-center gap-2">
-          <Layers className="w-5 h-5 text-amber-400" />
-          <h3 className="text-base sm:text-lg font-bold text-white">
-            Architectural Refinement Matrix: v1 vs v2 vs v3
-          </h3>
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab p-5 sm:p-6 space-y-1">
+          <div className="flex items-center gap-2">
+            <Layers className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+              Architectural Refinement Matrix: v1 vs v2 vs v3
+            </h3>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Comparison of how transit events, Lagna D1 house strength, Moon mental synthesis, and compact payload tags operate across prompt versions.
+          </p>
         </div>
-        <p className="text-xs text-slate-400">
-          Comparison of how transit events, Lagna D1 house strength, Moon mental synthesis, and compact payload tags operate across prompt versions.
-        </p>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-800">
-          <table className="w-full text-left text-xs text-slate-300 divide-y divide-slate-800">
-            <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider font-semibold">
-              <tr>
-                <th className="py-3 px-4">Dimension</th>
-                <th className="py-3 px-4 text-rose-400">Prompt v1 (Legacy Hybrid)</th>
-                <th className="py-3 px-4 text-cyan-400">Prompt v2 (Moon-Only)</th>
-                <th className="py-3 px-4 text-emerald-400">Prompt v3 (Dual-Fold)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/60 bg-slate-900/60 font-sans">
-              <tr>
-                <td className="py-3 px-4 font-bold text-slate-200">Transit Reference Frame</td>
-                <td className="py-3 px-4 text-slate-400">
-                  Mixed Lagna and Moon houses without clear event vs psychological distinction.
-                </td>
-                <td className="py-3 px-4 text-cyan-300">
-                  Strictly Janma Rashi (Moon Sign). Zero Lagna transit calculation.
-                </td>
-                <td className="py-3 px-4 text-emerald-300 font-semibold">
-                  Dual-Fold: BOTH Lagna (L#) and Janma Rashi Moon (M#) evaluated simultaneously.
-                </td>
-              </tr>
-              <tr>
-                <td className="py-3 px-4 font-bold text-slate-200">Lived Event vs Mental Synthesis</td>
-                <td className="py-3 px-4 text-slate-400">
-                  Conflated real-world house effects with internal reaction.
-                </td>
-                <td className="py-3 px-4 text-cyan-300">
-                  Moon-centric timing only; forbade estimating Lagna D1 house strength from transits.
-                </td>
-                <td className="py-3 px-4 text-emerald-300 font-semibold">
-                  Lagna (L#) gives objective lived event &amp; modulates D1 house strength; Moon (M#) gives mental synthesis &amp; feeling (e.g. Saturn Pisces = L4 event felt via M5 mind).
-                </td>
-              </tr>
-              <tr>
-                <td className="py-3 px-4 font-bold text-slate-200">Payload Jargon &amp; Compactness</td>
-                <td className="py-3 px-4 text-slate-400">
-                  Verbose headers &amp; explicit internal version banner inside prompt text.
-                </td>
-                <td className="py-3 px-4 text-cyan-300">
-                  Compact pipe/line payload with Moon Gochara focus.
-                </td>
-                <td className="py-3 px-4 text-emerald-300 font-semibold">
-                  Compacted D1/D9/Gochara + manifestation superset with ZERO internal version names or decorative text sent to LLMs.
-                </td>
-              </tr>
-              <tr>
-                <td className="py-3 px-4 font-bold text-slate-200">Response Differentiator Tag</td>
-                <td className="py-3 px-4 font-mono text-rose-300">V1</td>
-                <td className="py-3 px-4 font-mono text-cyan-300">V2</td>
-                <td className="py-3 px-4 font-mono text-emerald-300 font-bold">V3</td>
-              </tr>
-              <tr>
-                <td className="py-3 px-4 font-bold text-slate-200">System Status</td>
-                <td className="py-3 px-4">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                    Deprecated (Benchmarking Only)
-                  </span>
-                </td>
-                <td className="py-3 px-4">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">
-                    Available (Comparison)
-                  </span>
-                </td>
-                <td className="py-3 px-4">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                    Active System Default
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div className="p-5 sm:p-6">
+          <div className="glass-table-wrap overflow-x-auto rounded-xl">
+            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300 border-collapse">
+              <thead className="glass-thead text-slate-700 dark:text-slate-300 uppercase tracking-wider font-semibold">
+                <tr>
+                  <th className="py-3 px-4">Dimension</th>
+                  <th className="py-3 px-4 text-rose-700 dark:text-rose-400">Prompt v1 (Legacy Hybrid)</th>
+                  <th className="py-3 px-4 text-cyan-700 dark:text-cyan-400">Prompt v2 (Moon-Only)</th>
+                  <th className="py-3 px-4 text-emerald-700 dark:text-emerald-400">Prompt v3 (Dual-Fold)</th>
+                </tr>
+              </thead>
+              <tbody className="glass-tbody font-sans">
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">Transit Reference Frame</td>
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                    Mixed Lagna and Moon houses without clear event vs psychological distinction.
+                  </td>
+                  <td className="py-3 px-4 text-cyan-800 dark:text-cyan-300">
+                    Strictly Janma Rashi (Moon Sign). Zero Lagna transit calculation.
+                  </td>
+                  <td className="py-3 px-4 text-emerald-800 dark:text-emerald-300 font-semibold">
+                    Dual-Fold: BOTH Lagna (L#) and Janma Rashi Moon (M#) evaluated simultaneously.
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">Lived Event vs Mental Synthesis</td>
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                    Conflated real-world house effects with internal reaction.
+                  </td>
+                  <td className="py-3 px-4 text-cyan-800 dark:text-cyan-300">
+                    Moon-centric timing only; forbade estimating Lagna D1 house strength from transits.
+                  </td>
+                  <td className="py-3 px-4 text-emerald-800 dark:text-emerald-300 font-semibold">
+                    Lagna (L#) gives objective lived event &amp; modulates D1 house strength; Moon (M#) gives mental synthesis &amp; feeling (e.g. Saturn Pisces = L4 event felt via M5 mind).
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">Payload Jargon &amp; Compactness</td>
+                  <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                    Verbose headers &amp; explicit internal version banner inside prompt text.
+                  </td>
+                  <td className="py-3 px-4 text-cyan-800 dark:text-cyan-300">
+                    Compact pipe/line payload with Moon Gochara focus.
+                  </td>
+                  <td className="py-3 px-4 text-emerald-800 dark:text-emerald-300 font-semibold">
+                    Compacted D1/D9/Gochara + manifestation superset with ZERO internal version names or decorative text sent to LLMs.
+                  </td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">Response Differentiator Tag</td>
+                  <td className="py-3 px-4 font-mono text-rose-700 dark:text-rose-300">V1</td>
+                  <td className="py-3 px-4 font-mono text-cyan-700 dark:text-cyan-300">V2</td>
+                  <td className="py-3 px-4 font-mono text-emerald-700 dark:text-emerald-300 font-bold">V3</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">System Status</td>
+                  <td className="py-3 px-4">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+                      Deprecated (Benchmarking Only)
+                    </span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30">
+                      Available (Comparison)
+                    </span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                      Active System Default
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
       {/* SECTION 4: LOCAL & CLOUD LLM ENGINE INFERENCE PREFERENCES */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
-        <div className="flex items-center gap-2">
-          <Cpu className="w-5 h-5 text-amber-400" />
-          <h3 className="text-base sm:text-lg font-bold text-white">
-            Reasoning Engine Runtime &amp; Timeout Controls
-          </h3>
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab p-5 sm:p-6 space-y-1">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+              Reasoning Engine Runtime &amp; Timeout Controls
+            </h3>
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Configure how local on-premise models (Ollama) and cloud APIs execute background synthesis without artificial time constraints.
+          </p>
         </div>
-        <p className="text-xs text-slate-400">
-          Configure how local on-premise models (Ollama) and cloud APIs execute background synthesis without artificial time constraints.
-        </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
+        <div className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* Timeout Card */}
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+          <div className="glass-subpanel p-4 rounded-xl space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-amber-400" />
+              <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 <span>Ollama Execution Timeout Constraint</span>
               </span>
               <button
@@ -802,13 +808,13 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
               </button>
             </div>
 
-            <p className="text-[11px] text-slate-400 leading-relaxed">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
               {ollamaTimeoutEnabled ? (
-                <span className="text-amber-300">
+                <span className="text-amber-800 dark:text-amber-300">
                   Enforcing timeout constraint at {ollamaTimeoutSec} seconds. If the model takes longer, it reverts to analytical Parashara synthesis.
                 </span>
               ) : (
-                <span className="text-emerald-300 font-semibold">
+                <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
                   ⚡ Full Throttle / No Timeout Constraint (Recommended): Local models run fully to completion in the background without being cut short.
                 </span>
               )}
@@ -816,32 +822,32 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
 
             {ollamaTimeoutEnabled && (
               <div className="pt-2 flex items-center gap-2">
-                <span className="text-xs text-slate-400">Timeout limit:</span>
+                <span className="text-xs text-slate-600 dark:text-slate-400">Timeout limit:</span>
                 <input
                   type="number"
                   min="30"
                   max="1200"
                   value={ollamaTimeoutSec}
                   onChange={(e) => handleUpdateTimeoutSec(parseInt(e.target.value, 10) || 300)}
-                  className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-amber-300 font-mono w-24"
+                  className="glass-control rounded-lg px-2 py-1 text-xs text-amber-800 dark:text-amber-300 font-mono tabular-nums w-24 focus:outline-none"
                 />
-                <span className="text-xs text-slate-500">seconds</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">seconds</span>
               </div>
             )}
           </div>
 
           {/* Database Narrative Persistence Card */}
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
+          <div className="glass-subpanel p-4 rounded-xl space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                <Database className="w-4 h-4 text-amber-400" />
+              <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 <span>Database Narrative Caching</span>
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
                 Automatic Persistent
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
               Generated narratives (Dasha AD narratives and monthly synthesis) are persisted into the database.
               Once generated, they load directly from the DB on subsequent visits without re-incurring inference overhead.
             </p>

@@ -211,18 +211,20 @@ export default function NatalV1Studio() {
   return (
     <div className="space-y-6">
       {/* Studio Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-800">
-        <div>
-          <h2 className="text-xl font-bold text-white tracking-tight">Natal v1 Studio</h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Local CPU horoscope generation from birth date, time, and place · Saves a PII-stripped text dump for LLM use
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0">
-          <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>Zero AI during generation</span>
-          <span aria-hidden="true">·</span>
-          <span>Zero PII in saved dump</span>
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Natal v1 Studio</h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+              Local CPU horoscope generation from birth date, time, and place · Saves a PII-stripped text dump for LLM use
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 shrink-0 glass-control px-3 py-1.5 rounded-xl">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>Zero AI during generation</span>
+            <span aria-hidden="true">·</span>
+            <span>Zero PII in saved dump</span>
+          </div>
         </div>
       </div>
 
@@ -232,311 +234,315 @@ export default function NatalV1Studio() {
         <div className="xl:col-span-4 space-y-6">
           <form
             onSubmit={handleGenerate}
-            className="bg-slate-900/90 border border-slate-800 rounded-xl p-5 space-y-4"
+            className="glass-panel rounded-2xl overflow-hidden"
           >
-            <div className="pb-3 border-b border-slate-800">
-              <h3 className="text-sm font-semibold text-white">Birth Parameters</h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+            <div className="glass-header-slab p-4 sm:p-5">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Birth Parameters</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                 Calculated locally on CPU; Name, DOB, TOB, Place, and Age are stripped from the output file.
               </p>
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Date of Birth</label>
-                <input
-                  type="date"
-                  required
-                  value={dob}
-                  onChange={e => setDob(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-amber-400"
-                />
-              </div>
+            <div className="p-5 space-y-4">
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    required
+                    value={dob}
+                    onChange={e => setDob(e.target.value)}
+                    className="w-full glass-control rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Time of Birth (24-hr with seconds)
-                </label>
-                <input
-                  type="time"
-                  step="1"
-                  required
-                  value={tob}
-                  onChange={e => setTob(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-amber-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Place of Birth (Offline City Lookup)
-                </label>
-                <input
-                  type="text"
-                  required
-                  list="natal-v1-offline-cities"
-                  value={place}
-                  onChange={e => setPlace(e.target.value)}
-                  placeholder="e.g. Madurai, Tamil Nadu, India"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
-                />
-                <datalist id="natal-v1-offline-cities">
-                  {OFFLINE_CITIES_DB.map(c => (
-                    <option key={`${c.city}-${c.country}`} value={`${c.city}, ${c.region}, ${c.country}`} />
-                  ))}
-                </datalist>
-              </div>
-
-              <div>
-                <label className="flex items-center justify-between text-xs font-medium text-slate-300 mb-1">
-                  <span className="flex items-center gap-1.5">
-                    <Tag className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Symbolic Person Label (Optional Alias)</span>
-                  </span>
-                  <span className="text-[10px] text-emerald-400">App UI only</span>
-                </label>
-                <input
-                  type="text"
-                  value={referenceLabel}
-                  onChange={e => setReferenceLabel(e.target.value)}
-                  placeholder="e.g. Person A, Father, Client-1 (never sent to LLM)"
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400"
-                />
-              </div>
-            </div>
-
-            {/* Optional Settings Accordion */}
-            <div className="pt-2 border-t border-slate-800/80">
-              <button
-                type="button"
-                onClick={() => setShowAdvanced(!showAdvanced)}
-                className="flex items-center justify-between w-full text-xs font-medium text-slate-300 hover:text-amber-400 transition cursor-pointer py-1"
-              >
-                <span className="flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Calculation Options (Ayanamsa / Nodes / Coords)</span>
-                </span>
-                <span>{showAdvanced ? 'Hide' : 'Show'}</span>
-              </button>
-
-              {showAdvanced && (
-                <div className="mt-3 space-y-3 pt-3 border-t border-slate-800/60">
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Ayanamsa</label>
-                      <select
-                        value={ayanamsa}
-                        onChange={e => setAyanamsa(e.target.value as AyanamsaMode)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
-                      >
-                        <option value="lahiri">Lahiri (Chitra Paksha)</option>
-                        <option value="kp">KP</option>
-                        <option value="raman">Raman</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Rahu / Ketu</label>
-                      <select
-                        value={nodeMode}
-                        onChange={e => setNodeMode(e.target.value as NodeMode)}
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
-                      >
-                        <option value="mean">Mean Node</option>
-                        <option value="true">True Node</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Lat (opt)</label>
-                      <input
-                        type="number"
-                        step="0.0001"
-                        value={manualLat}
-                        onChange={e => setManualLat(e.target.value)}
-                        placeholder="13.0827"
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:border-amber-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Lon (opt)</label>
-                      <input
-                        type="number"
-                        step="0.0001"
-                        value={manualLon}
-                        onChange={e => setManualLon(e.target.value)}
-                        placeholder="80.2707"
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:border-amber-400"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">UTC Min</label>
-                      <input
-                        type="number"
-                        value={manualTzOffset}
-                        onChange={e => setManualTzOffset(e.target.value)}
-                        placeholder="330"
-                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:border-amber-400"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-start gap-2 text-xs text-slate-300 cursor-pointer pt-1">
-                    <input
-                      type="checkbox"
-                      checked={redactBirthBoundary}
-                      onChange={e => setRedactBirthBoundary(e.target.checked)}
-                      className="mt-0.5 accent-amber-500"
-                    />
-                    <span>
-                      Mask MD #1 birth-day start boundary as <code className="font-mono text-amber-300">[BIRTH_ORIGIN]</code> so exact DOB cannot be inferred from Dasha #1 start date
-                    </span>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Time of Birth (24-hr with seconds)
                   </label>
+                  <input
+                    type="time"
+                    step="1"
+                    required
+                    value={tob}
+                    onChange={e => setTob(e.target.value)}
+                    className="w-full glass-control rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Place of Birth (Offline City Lookup)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    list="natal-v1-offline-cities"
+                    value={place}
+                    onChange={e => setPlace(e.target.value)}
+                    placeholder="e.g. Madurai, Tamil Nadu, India"
+                    className="w-full glass-control rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                  />
+                  <datalist id="natal-v1-offline-cities">
+                    {OFFLINE_CITIES_DB.map(c => (
+                      <option key={`${c.city}-${c.country}`} value={`${c.city}, ${c.region}, ${c.country}`} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    <span className="flex items-center gap-1.5">
+                      <Tag className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>Symbolic Person Label (Optional Alias)</span>
+                    </span>
+                    <span className="text-[10px] text-emerald-700 dark:text-emerald-400">App UI only</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={referenceLabel}
+                    onChange={e => setReferenceLabel(e.target.value)}
+                    placeholder="e.g. Person A, Father, Client-1 (never sent to LLM)"
+                    className="w-full glass-control rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                  />
+                </div>
+              </div>
+
+              {/* Optional Settings Accordion */}
+              <div className="pt-2 border-t border-slate-300/60 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced(!showAdvanced)}
+                  className="flex items-center justify-between w-full text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-400 transition cursor-pointer py-1"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>Calculation Options (Ayanamsa / Nodes / Coords)</span>
+                  </span>
+                  <span>{showAdvanced ? 'Hide' : 'Show'}</span>
+                </button>
+
+                {showAdvanced && (
+                  <div className="mt-3 space-y-3 pt-3 border-t border-slate-300/50 dark:border-white/10">
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Ayanamsa</label>
+                        <select
+                          value={ayanamsa}
+                          onChange={e => setAyanamsa(e.target.value as AyanamsaMode)}
+                          className="w-full glass-control rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        >
+                          <option value="lahiri" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Lahiri (Chitra Paksha)</option>
+                          <option value="kp" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">KP</option>
+                          <option value="raman" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Raman</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Rahu / Ketu</label>
+                        <select
+                          value={nodeMode}
+                          onChange={e => setNodeMode(e.target.value as NodeMode)}
+                          className="w-full glass-control rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        >
+                          <option value="mean" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Mean Node</option>
+                          <option value="true" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">True Node</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">Lat (opt)</label>
+                        <input
+                          type="number"
+                          step="0.0001"
+                          value={manualLat}
+                          onChange={e => setManualLat(e.target.value)}
+                          placeholder="13.0827"
+                          className="w-full glass-control rounded-lg px-2 py-1.5 text-xs text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">Lon (opt)</label>
+                        <input
+                          type="number"
+                          step="0.0001"
+                          value={manualLon}
+                          onChange={e => setManualLon(e.target.value)}
+                          placeholder="80.2707"
+                          className="w-full glass-control rounded-lg px-2 py-1.5 text-xs text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">UTC Min</label>
+                        <input
+                          type="number"
+                          value={manualTzOffset}
+                          onChange={e => setManualTzOffset(e.target.value)}
+                          placeholder="330"
+                          className="w-full glass-control rounded-lg px-2 py-1.5 text-xs text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={redactBirthBoundary}
+                        onChange={e => setRedactBirthBoundary(e.target.checked)}
+                        className="mt-0.5 accent-amber-500"
+                      />
+                      <span>
+                        Mask MD #1 birth-day start boundary as <code className="font-mono text-amber-800 dark:text-amber-300">[BIRTH_ORIGIN]</code> so exact DOB cannot be inferred from Dasha #1 start date
+                      </span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {errorMsg && (
+                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-200">
+                  {errorMsg}
                 </div>
               )}
+
+              <button
+                type="submit"
+                disabled={isGenerating}
+                className="w-full py-2.5 px-4 rounded-xl glass-btn-primary disabled:opacity-60 text-slate-950 font-semibold text-sm transition cursor-pointer whitespace-nowrap"
+              >
+                {isGenerating ? 'Calculating Artifacts Locally...' : 'Generate Natal Artifacts'}
+              </button>
             </div>
-
-            {errorMsg && (
-              <div className="p-3 rounded-lg bg-red-950/50 border border-red-800/80 text-xs text-red-200">
-                {errorMsg}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isGenerating}
-              className="w-full py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold text-sm transition cursor-pointer whitespace-nowrap"
-            >
-              {isGenerating ? 'Calculating Artifacts Locally...' : 'Generate Natal Artifacts'}
-            </button>
           </form>
 
           {/* Saved Private Links Registry */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h3 className="text-sm font-semibold text-white">Saved Local Links</h3>
-              <span className="text-xs font-mono tabular-nums text-slate-400">{savedProfiles.length} stored</span>
+          <div className="glass-panel rounded-2xl overflow-hidden">
+            <div className="glass-header-slab px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Saved Local Links</h3>
+              <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">{savedProfiles.length} stored</span>
             </div>
 
-            {savedProfiles.length === 0 ? (
-              <p className="text-xs text-slate-400 py-2">
-                No Natal v1 profiles generated yet. Submit birth details above to store an LLM-ready file.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-800/70 max-h-80 overflow-y-auto">
-                {savedProfiles.map(rec => {
-                  const hasCustomLabel = Boolean(rec.referenceLabel && rec.referenceLabel !== rec.profileCode);
-                  const isEditingThis = editingLabelCode === rec.profileCode;
-                  return (
-                    <div key={rec.profileCode} className="py-2.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleLoadExistingDump(rec)}
-                          className="text-left min-w-0 flex-1 hover:text-amber-300 transition cursor-pointer"
-                        >
-                          <div className="flex items-center gap-1.5 flex-wrap text-xs font-semibold text-white font-mono">
-                            <span className="text-amber-400">{rec.profileCode}</span>
-                            {hasCustomLabel && (
-                              <span className="font-sans px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] text-amber-200 truncate max-w-[160px]">
-                                {rec.referenceLabel}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                            {rec.birthLagnaSign} · {rec.birthStar} P{rec.birthStarPada}
-                          </div>
-                        </button>
-                        <div className="flex items-center gap-1 shrink-0">
+            <div className="p-5">
+              {savedProfiles.length === 0 ? (
+                <p className="text-xs text-slate-600 dark:text-slate-400 py-2">
+                  No Natal v1 profiles generated yet. Submit birth details above to store an LLM-ready file.
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-300/50 dark:divide-white/10 max-h-80 overflow-y-auto">
+                  {savedProfiles.map(rec => {
+                    const hasCustomLabel = Boolean(rec.referenceLabel && rec.referenceLabel !== rec.profileCode);
+                    const isEditingThis = editingLabelCode === rec.profileCode;
+                    return (
+                      <div key={rec.profileCode} className="py-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
-                            onClick={() => {
-                              if (isEditingThis) {
-                                setEditingLabelCode(null);
-                              } else {
-                                setEditingLabelCode(rec.profileCode);
-                                setEditingLabelDraft(hasCustomLabel ? rec.referenceLabel : '');
-                              }
-                            }}
-                            title="Set or edit symbolic label"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800 transition cursor-pointer"
+                            onClick={() => handleLoadExistingDump(rec)}
+                            className="text-left min-w-0 flex-1 hover:text-amber-700 dark:hover:text-amber-300 transition cursor-pointer"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
+                            <div className="flex items-center gap-1.5 flex-wrap text-xs font-semibold text-slate-900 dark:text-white font-mono">
+                              <span className="text-amber-700 dark:text-amber-400">{rec.profileCode}</span>
+                              {hasCustomLabel && (
+                                <span className="font-sans px-1.5 py-0.5 rounded glass-control text-[11px] text-amber-800 dark:text-amber-200 truncate max-w-[160px]">
+                                  {rec.referenceLabel}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                              {rec.birthLagnaSign} · {rec.birthStar} P{rec.birthStarPada}
+                            </div>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRecord(rec.profileCode)}
-                            title="Delete saved dump and link"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditingThis) {
+                                  setEditingLabelCode(null);
+                                } else {
+                                  setEditingLabelCode(rec.profileCode);
+                                  setEditingLabelDraft(hasCustomLabel ? rec.referenceLabel : '');
+                                }
+                              }}
+                              title="Set or edit symbolic label"
+                              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRecord(rec.profileCode)}
+                              title="Delete saved dump and link"
+                              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-200/70 dark:hover:bg-white/10 transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
+                        {isEditingThis && (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={editingLabelDraft}
+                              onChange={e => setEditingLabelDraft(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveLabelEdit(rec.profileCode);
+                                } else if (e.key === 'Escape') {
+                                  setEditingLabelCode(null);
+                                }
+                              }}
+                              placeholder="Symbolic label (app-only)"
+                              className="flex-1 min-w-0 glass-control rounded-md px-2.5 py-1 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              disabled={isSavingLabel}
+                              onClick={() => handleSaveLabelEdit(rec.profileCode)}
+                              className="p-1.5 rounded-md glass-btn-primary text-slate-950 cursor-pointer disabled:opacity-50"
+                              title="Save label"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingLabelCode(null)}
+                              className="p-1.5 rounded-md glass-control text-slate-700 dark:text-slate-300 cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {isEditingThis && (
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            value={editingLabelDraft}
-                            onChange={e => setEditingLabelDraft(e.target.value)}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleSaveLabelEdit(rec.profileCode);
-                              } else if (e.key === 'Escape') {
-                                setEditingLabelCode(null);
-                              }
-                            }}
-                            placeholder="Symbolic label (app-only)"
-                            className="flex-1 min-w-0 bg-slate-950 border border-amber-500/50 rounded-md px-2.5 py-1 text-xs text-white focus:outline-none focus:border-amber-400"
-                            autoFocus
-                          />
-                          <button
-                            type="button"
-                            disabled={isSavingLabel}
-                            onClick={() => handleSaveLabelEdit(rec.profileCode)}
-                            className="p-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer disabled:opacity-50"
-                            title="Save label"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingLabelCode(null)}
-                            className="p-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
-                            title="Cancel"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Right Column: Generated Output Workspace */}
         <div className="xl:col-span-8 min-w-0">
           {!result ? (
-            <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-10 text-center space-y-3">
-              <Compass className="w-8 h-8 text-amber-400 mx-auto" />
-              <h3 className="text-base font-semibold text-white">Ready for Local-CPU Horoscope Calculation</h3>
-              <p className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed">
+            <div className="glass-panel rounded-2xl p-10 text-center space-y-3">
+              <Compass className="w-8 h-8 text-amber-600 dark:text-amber-400 mx-auto" />
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">Ready for Local-CPU Horoscope Calculation</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 max-w-lg mx-auto leading-relaxed">
                 Enter Date of Birth, Time of Birth, and Place of Birth on the left, then submit to compute D1, D9, all 23 Vargas (D1–D144), 6-Fold Shadbala, Ashtakavarga + Sodhya Pindas, Yogas, Jaimini, and the full Vimshottari MD/AD/PD timeline locally — saving a PII-free text file ready for any LLM.
               </p>
             </div>
           ) : (
-            <div className="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div className="glass-panel rounded-2xl overflow-hidden">
               {/* Top Output Summary + Actions */}
-              <div className="p-5 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+              <div className="glass-header-slab p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                    <span className="font-mono font-semibold text-amber-400">{result.profileCode}</span>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                    <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">{result.profileCode}</span>
                     {editingLabelCode === `header:${result.profileCode}` ? (
                       <span className="inline-flex items-center gap-1">
                         <input
@@ -552,14 +558,14 @@ export default function NatalV1Studio() {
                             }
                           }}
                           placeholder="Symbolic label"
-                          className="bg-slate-950 border border-amber-500/50 rounded px-2 py-0.5 text-xs text-white focus:outline-none focus:border-amber-400 w-44"
+                          className="glass-control rounded px-2 py-0.5 text-xs text-slate-900 dark:text-white focus:outline-none w-44"
                           autoFocus
                         />
                         <button
                           type="button"
                           disabled={isSavingLabel}
                           onClick={() => handleSaveLabelEdit(result.profileCode)}
-                          className="p-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                          className="p-1 rounded glass-btn-primary text-slate-950 cursor-pointer"
                           title="Save label"
                         >
                           <Check className="w-3 h-3" />
@@ -567,7 +573,7 @@ export default function NatalV1Studio() {
                         <button
                           type="button"
                           onClick={() => setEditingLabelCode(null)}
-                          className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                          className="p-1 rounded glass-control text-slate-700 dark:text-slate-300 cursor-pointer"
                           title="Cancel"
                         >
                           <X className="w-3 h-3" />
@@ -580,25 +586,25 @@ export default function NatalV1Studio() {
                           setEditingLabelCode(`header:${result.profileCode}`);
                           setEditingLabelDraft(result.referenceLabel || '');
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-200 cursor-pointer transition"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded glass-control hover:brightness-105 text-[11px] text-amber-800 dark:text-amber-200 cursor-pointer transition"
                         title="Mark or edit symbolic label (stored locally, never sent to LLM)"
                       >
-                        <Tag className="w-3 h-3 text-amber-400" />
+                        <Tag className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                         <span>{result.referenceLabel ? result.referenceLabel : 'Add Symbolic Label'}</span>
-                        <Edit3 className="w-2.5 h-2.5 text-slate-400" />
+                        <Edit3 className="w-2.5 h-2.5 text-slate-500 dark:text-slate-400" />
                       </button>
                     )}
                     <span aria-hidden="true">·</span>
                     <span className="font-mono truncate">{result.dumpFileRelativePath}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-emerald-400 font-medium">PII Stripped (Safe for LLM)</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">PII Stripped (Safe for LLM)</span>
                   </div>
                   {result.chart && (
-                    <div className="text-xs text-slate-300">
+                    <div className="text-xs text-slate-700 dark:text-slate-300">
                       Lagna: {result.chart.ephemeris.lagna.signName} {result.chart.ephemeris.lagna.degShortStr}
-                      <span className="mx-2 text-slate-600">|</span>
+                      <span className="mx-2 text-slate-400 dark:text-slate-600">|</span>
                       Moon: {result.chart.ephemeris.planets['Moon'].signName} ({result.chart.ephemeris.planets['Moon'].nakshatra} P{result.chart.ephemeris.planets['Moon'].pada})
-                      <span className="mx-2 text-slate-600">|</span>
+                      <span className="mx-2 text-slate-400 dark:text-slate-600">|</span>
                       Dasha: {result.chart.dashaBalance.startingMdLord} ({result.chart.dashaBalance.balanceYears}y {result.chart.dashaBalance.balanceMonths}m {result.chart.dashaBalance.balanceDays}d)
                     </div>
                   )}
@@ -608,34 +614,34 @@ export default function NatalV1Studio() {
                   <button
                     type="button"
                     onClick={() => handleCopy(result.dumpText, 'dump')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white border border-slate-700 transition cursor-pointer whitespace-nowrap shrink-0"
+                    className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-900 dark:text-white hover:brightness-105 transition cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {copiedKey === 'dump' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-400" />}
+                    {copiedKey === 'dump' ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />}
                     <span>{copiedKey === 'dump' ? 'Copied' : 'Copy LLM Dump'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleDownloadTxt(`${result.profileCode}_natal_v1.txt`, result.dumpText)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-white border border-slate-700 transition cursor-pointer whitespace-nowrap shrink-0"
+                    className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-900 dark:text-white hover:brightness-105 transition cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-3.5 h-3.5 text-amber-400" />
+                    <Download className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                     <span>Download .txt</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleCopy(`${window.location.origin}${endpointPath}`, 'url')}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition cursor-pointer whitespace-nowrap shrink-0"
+                    className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-slate-200 hover:brightness-105 transition cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {copiedKey === 'url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <FileText className="w-3.5 h-3.5 text-slate-400" />}
+                    {copiedKey === 'url' ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />}
                     <span>{copiedKey === 'url' ? 'Copied URL' : 'Copy Endpoint'}</span>
                   </button>
                 </div>
               </div>
 
               {/* Segmented Viewer Navigation */}
-              <div className="px-5 py-3 border-b border-slate-800 bg-slate-950/50 flex flex-wrap items-center gap-1.5">
+              <div className="px-5 py-3 border-b border-slate-300/60 dark:border-white/10 glass-subpanel flex flex-wrap items-center gap-1.5">
                 {[
                   { id: 'd1_verify', label: 'D1 Chart & Verification', enabled: Boolean(result.chart) },
                   { id: 'all_south', label: 'All 23 South Indian Charts', enabled: Boolean(result.chart) },
@@ -651,8 +657,8 @@ export default function NatalV1Studio() {
                     onClick={() => setActiveTab(t.id as OutputTab)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                       activeTab === t.id
-                        ? 'bg-amber-500 text-slate-950 font-semibold'
-                        : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        ? 'glass-btn-primary text-slate-950 font-semibold'
+                        : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/40 dark:hover:bg-white/10'
                     }`}
                   >
                     {t.label}
@@ -677,14 +683,14 @@ export default function NatalV1Studio() {
                 {activeTab === 'all_south' && result.chart && (
                   <div className="space-y-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 p-1 rounded-lg">
+                      <div className="glass-segmented flex items-center gap-1.5 p-1 rounded-xl">
                         <button
                           type="button"
                           onClick={() => setVargaViewMode('all_grid')}
-                          className={`px-3 py-1 rounded text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                             vargaViewMode === 'all_grid'
-                              ? 'bg-amber-500 text-slate-950 font-semibold'
-                              : 'text-slate-300 hover:text-white'
+                              ? 'glass-btn-primary text-slate-950 font-semibold'
+                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           All {result.chart.vargaOrder.length} Charts Grid
@@ -692,10 +698,10 @@ export default function NatalV1Studio() {
                         <button
                           type="button"
                           onClick={() => setVargaViewMode('single')}
-                          className={`px-3 py-1 rounded text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                             vargaViewMode === 'single'
-                              ? 'bg-amber-500 text-slate-950 font-semibold'
-                              : 'text-slate-300 hover:text-white'
+                              ? 'glass-btn-primary text-slate-950 font-semibold'
+                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                           }`}
                         >
                           Single Chart Inspector
@@ -709,10 +715,10 @@ export default function NatalV1Studio() {
                               key={code}
                               type="button"
                               onClick={() => setSelectedVargaCode(code)}
-                              className={`px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer whitespace-nowrap ${
+                              className={`px-2.5 py-1 rounded-lg text-xs font-mono transition cursor-pointer whitespace-nowrap ${
                                 selectedVargaCode === code
-                                  ? 'bg-amber-500 text-slate-950 font-semibold'
-                                  : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-600'
+                                  ? 'glass-btn-primary text-slate-950 font-semibold'
+                                  : 'glass-control text-slate-700 dark:text-slate-300 hover:brightness-105'
                               }`}
                             >
                               {code}
@@ -755,21 +761,21 @@ export default function NatalV1Studio() {
                               profileCode={result.profileCode}
                               symbolicLabel={result.referenceLabel}
                             />
-                            <div className="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl p-4">
+                            <div className="glass-table-wrap overflow-x-auto rounded-xl">
                               <table className="w-full text-xs text-left border-collapse">
-                                <thead>
-                                  <tr className="border-b border-slate-800 text-slate-400">
-                                    <th className="py-2 pr-3 font-medium">House</th>
-                                    <th className="py-2 pr-3 font-medium">Sign</th>
-                                    <th className="py-2 font-medium">Placed Bodies & Varga Degrees</th>
+                                <thead className="glass-thead text-slate-700 dark:text-slate-300">
+                                  <tr>
+                                    <th className="py-2.5 px-3 font-bold">House</th>
+                                    <th className="py-2.5 px-3 font-bold">Sign</th>
+                                    <th className="py-2.5 px-3 font-bold">Placed Bodies &amp; Varga Degrees</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-800/60">
+                                <tbody className="glass-tbody">
                                   {vc.houses.map(h => (
-                                    <tr key={h.house} className="hover:bg-slate-800/30">
-                                      <td className="py-2 pr-3 font-mono tabular-nums text-amber-400">H{h.house}</td>
-                                      <td className="py-2 pr-3 text-slate-200 whitespace-nowrap">{h.signName}</td>
-                                      <td className="py-2 font-mono tabular-nums text-slate-300">
+                                    <tr key={h.house}>
+                                      <td className="py-2 px-3 font-mono tabular-nums text-amber-700 dark:text-amber-400">H{h.house}</td>
+                                      <td className="py-2 px-3 text-slate-900 dark:text-slate-200 whitespace-nowrap">{h.signName}</td>
+                                      <td className="py-2 px-3 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                                         {h.bodies.length === 0
                                           ? '—'
                                           : h.bodies.map(b => `${b.body}${b.isRetrograde ? '(R)' : ''} ${b.degStr}`).join(' · ')}
@@ -788,51 +794,51 @@ export default function NatalV1Studio() {
 
                 {activeTab === 'dump' && (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between text-xs text-slate-400">
-                      <span>Endpoint: <code className="font-mono text-slate-200">{endpointPath}</code></span>
+                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+                      <span>Endpoint: <code className="font-mono text-slate-900 dark:text-slate-200">{endpointPath}</code></span>
                       <span className="font-mono tabular-nums">{result.dumpText.split('\n').length} lines · {result.dumpText.length.toLocaleString()} chars</span>
                     </div>
-                    <pre className="bg-slate-950 border border-slate-800 rounded-lg p-4 text-xs font-mono text-slate-200 overflow-x-auto max-h-[680px] overflow-y-auto leading-relaxed whitespace-pre">
+                    <pre className="glass-subpanel rounded-xl p-4 text-xs font-mono text-slate-800 dark:text-slate-200 overflow-x-auto max-h-[680px] overflow-y-auto leading-relaxed whitespace-pre">
                       {result.dumpText}
                     </pre>
                   </div>
                 )}
 
                 {activeTab === 'shadbala' && result.chart && (
-                  <div className="overflow-x-auto">
+                  <div className="glass-table-wrap overflow-x-auto rounded-xl">
                     <table className="w-full text-xs text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-800 text-slate-400">
-                          <th className="py-2 pr-3 font-medium">Planet</th>
-                          <th className="py-2 px-2 text-right font-medium">Ratio</th>
-                          <th className="py-2 px-2 text-right font-medium">Total / Req</th>
-                          <th className="py-2 px-2 text-right font-medium">Sthana</th>
-                          <th className="py-2 px-2 text-right font-medium">Dig</th>
-                          <th className="py-2 px-2 text-right font-medium">Kaala</th>
-                          <th className="py-2 px-2 text-right font-medium">Cheshta</th>
-                          <th className="py-2 px-2 text-right font-medium">Naisargika</th>
-                          <th className="py-2 px-2 text-right font-medium">Drik</th>
-                          <th className="py-2 pl-2 text-right font-medium">Vimsopaka (16)</th>
+                      <thead className="glass-thead text-slate-700 dark:text-slate-300">
+                        <tr>
+                          <th className="py-2.5 px-3 font-bold">Planet</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Ratio</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Total / Req</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Sthana</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Dig</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Kaala</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Cheshta</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Naisargika</th>
+                          <th className="py-2.5 px-2 text-right font-bold">Drik</th>
+                          <th className="py-2.5 px-3 text-right font-bold">Vimsopaka (16)</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/60 font-mono tabular-nums">
+                      <tbody className="glass-tbody font-mono tabular-nums">
                         {result.chart.shadbala.map(s => (
-                          <tr key={s.planet} className="hover:bg-slate-800/30">
-                            <td className="py-2.5 pr-3 font-sans font-semibold text-white">
+                          <tr key={s.planet}>
+                            <td className="py-2.5 px-3 font-sans font-semibold text-slate-900 dark:text-white">
                               {s.planet}
-                              <span className={`ml-2 text-[11px] ${s.status === 'Strong' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                              <span className={`ml-2 text-[11px] ${s.status === 'Strong' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
                                 {s.status}
                               </span>
                             </td>
-                            <td className="py-2.5 px-2 text-right text-amber-300">{s.ratio.toFixed(2)}</td>
-                            <td className="py-2.5 px-2 text-right text-slate-200">{s.total.toFixed(1)} / {s.required}</td>
-                            <td className="py-2.5 px-2 text-right text-slate-300">{s.sthana.toFixed(1)}</td>
-                            <td className="py-2.5 px-2 text-right text-slate-300">{s.dig.toFixed(1)}</td>
-                            <td className="py-2.5 px-2 text-right text-slate-300">{s.kaala.toFixed(1)}</td>
-                            <td className="py-2.5 px-2 text-right text-slate-300">{s.cheshta.toFixed(1)}</td>
-                            <td className="py-2.5 px-2 text-right text-slate-300">{s.naisargika.toFixed(1)}</td>
-                            <td className="py-2.5 px-2 text-right text-slate-300">{s.drik.toFixed(1)}</td>
-                            <td className="py-2.5 pl-2 text-right text-slate-200">{s.shodashavargaVimsopaka} ({s.shodashavargaAmsa})</td>
+                            <td className="py-2.5 px-2 text-right text-amber-700 dark:text-amber-300">{s.ratio.toFixed(2)}</td>
+                            <td className="py-2.5 px-2 text-right text-slate-900 dark:text-slate-200">{s.total.toFixed(1)} / {s.required}</td>
+                            <td className="py-2.5 px-2 text-right text-slate-700 dark:text-slate-300">{s.sthana.toFixed(1)}</td>
+                            <td className="py-2.5 px-2 text-right text-slate-700 dark:text-slate-300">{s.dig.toFixed(1)}</td>
+                            <td className="py-2.5 px-2 text-right text-slate-700 dark:text-slate-300">{s.kaala.toFixed(1)}</td>
+                            <td className="py-2.5 px-2 text-right text-slate-700 dark:text-slate-300">{s.cheshta.toFixed(1)}</td>
+                            <td className="py-2.5 px-2 text-right text-slate-700 dark:text-slate-300">{s.naisargika.toFixed(1)}</td>
+                            <td className="py-2.5 px-2 text-right text-slate-700 dark:text-slate-300">{s.drik.toFixed(1)}</td>
+                            <td className="py-2.5 px-3 text-right text-slate-900 dark:text-slate-200">{s.shodashavargaVimsopaka} ({s.shodashavargaAmsa})</td>
                           </tr>
                         ))}
                       </tbody>
@@ -842,72 +848,72 @@ export default function NatalV1Studio() {
 
                 {activeTab === 'ashtakavarga' && result.chart && (
                   <div className="space-y-6">
-                    <div className="overflow-x-auto">
+                    <div className="glass-table-wrap overflow-x-auto rounded-xl">
                       <table className="w-full text-xs text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-slate-800 text-slate-400">
-                            <th className="py-2 pr-3 font-medium">Table</th>
+                        <thead className="glass-thead text-slate-700 dark:text-slate-300">
+                          <tr>
+                            <th className="py-2.5 px-3 font-bold">Table</th>
                             {Array.from({ length: 12 }, (_, i) => i + 1).map(h => (
-                              <th key={h} className="py-2 px-1.5 text-right font-mono font-medium">L{h}</th>
+                              <th key={h} className="py-2.5 px-1.5 text-right font-mono font-bold">L{h}</th>
                             ))}
-                            <th className="py-2 pl-2 text-right font-medium">Sum</th>
+                            <th className="py-2.5 px-3 text-right font-bold">Sum</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-800/60 font-mono tabular-nums">
+                        <tbody className="glass-tbody font-mono tabular-nums">
                           {['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'].map(pl => (
-                            <tr key={pl} className="hover:bg-slate-800/30">
-                              <td className="py-2 pr-3 font-sans font-medium text-slate-200">BAV {pl}</td>
+                            <tr key={pl}>
+                              <td className="py-2 px-3 font-sans font-medium text-slate-900 dark:text-slate-200">BAV {pl}</td>
                               {Array.from({ length: 12 }, (_, i) => {
                                 const sIdx = ((result.chart!.ephemeris.lagna.signIndex + i) % 12) + 1;
                                 return (
-                                  <td key={i} className="py-2 px-1.5 text-right text-slate-300">
+                                  <td key={i} className="py-2 px-1.5 text-right text-slate-700 dark:text-slate-300">
                                     {result.chart!.ashtakavarga.bavByPlanet[pl][sIdx]}
                                   </td>
                                 );
                               })}
-                              <td className="py-2 pl-2 text-right text-amber-300">
+                              <td className="py-2 px-3 text-right text-amber-700 dark:text-amber-300">
                                 {result.chart!.ashtakavarga.bavTotals[pl]}
                               </td>
                             </tr>
                           ))}
-                          <tr className="bg-slate-950/60 font-semibold">
-                            <td className="py-2 pr-3 font-sans text-white">SAV Total</td>
+                          <tr className="bg-amber-500/10 font-semibold">
+                            <td className="py-2.5 px-3 font-sans text-slate-900 dark:text-white">SAV Total</td>
                             {Array.from({ length: 12 }, (_, i) => {
                               const sIdx = ((result.chart!.ephemeris.lagna.signIndex + i) % 12) + 1;
                               const val = result.chart!.ashtakavarga.savBySign[sIdx];
                               return (
-                                <td key={i} className={`py-2 px-1.5 text-right ${val >= 28 ? 'text-emerald-400' : val < 25 ? 'text-amber-400' : 'text-slate-200'}`}>
+                                <td key={i} className={`py-2.5 px-1.5 text-right ${val >= 28 ? 'text-emerald-700 dark:text-emerald-400' : val < 25 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-900 dark:text-slate-200'}`}>
                                   {val}
                                 </td>
                               );
                             })}
-                            <td className="py-2 pl-2 text-right text-white">{result.chart.ashtakavarga.savTotal}</td>
+                            <td className="py-2.5 px-3 text-right text-slate-900 dark:text-white">{result.chart.ashtakavarga.savTotal}</td>
                           </tr>
                         </tbody>
                       </table>
                     </div>
 
                     <div>
-                      <h4 className="text-xs font-semibold text-white mb-2">Sodhya Pindas (Trikona + Ekadhipatya Reduced)</h4>
-                      <div className="overflow-x-auto">
+                      <h4 className="text-xs font-semibold text-slate-900 dark:text-white mb-2">Sodhya Pindas (Trikona + Ekadhipatya Reduced)</h4>
+                      <div className="glass-table-wrap overflow-x-auto rounded-xl">
                         <table className="w-full text-xs text-left border-collapse">
-                          <thead>
-                            <tr className="border-b border-slate-800 text-slate-400">
-                              <th className="py-2 pr-3 font-medium">Planet</th>
-                              <th className="py-2 px-2 text-right font-medium">Rasi Pinda</th>
-                              <th className="py-2 px-2 text-right font-medium">Graha Pinda</th>
-                              <th className="py-2 px-2 text-right font-medium">Sodhya Pinda</th>
-                              <th className="py-2 pl-2 text-right font-medium">Strength %</th>
+                          <thead className="glass-thead text-slate-700 dark:text-slate-300">
+                            <tr>
+                              <th className="py-2.5 px-3 font-bold">Planet</th>
+                              <th className="py-2.5 px-2 text-right font-bold">Rasi Pinda</th>
+                              <th className="py-2.5 px-2 text-right font-bold">Graha Pinda</th>
+                              <th className="py-2.5 px-2 text-right font-bold">Sodhya Pinda</th>
+                              <th className="py-2.5 px-3 text-right font-bold">Strength %</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-800/60 font-mono tabular-nums">
+                          <tbody className="glass-tbody font-mono tabular-nums">
                             {result.chart.ashtakavarga.sodhyaPindas.map(sp => (
                               <tr key={sp.planet}>
-                                <td className="py-2 pr-3 font-sans text-slate-200">{sp.planet}</td>
-                                <td className="py-2 px-2 text-right text-slate-300">{sp.rasiPinda}</td>
-                                <td className="py-2 px-2 text-right text-slate-300">{sp.grahaPinda}</td>
-                                <td className="py-2 px-2 text-right text-amber-300">{sp.sodhyaPinda}</td>
-                                <td className="py-2 pl-2 text-right text-slate-200">{sp.pct}%</td>
+                                <td className="py-2 px-3 font-sans text-slate-900 dark:text-slate-200">{sp.planet}</td>
+                                <td className="py-2 px-2 text-right text-slate-700 dark:text-slate-300">{sp.rasiPinda}</td>
+                                <td className="py-2 px-2 text-right text-slate-700 dark:text-slate-300">{sp.grahaPinda}</td>
+                                <td className="py-2 px-2 text-right text-amber-700 dark:text-amber-300">{sp.sodhyaPinda}</td>
+                                <td className="py-2 px-3 text-right text-slate-900 dark:text-slate-200">{sp.pct}%</td>
                               </tr>
                             ))}
                           </tbody>
@@ -920,54 +926,54 @@ export default function NatalV1Studio() {
                 {activeTab === 'yogas_dasha' && result.chart && (
                   <div className="space-y-5 text-xs">
                     <div className="space-y-2">
-                      <h4 className="text-sm font-semibold text-white">Yogas & Doshas</h4>
-                      <div className="space-y-1 text-slate-300">
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Yogas &amp; Doshas</h4>
+                      <div className="space-y-1 text-slate-700 dark:text-slate-300">
                         {result.chart.rajaYogas.map((ry, i) => (
-                          <div key={i}><span className="text-amber-300 font-medium">{ry.name}:</span> {ry.condition}</div>
+                          <div key={i}><span className="text-amber-700 dark:text-amber-300 font-medium">{ry.name}:</span> {ry.condition}</div>
                         ))}
                         {result.chart.generalYogas.map((gy, i) => (
-                          <div key={i}><span className="text-emerald-400 font-medium">{gy.name}:</span> {gy.condition}</div>
+                          <div key={i}><span className="text-emerald-700 dark:text-emerald-400 font-medium">{gy.name}:</span> {gy.condition}</div>
                         ))}
                         {result.chart.doshas.map((d, i) => (
-                          <div key={i}><span className="text-red-300 font-medium">{d.name} ({d.status}):</span> {d.reasons.join('; ')}</div>
+                          <div key={i}><span className="text-red-700 dark:text-red-300 font-medium">{d.name} ({d.status}):</span> {d.reasons.join('; ')}</div>
                         ))}
                       </div>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-800 space-y-2">
-                      <h4 className="text-sm font-semibold text-white">Jaimini & Special Lagnas</h4>
-                      <div className="font-mono text-slate-300 leading-relaxed">
+                    <div className="pt-4 border-t border-slate-300/60 dark:border-white/10 space-y-2">
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Jaimini &amp; Special Lagnas</h4>
+                      <div className="font-mono text-slate-700 dark:text-slate-300 leading-relaxed">
                         {result.chart.jaiminiKarakas.map(k => `${k.rank}:${k.planet}(${k.degStr}, L${k.hL})`).join(' · ')}
                       </div>
-                      <div className="font-mono text-slate-400">
+                      <div className="font-mono text-slate-600 dark:text-slate-400">
                         Karakamsa: {result.chart.karakamsa.signName} (L{result.chart.karakamsa.hL} / D9 H{result.chart.karakamsa.hD9})
                       </div>
-                      <div className="font-mono text-slate-400">
+                      <div className="font-mono text-slate-600 dark:text-slate-400">
                         Arudhas: {result.chart.arudhas.map(a => `${a.label}=${a.signName}(L${a.hL})`).join(' · ')}
                       </div>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-800 space-y-2">
-                      <h4 className="text-sm font-semibold text-white">Mahadasha Timeline Summary</h4>
-                      <div className="overflow-x-auto">
+                    <div className="pt-4 border-t border-slate-300/60 dark:border-white/10 space-y-2">
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Mahadasha Timeline Summary</h4>
+                      <div className="glass-table-wrap overflow-x-auto rounded-xl">
                         <table className="w-full text-xs text-left border-collapse">
-                          <thead>
-                            <tr className="border-b border-slate-800 text-slate-400">
-                              <th className="py-1.5 pr-3 font-medium">MD #</th>
-                              <th className="py-1.5 pr-3 font-medium">Lord</th>
-                              <th className="py-1.5 pr-3 font-medium">Period</th>
-                              <th className="py-1.5 text-right font-medium">Days</th>
+                          <thead className="glass-thead text-slate-700 dark:text-slate-300">
+                            <tr>
+                              <th className="py-2 px-3 font-bold">MD #</th>
+                              <th className="py-2 px-3 font-bold">Lord</th>
+                              <th className="py-2 px-3 font-bold">Period</th>
+                              <th className="py-2 px-3 text-right font-bold">Days</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-800/60 font-mono tabular-nums">
+                          <tbody className="glass-tbody font-mono tabular-nums">
                             {result.chart.dashaTimeline.map(md => (
                               <tr key={md.index}>
-                                <td className="py-1.5 pr-3 text-slate-400">#{md.index}</td>
-                                <td className="py-1.5 pr-3 font-sans text-white">{md.mdLord}</td>
-                                <td className="py-1.5 pr-3 text-slate-300">
+                                <td className="py-2 px-3 text-slate-500 dark:text-slate-400">#{md.index}</td>
+                                <td className="py-2 px-3 font-sans text-slate-900 dark:text-white">{md.mdLord}</td>
+                                <td className="py-2 px-3 text-slate-700 dark:text-slate-300">
                                   {redactBirthBoundary && md.index === 1 ? '[BIRTH_ORIGIN]' : md.startDate} .. {md.endDate}
                                 </td>
-                                <td className="py-1.5 text-right text-slate-400">{md.totalDays}d</td>
+                                <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-400">{md.totalDays}d</td>
                               </tr>
                             ))}
                           </tbody>

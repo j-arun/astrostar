@@ -139,16 +139,16 @@ export const MONTH_NAMES = [
  * Standard Vedic Planet Symbols & Short Codes
  */
 export const PLANET_ICONS: Record<string, { symbol: string; short: string; color: string }> = {
-  Sun: { symbol: '☉', short: 'Su', color: 'text-amber-400' },
-  Moon: { symbol: '☽', short: 'Mo', color: 'text-sky-300' },
-  Mars: { symbol: '♂', short: 'Ma', color: 'text-rose-400' },
-  Mercury: { symbol: '☿', short: 'Me', color: 'text-emerald-400' },
-  Jupiter: { symbol: '♃', short: 'Ju', color: 'text-yellow-300' },
-  Venus: { symbol: '♀', short: 'Ve', color: 'text-pink-300' },
-  Saturn: { symbol: '♄', short: 'Sa', color: 'text-indigo-400' },
-  Rahu: { symbol: '☊', short: 'Ra', color: 'text-purple-400' },
-  Ketu: { symbol: '☋', short: 'Ke', color: 'text-violet-400' },
-  Lagna: { symbol: 'Asc', short: 'Lag', color: 'text-cyan-300' },
+  Sun: { symbol: '☉', short: 'Su', color: 'text-amber-700 dark:text-amber-400' },
+  Moon: { symbol: '☽', short: 'Mo', color: 'text-sky-700 dark:text-sky-300' },
+  Mars: { symbol: '♂', short: 'Ma', color: 'text-rose-700 dark:text-rose-400' },
+  Mercury: { symbol: '☿', short: 'Me', color: 'text-emerald-700 dark:text-emerald-400' },
+  Jupiter: { symbol: '♃', short: 'Ju', color: 'text-yellow-700 dark:text-yellow-300' },
+  Venus: { symbol: '♀', short: 'Ve', color: 'text-pink-700 dark:text-pink-300' },
+  Saturn: { symbol: '♄', short: 'Sa', color: 'text-indigo-700 dark:text-indigo-400' },
+  Rahu: { symbol: '☊', short: 'Ra', color: 'text-purple-700 dark:text-purple-400' },
+  Ketu: { symbol: '☋', short: 'Ke', color: 'text-violet-700 dark:text-violet-400' },
+  Lagna: { symbol: 'Asc', short: 'Lag', color: 'text-cyan-700 dark:text-cyan-300' },
 };
 
 /**
@@ -1286,18 +1286,18 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
   return (
     <div className="space-y-5" onClick={() => setActiveRaycast(null)}>
       {/* Quick Section View Controls for Monthly View (Breathing Space & Focus Mode) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950/80 border border-slate-800/80 px-4 py-2.5 rounded-xl text-xs">
+      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-slate-400 font-semibold flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-amber-400" />
+          <span className="text-slate-600 dark:text-slate-400 font-semibold flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
             <span>Monthly View Sections:</span>
           </span>
           <button
             onClick={() => setExpandTimelineControls(!expandTimelineControls)}
             className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
               expandTimelineControls
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/40 font-bold shadow-sm'
+                : 'glass-control text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
             }`}
           >
             <span>1. Timeline Controls</span>
@@ -1307,8 +1307,8 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             onClick={() => setExpandTransitChart(!expandTransitChart)}
             className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
               expandTransitChart
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                ? 'bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40 font-bold shadow-sm'
+                : 'glass-control text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
             }`}
           >
             <span>2. 4x4 Transit Chart</span>
@@ -1318,8 +1318,8 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             onClick={() => setExpandEventEngine(!expandEventEngine)}
             className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
               expandEventEngine
-                ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                ? 'bg-purple-500/15 text-purple-800 dark:text-purple-300 border border-purple-500/40 font-bold shadow-sm'
+                : 'glass-control text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
             }`}
           >
             <span>3. Event Manufacturing Engine</span>
@@ -1329,13 +1329,13 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
         <div className="flex items-center gap-2">
           {/* Dedicated View Mode Switcher */}
-          <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
+          <div className="glass-segmented flex items-center gap-1 p-1 rounded-xl">
             <button
               onClick={() => setViewMode('grid')}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
                 viewMode === 'grid'
-                  ? 'bg-amber-500 text-slate-950 shadow font-extrabold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'glass-btn-primary text-slate-950 shadow font-extrabold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
               }`}
               title="Show 4x4 South Indian Matrix Grid"
             >
@@ -1344,10 +1344,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             </button>
             <button
               onClick={() => handleOpenMonthlyReport()}
-              className={`px-2.5 py-1 rounded-md text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
                 viewMode === 'report'
-                  ? 'bg-amber-500 text-slate-950 shadow font-extrabold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'glass-btn-primary text-slate-950 shadow font-extrabold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
               }`}
               title="Show Comprehensive Full-Page Predictions Report"
             >
@@ -1355,63 +1355,61 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
               <span>Predictions Report</span>
             </button>
           </div>
-
-
         </div>
       </div>
 
       {/* ========================================================================= */}
       {/* SECTION 1: TIMELINE CONTROLLER & BI-DIRECTIONAL DATE SCRUBBER */}
       {/* ========================================================================= */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl transition-all">
+      <div className="glass-panel rounded-2xl overflow-hidden transition-all">
         <div
           onClick={() => setExpandTimelineControls(!expandTimelineControls)}
-          className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer hover:bg-slate-800/40 border-b border-slate-800/80 select-none"
+          className="glass-header-slab p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer border-b border-slate-300/60 dark:border-white/10 select-none"
         >
           {/* Header Title & Era Indicator */}
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 font-bold shadow-inner">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-700 dark:text-amber-400 font-bold shadow-inner">
               <CalendarDays className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
                   1. Monthly View &amp; Timeline Controls
                 </h2>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
                     isCurrentMonth
-                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                      ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-400 border-emerald-500/35'
                       : isPast
-                      ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                      : 'bg-purple-500/10 text-purple-400 border-purple-500/30'
+                      ? 'bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/35'
+                      : 'bg-purple-500/15 text-purple-800 dark:text-purple-400 border-purple-500/35'
                   }`}
                 >
                   {isCurrentMonth ? '● Current Active Month' : isPast ? '⏪ Historical Backtest' : '⏩ Future Projection'}
                 </span>
                 {!expandTimelineControls && (
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
                     {MONTH_NAMES[selectedMonth]} {selectedDay}, {selectedYear}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
-                <span>Native: <strong className="text-amber-300">{activeProfile.person_name}</strong> ({activeProfile.person_id})</span>
-                <span className="text-slate-600">&bull;</span>
-                <span>Lagna: <strong className="text-amber-400">{activeProfile.birth_lagna.split(' ')[0]} (H1)</strong></span>
-                <span className="text-slate-600">&bull;</span>
-                <span>Moon Sign: <strong className="text-sky-300">{activeProfile.birth_rashi.split(' ')[0]}</strong></span>
-                <span className="text-slate-600">&bull;</span>
-                <span>Star: <strong className="text-emerald-300">{activeProfile.birth_star.split(' ')[0]}</strong></span>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span>Native: <strong className="text-amber-800 dark:text-amber-300">{activeProfile.person_name}</strong> ({activeProfile.person_id})</span>
+                <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+                <span>Lagna: <strong className="text-amber-800 dark:text-amber-400">{activeProfile.birth_lagna.split(' ')[0]} (H1)</strong></span>
+                <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+                <span>Moon Sign: <strong className="text-sky-800 dark:text-sky-300">{activeProfile.birth_rashi.split(' ')[0]}</strong></span>
+                <span className="text-slate-400 dark:text-slate-600">&bull;</span>
+                <span>Star: <strong className="text-emerald-800 dark:text-emerald-300">{activeProfile.birth_star.split(' ')[0]}</strong></span>
               </p>
             </div>
           </div>
 
           {/* Menu Controls: Multi-LLM Selector, PD Micro-Focus Slider, Jump to Today & Chevron */}
-          <div className="flex flex-wrap items-center gap-3" onClick={(e) => e.stopPropagation()}>
+          <div className="flex flex-wrap items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
             {/* Multi-LLM Provider Selector (SRS Component 4) */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 shadow-inner">
-              <Bot className="w-3.5 h-3.5 text-amber-400" />
+            <div className="glass-control flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl">
+              <Bot className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
               <select
                 value={selectedLlmProvider}
                 onChange={(e) => {
@@ -1419,22 +1417,22 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                   setSelectedLlmProvider(newProv);
                   localStorage.setItem('astro_llm_provider', newProv);
                 }}
-                className="bg-transparent text-[11px] font-semibold text-slate-200 focus:outline-none cursor-pointer pr-1"
+                className="bg-transparent text-[11px] font-semibold text-slate-900 dark:text-slate-100 focus:outline-none cursor-pointer pr-1"
                 title="Select Multi-LLM Reasoning Engine Provider"
               >
-                <option value="local_qwen" className="bg-slate-900 text-white">
+                <option value="local_qwen" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {LLM_PROVIDERS.local_qwen.badgeLabel}
                 </option>
-                <option value="gemini_pro" className="bg-slate-900 text-white">
+                <option value="gemini_pro" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {LLM_PROVIDERS.gemini_pro.badgeLabel}
                 </option>
-                <option value="claude_sonnet" className="bg-slate-900 text-white">
+                <option value="claude_sonnet" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {LLM_PROVIDERS.claude_sonnet.badgeLabel}
                 </option>
-                <option value="claude_haiku" className="bg-slate-900 text-white">
+                <option value="claude_haiku" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {LLM_PROVIDERS.claude_haiku.badgeLabel}
                 </option>
-                <option value="claude_fable" className="bg-slate-900 text-white">
+                <option value="claude_fable" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {LLM_PROVIDERS.claude_fable.badgeLabel}
                 </option>
               </select>
@@ -1442,8 +1440,8 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
             {/* Quick Gemini Key Bar when Gemini Pro is selected */}
             {selectedLlmProvider === 'gemini_pro' && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-950 border border-purple-500/40 text-[11px] shadow-inner">
-                <Key className="w-3 h-3 text-amber-400" />
+              <div className="glass-control flex items-center gap-1.5 px-2.5 py-1 rounded-xl border-purple-500/40 text-[11px]">
+                <Key className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                 <input
                   type="password"
                   value={geminiKeyInput}
@@ -1453,7 +1451,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                     localStorage.setItem('astro_gemini_api_key', val);
                   }}
                   placeholder="Paste Gemini API Key..."
-                  className="bg-transparent text-amber-200 w-32 focus:outline-none font-mono text-[10px] placeholder:text-slate-600"
+                  className="bg-transparent text-amber-900 dark:text-amber-200 w-32 focus:outline-none font-mono text-[10px] placeholder:text-slate-400 dark:placeholder:text-slate-600"
                   title="Enter your Google Gemini API Key from aistudio.google.com/apikey"
                 />
                 <button
@@ -1468,10 +1466,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 </button>
                 {geminiTestFeedback && (
                   <span
-                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${
                       geminiTestFeedback.success
-                        ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-rose-950 text-rose-300 border border-rose-500/30'
+                        ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35'
+                        : 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/35'
                     }`}
                     title={geminiTestFeedback.message}
                   >
@@ -1484,7 +1482,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             {/* BUTTON 1: SEND PROMPT TO LLM (Primary Single Execution Button) */}
             <button
               onClick={() => handleOpenMonthlyReport(selectedLlmProvider, true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-extrabold transition shadow-md shadow-amber-500/20 text-xs cursor-pointer active:scale-95"
+              className="glass-btn-primary flex items-center gap-2 px-4 py-2 rounded-xl text-slate-950 font-extrabold transition text-xs cursor-pointer active:scale-95"
               title={`Send prompt to LLM for ${MONTH_NAMES[selectedMonth]} ${selectedYear} using ${LLM_PROVIDERS[selectedLlmProvider].name}`}
             >
               <Sparkles className="w-4 h-4 fill-current" />
@@ -1495,25 +1493,25 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             <button
               type="button"
               onClick={() => setIsBatchModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-500/40 font-bold transition text-xs cursor-pointer active:scale-95"
+              className="glass-control flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-800 dark:text-indigo-200 border-indigo-500/40 font-bold transition text-xs cursor-pointer active:scale-95"
               title={`Schedule headless offline 14B batch (${MONTH_NAMES[selectedMonth]} ${selectedYear}) via npm server command prompt`}
             >
-              <Cpu className="w-3.5 h-3.5 text-indigo-300" />
+              <Cpu className="w-3.5 h-3.5 text-indigo-700 dark:text-indigo-300" />
               <span>Schedule 14B Batch</span>
             </button>
 
             {/* BUTTON 3: ORIGINAL SOURCE MASTER + 6 DOMAIN PROMPT LAUNCHER */}
-            <div className="flex items-center rounded-xl bg-slate-950 border border-emerald-500/40 overflow-hidden">
+            <div className="glass-control flex items-center rounded-xl border-emerald-500/40 overflow-hidden p-0">
               <button
                 type="button"
                 onClick={() => {
                   setOriginalSourceInitialDomain('master');
                   setIsOriginalSourceModalOpen(true);
                 }}
-                className="flex items-center gap-1.5 px-3 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-bold transition text-xs cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 font-bold transition text-xs cursor-pointer"
                 title={`Master Prompt (D1 + D9 Base) for ${MONTH_NAMES[selectedMonth]} ${selectedYear}`}
               >
-                <Activity className="w-3.5 h-3.5 text-emerald-300" />
+                <Activity className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
                 <span>Master</span>
               </button>
               {(['career', 'finance', 'love', 'family', 'health', 'litigation'] as OriginalSourceDomain[]).map((dom) => (
@@ -1524,7 +1522,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                     setOriginalSourceInitialDomain(dom);
                     setIsOriginalSourceModalOpen(true);
                   }}
-                  className="px-2.5 py-2 border-l border-slate-800 hover:bg-emerald-500/20 text-slate-300 hover:text-emerald-200 font-semibold transition text-xs capitalize cursor-pointer"
+                  className="px-2.5 py-2 border-l border-slate-300/60 dark:border-white/10 hover:bg-emerald-500/20 text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-emerald-200 font-semibold transition text-xs capitalize cursor-pointer"
                   title={`Open ${dom.toUpperCase()} prompt (Master + ${dom} Sub-Prompt) for ${MONTH_NAMES[selectedMonth]} ${selectedYear}`}
                 >
                   {dom}
@@ -1533,13 +1531,13 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             </div>
 
             {/* PD Micro-Focus Mode Slider */}
-            <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 shadow-inner">
+            <div className="glass-control flex items-center gap-2.5 px-3 py-1.5 rounded-xl">
               <div className="flex flex-col text-right">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 flex items-center justify-end gap-1">
-                  <Zap className={`w-3 h-3 ${isMicroPdFocus ? 'text-amber-400 animate-pulse' : 'text-slate-500'}`} />
+                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-600 dark:text-slate-400 flex items-center justify-end gap-1">
+                  <Zap className={`w-3 h-3 ${isMicroPdFocus ? 'text-amber-600 dark:text-amber-400 animate-pulse' : 'text-slate-400 dark:text-slate-500'}`} />
                   PD Focus
                 </span>
-                <span className={`text-[10px] font-semibold ${isMicroPdFocus ? 'text-amber-300 font-bold' : 'text-slate-500'}`}>
+                <span className={`text-[10px] font-semibold ${isMicroPdFocus ? 'text-amber-700 dark:text-amber-300 font-bold' : 'text-slate-500'}`}>
                   {isMicroPdFocus ? 'Active' : 'Standard'}
                 </span>
               </div>
@@ -1549,12 +1547,12 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 aria-checked={isMicroPdFocus}
                 onClick={() => setIsMicroPdFocus(!isMicroPdFocus)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  isMicroPdFocus ? 'bg-amber-500 shadow-lg shadow-amber-500/30' : 'bg-slate-800'
+                  isMicroPdFocus ? 'bg-amber-500 shadow-lg shadow-amber-500/30' : 'bg-slate-400/50 dark:bg-slate-700'
                 }`}
                 title="Toggle PD Micro Focus: Spotlights houses governed by the active PD Lord, while keeping other houses subtly aside"
               >
                 <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-slate-950 shadow-md ring-0 transition duration-200 ease-in-out ${
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white dark:bg-slate-950 shadow-md ring-0 transition duration-200 ease-in-out ${
                     isMicroPdFocus ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
@@ -1564,7 +1562,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             {!isCurrentMonth && (
               <button
                 onClick={handleResetToCurrent}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/30 transition shadow-sm cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500 text-amber-800 dark:text-amber-300 hover:text-slate-950 border border-amber-500/35 transition shadow-sm cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Today</span>
@@ -1573,7 +1571,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
             <button
               onClick={() => setExpandTimelineControls(!expandTimelineControls)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
+              className="glass-control p-1.5 rounded-lg text-slate-700 dark:text-slate-300 transition cursor-pointer"
               title={expandTimelineControls ? "Minimize Section 1" : "Expand Section 1"}
             >
               {expandTimelineControls ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -1590,7 +1588,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             {/* -1 Year */}
             <button
               onClick={handlePrevYear}
-              className="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition border border-slate-700/80 flex items-center gap-1"
+              className="glass-control px-2.5 py-2 rounded-lg text-slate-800 dark:text-slate-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
               title="Previous Year (-1 Yr)"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
@@ -1600,7 +1598,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             {/* -1 Month */}
             <button
               onClick={handlePrevMonth}
-              className="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition border border-slate-700/80 flex items-center gap-1"
+              className="glass-control px-2.5 py-2 rounded-lg text-slate-800 dark:text-slate-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
               title="Previous Month (-1 Mo)"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -1611,10 +1609,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             <select
               value={selectedMonth}
               onChange={e => setSelectedMonth(Number(e.target.value))}
-              className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-bold text-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="glass-control rounded-lg px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
             >
               {MONTH_NAMES.map((m, idx) => (
-                <option key={m} value={idx}>
+                <option key={m} value={idx} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {m}
                 </option>
               ))}
@@ -1624,10 +1622,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             <select
               value={selectedYear}
               onChange={e => setSelectedYear(Number(e.target.value))}
-              className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-bold text-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="glass-control rounded-lg px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer tabular-nums"
             >
               {yearOptions.map(y => (
-                <option key={y} value={y}>
+                <option key={y} value={y} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                   {y}
                 </option>
               ))}
@@ -1636,7 +1634,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             {/* +1 Month */}
             <button
               onClick={handleNextMonth}
-              className="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition border border-slate-700/80 flex items-center gap-1"
+              className="glass-control px-2.5 py-2 rounded-lg text-slate-800 dark:text-slate-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
               title="Next Month (+1 Mo)"
             >
               <span>Next</span>
@@ -1646,7 +1644,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             {/* +1 Year */}
             <button
               onClick={handleNextYear}
-              className="px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition border border-slate-700/80 flex items-center gap-1"
+              className="glass-control px-2.5 py-2 rounded-lg text-slate-800 dark:text-slate-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
               title="Next Year (+1 Yr)"
             >
               <span>+1 Yr</span>
@@ -1654,12 +1652,12 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             </button>
 
             {/* Intra-Month Day Selector & Range Slider */}
-            <div className="flex flex-wrap items-center gap-2 text-[11px] bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800">
-              <span className="text-slate-400 font-medium">Day:</span>
+            <div className="glass-subpanel flex flex-wrap items-center gap-2 text-[11px] px-2.5 py-1 rounded-xl">
+              <span className="text-slate-600 dark:text-slate-400 font-medium">Day:</span>
               <button
                 type="button"
                 onClick={() => setSelectedDay(prev => Math.max(1, prev - 1))}
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
+                className="glass-control p-1 rounded text-slate-800 dark:text-slate-300 text-xs font-bold cursor-pointer"
                 title="Previous Day"
               >
                 &larr;
@@ -1675,29 +1673,29 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 title={`Selected Day: ${selectedDay} of ${daysInMonth}`}
               />
 
-              <span className="font-mono font-bold text-amber-300 text-xs min-w-[20px] text-center">
+              <span className="font-mono tabular-nums font-bold text-amber-800 dark:text-amber-300 text-xs min-w-[20px] text-center">
                 {selectedDay}
               </span>
 
               <button
                 type="button"
                 onClick={() => setSelectedDay(prev => Math.min(daysInMonth, prev + 1))}
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
+                className="glass-control p-1 rounded text-slate-800 dark:text-slate-300 text-xs font-bold cursor-pointer"
                 title="Next Day"
               >
                 &rarr;
               </button>
 
-              <div className="hidden sm:flex items-center gap-1 border-l border-slate-800 pl-2">
+              <div className="hidden sm:flex items-center gap-1 border-l border-slate-300/60 dark:border-white/10 pl-2">
                 {[1, 10, 16, 20, 25].filter(d => d <= daysInMonth).map(d => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => setSelectedDay(d)}
-                    className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold transition ${
+                    className={`px-1.5 py-0.5 rounded font-mono tabular-nums text-[10px] font-bold transition cursor-pointer ${
                       selectedDay === d
-                        ? 'bg-amber-500 text-slate-950 shadow'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                        ? 'glass-btn-primary text-slate-950 shadow'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60'
                     }`}
                   >
                     {d}
@@ -1706,10 +1704,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedDay(daysInMonth)}
-                  className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold transition ${
+                  className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold transition cursor-pointer ${
                     selectedDay === daysInMonth
-                      ? 'bg-amber-500 text-slate-950 shadow'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      ? 'glass-btn-primary text-slate-950 shadow'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60'
                   }`}
                 >
                   End
@@ -1719,41 +1717,41 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
           </div>
 
           {/* Real-Time Vimshottari Dasha Hierarchy Card */}
-          <div className="lg:col-span-5 bg-slate-950 border border-slate-800 rounded-xl p-3 flex flex-col justify-between shadow-inner">
-            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
-              <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-300">
-                <Clock className="w-3.5 h-3.5 text-amber-400" />
+          <div className="lg:col-span-5 glass-subpanel rounded-xl p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 mb-1.5">
+              <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-800 dark:text-slate-300">
+                <Clock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
                 Active Dasha Period
               </span>
-              <span className="font-mono text-[10px] text-amber-400/90 font-bold">
+              <span className="font-mono tabular-nums text-[10px] text-amber-800 dark:text-amber-400/90 font-bold">
                 {activeDashaHierarchy.startDate} &rarr; {activeDashaHierarchy.endDate} ({activeDashaHierarchy.totalDays}d)
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-center">
               {/* Maha Dasha */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-1.5">
-                <span className="text-[10px] uppercase font-semibold text-slate-400 block">Maha Dasha</span>
-                <span className="text-xs font-bold text-amber-300 truncate block">
+              <div className="glass-control rounded-lg p-1.5">
+                <span className="text-[10px] uppercase font-semibold text-slate-600 dark:text-slate-400 block">Maha Dasha</span>
+                <span className="text-xs font-bold text-amber-800 dark:text-amber-300 truncate block">
                   {activeDashaHierarchy.mahadasha.split(' ')[0]}
                 </span>
               </div>
 
               {/* Antar Dasha */}
-              <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-1.5">
-                <span className="text-[10px] uppercase font-semibold text-slate-400 block">Antar Dasha</span>
-                <span className="text-xs font-bold text-sky-300 truncate block">
+              <div className="glass-control rounded-lg p-1.5">
+                <span className="text-[10px] uppercase font-semibold text-slate-600 dark:text-slate-400 block">Antar Dasha</span>
+                <span className="text-xs font-bold text-sky-800 dark:text-sky-300 truncate block">
                   {activeDashaHierarchy.antardasha.split(' ')[0]}
                 </span>
               </div>
 
               {/* Pratyantar Dasha */}
-              <div className="bg-slate-900/90 border border-amber-500/50 rounded-lg p-1.5 shadow-sm shadow-amber-500/20 ring-1 ring-amber-500/30">
-                <span className="text-[10px] uppercase font-bold text-amber-400 block flex items-center justify-center gap-1">
-                  <Zap className="w-2.5 h-2.5 text-amber-400 animate-pulse" />
+              <div className="glass-control border-amber-500/50 bg-amber-500/10 rounded-lg p-1.5 shadow-sm ring-1 ring-amber-500/30">
+                <span className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-400 block flex items-center justify-center gap-1">
+                  <Zap className="w-2.5 h-2.5 text-amber-700 dark:text-amber-400 animate-pulse" />
                   PD Lord
                 </span>
-                <span className="text-xs font-extrabold text-amber-200 truncate block">
+                <span className="text-xs font-extrabold text-amber-900 dark:text-amber-200 truncate block">
                   {activeDashaHierarchy.pratyantardasha.split(' ')[0]}
                 </span>
               </div>
@@ -1762,14 +1760,14 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         </div>
 
         {/* Selected Month Key Planetary Transits Strip */}
-        <div className="pt-2 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="pt-2 border-t border-slate-300/60 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
-              <Compass className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+              <Compass className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
               <span>Gochara Coordinates ({MONTH_NAMES[selectedMonth]} {selectedDay}, {selectedYear}):</span>
             </span>
             {isCustomIngested && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 flex items-center gap-1">
                 <Check className="w-2.5 h-2.5" />
                 Custom Ingestion Active
               </span>
@@ -1785,17 +1783,17 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                   key={gKey}
                   className={`px-2 py-0.5 rounded-md border flex items-center gap-1 font-mono text-[10px] ${
                     isCustom
-                      ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-200 ring-1 ring-emerald-500/40'
-                      : 'bg-slate-950 border-slate-800 text-slate-300'
+                      ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-900 dark:text-emerald-200 ring-1 ring-emerald-500/40'
+                      : 'glass-control text-slate-800 dark:text-slate-300'
                   }`}
                 >
-                  <strong className={gKey === 'Venus' ? 'text-pink-300' : gKey === 'Saturn' ? 'text-indigo-400' : gKey === 'Jupiter' ? 'text-yellow-400' : 'text-rose-400'}>
+                  <strong className={gKey === 'Venus' ? 'text-pink-700 dark:text-pink-300' : gKey === 'Saturn' ? 'text-indigo-700 dark:text-indigo-400' : gKey === 'Jupiter' ? 'text-amber-700 dark:text-yellow-400' : 'text-rose-700 dark:text-rose-400'}>
                     {gKey}:
                   </strong>
                   <span>{tp.transit_rashi_tamil} ({tp.transit_rashi_name.split(' ')[0]})</span>
-                  <span className="text-amber-400/90">{tp.degree_sputa ? tp.degree_sputa.split(' ')[0] : ''}</span>
-                  {tp.is_retrograde && <span className="text-rose-400 font-bold">(R)</span>}
-                  {isCustom && <span className="text-emerald-400 font-bold ml-0.5">[Custom]</span>}
+                  <span className="text-amber-800 dark:text-amber-400/90 tabular-nums">{tp.degree_sputa ? tp.degree_sputa.split(' ')[0] : ''}</span>
+                  {tp.is_retrograde && <span className="text-rose-700 dark:text-rose-400 font-bold">(R)</span>}
+                  {isCustom && <span className="text-emerald-700 dark:text-emerald-400 font-bold ml-0.5">[Custom]</span>}
                 </span>
               );
             })}
@@ -1804,9 +1802,9 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
         {/* Monthly Key Planetary Ingresses & Exaltations Strip */}
         {monthlyKeyIngresses.length > 0 && (
-          <div className="pt-2 border-t border-slate-800/60 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5 shrink-0">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
+          <div className="pt-2 border-t border-slate-300/60 dark:border-white/10 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[11px] font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1.5 shrink-0">
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 animate-pulse" />
               <span>Transits &amp; Ingresses in {MONTH_NAMES[selectedMonth]} {selectedYear}:</span>
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1826,32 +1824,32 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                     onClick={() => setSelectedDay(ing.start_day)}
                     className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border flex items-center gap-1.5 transition cursor-pointer ${
                       isActiveNow
-                        ? 'bg-amber-400 text-slate-950 border-amber-300 ring-2 ring-amber-300 shadow-md font-extrabold'
+                        ? 'glass-btn-primary text-slate-950 border-amber-400 ring-2 ring-amber-400/70 shadow-md font-extrabold'
                         : ing.is_retrograde
-                        ? 'bg-purple-950/60 border-purple-500/60 text-purple-200 hover:border-purple-400 hover:bg-purple-900/50 shadow-sm'
+                        ? 'bg-purple-500/15 border-purple-500/50 text-purple-900 dark:text-purple-200 hover:border-purple-400 hover:bg-purple-500/25 shadow-sm'
                         : ing.is_exalted
-                        ? 'bg-gradient-to-r from-amber-950/70 to-slate-900 border-amber-500/60 text-amber-300 hover:border-amber-400 hover:bg-amber-900/60 shadow-sm'
-                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                        ? 'bg-amber-500/15 border-amber-500/50 text-amber-900 dark:text-amber-300 hover:border-amber-400 hover:bg-amber-500/25 shadow-sm'
+                        : 'glass-control text-slate-800 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                     }`}
                     title={`Click to set chart date to Day ${ing.start_day} (${ing.graha_name} in ${ing.sign_name}${ing.is_retrograde ? ' — Retrograde' : ' — Direct'})`}
                   >
                     <span>{ing.graha_key}:</span>
                     <span>{ing.sign_tamil} ({ing.sign_name.split(' ')[0]})</span>
-                    <span className="font-mono text-[9px] opacity-80">
+                    <span className="font-mono tabular-nums text-[9px] opacity-80">
                       {MONTH_NAMES[selectedMonth].slice(0, 3)} {ing.start_day}–{ing.end_day}
                     </span>
                     {ing.is_retrograde && (
-                      <span className="px-1 py-0.2 rounded bg-purple-500/80 text-white text-[9px] font-extrabold">
+                      <span className="px-1 py-0.2 rounded bg-purple-600 text-white text-[9px] font-extrabold">
                         ℞ Retro
                       </span>
                     )}
                     {turnedDirectSameSign && (
-                      <span className="px-1 py-0.2 rounded bg-emerald-500/80 text-slate-950 text-[9px] font-extrabold">
+                      <span className="px-1 py-0.2 rounded bg-emerald-500 text-slate-950 text-[9px] font-extrabold">
                         → Direct
                       </span>
                     )}
                     {ing.motion_type === 'Adisara' && (
-                      <span className="px-1 py-0.2 rounded bg-cyan-500/80 text-slate-950 text-[9px] font-extrabold">
+                      <span className="px-1 py-0.2 rounded bg-cyan-500 text-slate-950 text-[9px] font-extrabold">
                         ⚡ Adisara
                       </span>
                     )}
@@ -1869,41 +1867,41 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         )}
 
         {/* Monthly Special Yogas One-Liner (Parivartana, Neecha Bhanga, Sign Ingresses, Adisara & Same-Sign Stations) */}
-        <div className="pt-2 border-t border-slate-800/60 space-y-2 text-xs">
-          <div className="flex flex-wrap items-start justify-between gap-2 bg-gradient-to-r from-indigo-950/50 via-purple-950/40 to-amber-950/40 border border-purple-500/40 rounded-xl px-3 py-2">
+        <div className="pt-2 border-t border-slate-300/60 dark:border-white/10 space-y-2 text-xs">
+          <div className="glass-subpanel flex flex-wrap items-start justify-between gap-2 bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-amber-500/10 border border-purple-500/35 rounded-xl px-3 py-2">
             <div className="space-y-1 flex-1 min-w-[260px]">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-extrabold text-amber-300 flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5 text-amber-400" />
+                <span className="text-[11px] font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                  <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   <span>Month Special Events One-Liner ({MONTH_NAMES[selectedMonth]} {selectedYear} + Prior 3d Boundary):</span>
                 </span>
                 {vedicSpecialEvents.boundaryIngresses.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-900 dark:text-cyan-200 border border-cyan-500/40 text-[10px] font-bold">
                     {vedicSpecialEvents.boundaryIngresses.length} Sign Ingress{vedicSpecialEvents.boundaryIngresses.length > 1 ? 'es' : ''}
                   </span>
                 )}
                 {vedicSpecialEvents.adisaraWindows.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-500/40 text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-900 dark:text-sky-200 border border-sky-500/40 text-[10px] font-bold">
                     {vedicSpecialEvents.adisaraWindows.length} Adisara Fast
                   </span>
                 )}
                 {vedicSpecialEvents.parivartanaYogas.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-500/40 text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-900 dark:text-amber-200 border border-amber-500/40 text-[10px] font-bold">
                     {vedicSpecialEvents.parivartanaYogas.length} Parivartana
                   </span>
                 )}
                 {vedicSpecialEvents.debilitationEvents.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-500/40 text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 border border-emerald-500/40 text-[10px] font-bold">
                     {vedicSpecialEvents.debilitationEvents.length} Neecha / Neecha Bhanga
                   </span>
                 )}
                 {vedicSpecialEvents.sameSignStations.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/40 text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-900 dark:text-purple-200 border border-purple-500/40 text-[10px] font-bold">
                     {vedicSpecialEvents.sameSignStations.length} Vakra↔Direct Stations
                   </span>
                 )}
               </div>
-              <p className="text-[11.5px] text-slate-100 leading-snug font-medium">
+              <p className="text-[11.5px] text-slate-900 dark:text-slate-100 leading-snug font-medium">
                 {vedicSpecialEvents.consolidatedOneLiner}
               </p>
             </div>
@@ -1911,7 +1909,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
               <button
                 type="button"
                 onClick={() => setExpandSpecialEventsDetail(prev => !prev)}
-                className="px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-purple-400/40 text-purple-200 text-[10.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition"
+                className="glass-control px-2.5 py-1 rounded-lg border-purple-500/40 text-purple-800 dark:text-purple-200 text-[10.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer transition"
               >
                 <span>{expandSpecialEventsDetail ? 'Hide Likely Events' : `What Can Happen (${vedicSpecialEvents.possibleEventsSummary.length})`}</span>
                 {expandSpecialEventsDetail ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -1920,10 +1918,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
           </div>
 
           {expandSpecialEventsDetail && vedicSpecialEvents.possibleEventsSummary.length > 0 && (
-            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-1.5 text-[11px] text-slate-200">
+            <div className="glass-subpanel rounded-xl p-3 space-y-1.5 text-[11px] text-slate-800 dark:text-slate-200">
               {vedicSpecialEvents.possibleEventsSummary.map((item, idx) => (
                 <div key={idx} className="flex items-start gap-2 leading-relaxed">
-                  <span className="text-amber-400 font-bold shrink-0">•</span>
+                  <span className="text-amber-700 dark:text-amber-400 font-bold shrink-0">•</span>
                   <span>{item}</span>
                 </div>
               ))}
@@ -1938,37 +1936,37 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
       {viewMode === 'report' ? (
         <div className="space-y-4 animate-fadeIn">
           {/* In-App Fitting Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-xl">
-            <div className="flex items-center gap-3">
+          <div className="glass-panel flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl">
+            <div className="flex items-center gap-3 flex-wrap">
               <button
                 onClick={() => setViewMode('grid')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-bold text-xs border border-slate-700 transition cursor-pointer shadow-sm"
+                className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white font-bold text-xs transition cursor-pointer shadow-sm"
               >
                 <span>← Back to 4x4 Transit Grid</span>
               </button>
               <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-400">Predictions for:</span>
-                <span className="text-xs font-bold text-amber-300 font-mono bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800">
+                <span className="text-xs text-slate-600 dark:text-slate-400">Predictions for:</span>
+                <span className="glass-control text-xs font-bold text-amber-800 dark:text-amber-300 font-mono px-2.5 py-1 rounded-lg">
                   {MONTH_NAMES[selectedMonth]} {selectedYear}
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">
                   Full Application View
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="flex items-center rounded-xl bg-slate-950 border border-slate-800 p-1">
+              <div className="glass-segmented flex items-center rounded-xl p-1">
                 <button
                   onClick={handlePrevMonth}
-                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 transition cursor-pointer"
                   title="Previous Month"
                 >
                   &larr; Prev
                 </button>
                 <button
                   onClick={handleNextMonth}
-                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 transition cursor-pointer"
                   title="Next Month"
                 >
                   Next &rarr;
@@ -1977,7 +1975,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
               <button
                 onClick={() => handleOpenMonthlyReport(selectedLlmProvider, true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition shadow-sm text-xs cursor-pointer active:scale-95"
+                className="glass-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-950 font-bold transition text-xs cursor-pointer active:scale-95"
                 title="Send prompt to LLM to run full monthly predictions"
               >
                 <Sparkles className="w-3.5 h-3.5 fill-current" />
@@ -2007,16 +2005,16 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         <>
           {/* Active Graha Drishti Raycasting Status Bar */}
           {activeRaycast ? (
-        <div className="bg-gradient-to-r from-purple-950/80 via-slate-900 to-indigo-950/80 border border-purple-500/40 rounded-xl p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 shadow-lg shadow-purple-500/5 animate-in fade-in duration-200">
+        <div className="glass-panel bg-gradient-to-r from-purple-500/15 via-transparent to-indigo-500/15 border-purple-500/40 rounded-xl p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-200">
           <div className="flex items-center gap-2.5">
-            <span className="p-1.5 rounded-lg bg-purple-500/20 text-purple-300">
-              <Sparkles className="w-4 h-4 text-purple-300 animate-pulse" />
+            <span className="p-1.5 rounded-lg bg-purple-500/20 text-purple-700 dark:text-purple-300">
+              <Sparkles className="w-4 h-4 animate-pulse" />
             </span>
             <div>
-              <span className="font-bold text-white text-sm">
+              <span className="font-bold text-slate-900 dark:text-white text-sm">
                 Graha Drishti Active: {activeRaycast.layer === 'natal' ? 'Natal' : 'Transit'} {activeRaycast.name}
               </span>
-              <span className="text-slate-300 ml-2">
+              <span className="text-slate-700 dark:text-slate-300 ml-2">
                 in {activeRaycast.sourceSignName} &rarr; illuminating {activeRaycast.aspectTargets.length} target houses
               </span>
             </div>
@@ -2029,7 +2027,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 return (
                   <span
                     key={tgt.targetSignIndex}
-                    className="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-purple-200 font-mono text-[11px]"
+                    className="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-400/40 text-purple-900 dark:text-purple-200 font-mono text-[11px]"
                   >
                     H{hNum} ({sDef?.tamil} - {tgt.aspectType})
                   </span>
@@ -2038,7 +2036,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             </div>
             <button
               onClick={() => setActiveRaycast(null)}
-              className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+              className="glass-control p-1 rounded-lg text-slate-700 dark:text-slate-300 transition cursor-pointer"
               title="Clear Drishti"
             >
               <X className="w-4 h-4" />
@@ -2047,19 +2045,19 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         </div>
       ) : (
         <div
-          className={`rounded-xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 border transition ${
+          className={`glass-subpanel rounded-xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 transition ${
             isMicroPdFocus
-              ? 'bg-amber-950/40 border-amber-500/50 text-amber-200 shadow-md shadow-amber-500/10'
-              : 'bg-slate-900/50 border-slate-800/80 text-slate-400'
+              ? 'bg-amber-500/10 border-amber-500/50 text-amber-900 dark:text-amber-200 shadow-md'
+              : 'text-slate-600 dark:text-slate-400'
           }`}
         >
           <span className="flex items-center gap-2">
             {isMicroPdFocus ? (
               <>
-                <Zap className="w-4 h-4 text-amber-400 animate-pulse" />
+                <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 animate-pulse" />
                 <span>
                   <strong>PD Micro Focus Active:</strong> Spotlight on houses governed by{' '}
-                  <strong className="text-amber-300 underline underline-offset-2">
+                  <strong className="text-amber-800 dark:text-amber-300 underline underline-offset-2">
                     {activeDashaHierarchy.pratyantardasha}
                   </strong>{' '}
                   (Rulership, Occupation &amp; Drishti). Other houses are kept aside with details intact.
@@ -2075,12 +2073,12 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             )}
           </span>
           <div className="flex items-center gap-2.5 text-[11px]">
-            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">
-              <span className="w-2 h-2 rounded-full bg-slate-400" />
+            <span className="glass-control flex items-center gap-1.5 px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
+              <span className="w-2 h-2 rounded-full bg-slate-500 dark:bg-slate-400" />
               Grey = Natal Birth (Fixed / Non-changeable)
             </span>
-            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/40 text-amber-300 font-medium">
-              <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-900 dark:text-amber-300 font-medium">
+              <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400" />
               Yellow [Tr] = Gochara Transit ({MONTH_NAMES[selectedMonth]} {selectedYear})
             </span>
           </div>
@@ -2102,29 +2100,29 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
       {/* UNLOCKED / STAGED CHANGES BANNER: INGESTION ACTION */}
       {hasStagedChanges && (
-        <div className="bg-gradient-to-r from-amber-950 via-slate-900 to-amber-950 border-2 border-amber-400 rounded-xl p-3.5 sm:p-4 text-xs shadow-2xl shadow-amber-500/15 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-200">
+        <div className="glass-panel bg-gradient-to-r from-amber-500/15 via-transparent to-amber-500/15 border-2 border-amber-400 rounded-xl p-3.5 sm:p-4 text-xs shadow-2xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-200">
           <div className="flex items-center gap-3">
-            <span className="p-2 rounded-lg bg-amber-500/20 text-amber-300">
-              <Move className="w-5 h-5 text-amber-400 animate-pulse" />
+            <span className="p-2 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
+              <Move className="w-5 h-5 text-amber-600 dark:text-amber-400 animate-pulse" />
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-extrabold text-white text-sm">
+                <span className="font-extrabold text-slate-900 dark:text-white text-sm">
                   ✏️ Transit Graha Placements Adjusted ({Object.keys(stagedOverrides || {}).length} modified)
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-slate-950">
                   Staged &bull; Needs Ingestion
                 </span>
               </div>
-              <p className="text-slate-300 mt-1">
-                You repositioned planets on the chart for <strong className="text-amber-300">{MONTH_NAMES[selectedMonth]} {selectedYear}</strong>. Click <strong className="text-amber-400">"Ingest / Inject to Chart"</strong> to lock these placements, update all Gocharam aspects, and override the default cache!
+              <p className="text-slate-700 dark:text-slate-300 mt-1">
+                You repositioned planets on the chart for <strong className="text-amber-800 dark:text-amber-300">{MONTH_NAMES[selectedMonth]} {selectedYear}</strong>. Click <strong className="text-amber-800 dark:text-amber-400">"Ingest / Inject to Chart"</strong> to lock these placements, update all Gocharam aspects, and override the default cache!
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2.5">
             <button
               onClick={handleIngestCustomPlacements}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 shadow-lg shadow-amber-500/30 transition transform active:scale-95 cursor-pointer"
+              className="glass-btn-primary flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold text-slate-950 transition transform active:scale-95 cursor-pointer"
               title="Save & lock these custom placements to chart and override calculation cache"
             >
               <Download className="w-4 h-4" />
@@ -2132,7 +2130,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             </button>
             <button
               onClick={() => setStagedOverrides(null)}
-              className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+              className="glass-control px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
               title="Discard staged adjustments"
             >
               ↺ Discard
@@ -2143,16 +2141,16 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
       {/* SAVED CUSTOM INGESTION ACTIVE BANNER */}
       {!hasStagedChanges && isCustomIngested && (
-        <div className="bg-emerald-950/40 border border-emerald-500/50 rounded-xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-3 text-emerald-200 shadow-md shadow-emerald-500/10">
+        <div className="glass-subpanel bg-emerald-500/10 border-emerald-500/50 rounded-xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-3 text-emerald-900 dark:text-emerald-200 shadow-md">
           <span className="flex items-center gap-2 font-medium">
-            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+            <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
             <span>
-              <strong>✓ Custom Chart Ingestion Active:</strong> Transits for <strong className="text-emerald-300">{MONTH_NAMES[selectedMonth]} {selectedYear}</strong> are currently loaded directly from your chart customizations ({Object.keys(savedOverrides).length} planets overridden). All aspects, activations, and voice inspector use your chart.
+              <strong>✓ Custom Chart Ingestion Active:</strong> Transits for <strong className="text-emerald-800 dark:text-emerald-300">{MONTH_NAMES[selectedMonth]} {selectedYear}</strong> are currently loaded directly from your chart customizations ({Object.keys(savedOverrides).length} planets overridden). All aspects, activations, and voice inspector use your chart.
             </span>
           </span>
           <button
             onClick={handleResetCustomPlacements}
-            className="px-3 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/40 transition shrink-0"
+            className="px-3 py-1 rounded-lg text-[11px] font-bold bg-emerald-500/20 hover:bg-emerald-500 text-emerald-900 dark:text-emerald-300 hover:text-slate-950 border border-emerald-500/40 transition shrink-0 cursor-pointer"
             title="Reset this month's transit back to standard astronomical ephemeris"
           >
             ↺ Reset to Ephemeris
@@ -2161,30 +2159,30 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
       )}
 
       {/* SECTION 2: COMPACT 4x4 SOUTH INDIAN D1 GRID (Single-Glance Viewport Friendly) */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl transition-all">
+      <div className="glass-panel rounded-2xl overflow-hidden transition-all">
         <div
           onClick={() => setExpandTransitChart(!expandTransitChart)}
-          className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-slate-800/40 border-b border-slate-800 select-none"
+          className="glass-header-slab p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer border-b border-slate-300/60 dark:border-white/10 select-none"
         >
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 font-bold shadow-inner">
+            <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/35 flex items-center justify-center text-cyan-700 dark:text-cyan-400 font-bold shadow-inner">
               <Compass className="w-4 h-4" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-white tracking-tight">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
                   2. South Indian 4x4 Transit Chart (D1 Gochara &amp; Drishti)
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/35">
                   {MONTH_NAMES[selectedMonth]} {selectedDay}, {selectedYear}
                 </span>
                 {isCustomIngested && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40">
                     Custom Ingested
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Dual-layer layout: Natal positions (grey) + Real-time Gochara transits (amber). Drag planets or click for Graha Drishti aspects.
               </p>
             </div>
@@ -2193,19 +2191,19 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
           <div className="flex items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
             {expandTransitChart && (
               <div className="hidden sm:flex items-center gap-2 text-xs">
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">
-                  <span className="w-2 h-2 rounded-full bg-slate-400" />
+                <span className="glass-control flex items-center gap-1.5 px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
+                  <span className="w-2 h-2 rounded-full bg-slate-500 dark:bg-slate-400" />
                   Natal
                 </span>
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/40 text-amber-300">
-                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400" />
                   Transit
                 </span>
               </div>
             )}
             <button
               onClick={() => setExpandTransitChart(!expandTransitChart)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
+              className="glass-control p-1.5 rounded-lg text-slate-700 dark:text-slate-300 transition cursor-pointer"
               title={expandTransitChart ? "Minimize Section 2" : "Expand Section 2"}
             >
               {expandTransitChart ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -2215,7 +2213,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
         {expandTransitChart && (
           <div className="p-3 sm:p-4">
-            <div className="grid grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2 aspect-square max-w-[620px] mx-auto bg-slate-950 p-1.5 sm:p-2.5 rounded-2xl border border-slate-800 shadow-inner">
+            <div className="glass-chart-grid grid grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2 aspect-square max-w-[620px] mx-auto p-1.5 sm:p-2.5 rounded-2xl">
           {[0, 1, 2, 3].map(rowIdx =>
             [0, 1, 2, 3].map(colIdx => {
               // Center 2x2 hollow container
@@ -2224,9 +2222,9 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                   return (
                     <div
                       key={`center-${rowIdx}-${colIdx}`}
-                      className="col-span-2 row-span-2 rounded-xl border-2 border-slate-700/70 bg-slate-900/30 p-2 sm:p-2.5 shadow-inner flex items-center justify-center"
+                      className="glass-subpanel col-span-2 row-span-2 rounded-xl border-2 border-slate-300/60 dark:border-slate-700/70 p-2 sm:p-2.5 flex items-center justify-center"
                     >
-                      <div className="w-full h-full rounded-lg border border-slate-700/50 bg-slate-950/50 shadow-inner" />
+                      <div className="w-full h-full rounded-lg border border-slate-300/50 dark:border-slate-700/50 bg-white/30 dark:bg-slate-950/50 shadow-inner" />
                     </div>
                   );
                 }
@@ -2281,25 +2279,25 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
               const isKeptAside = isMicroPdFocus && !isPdLordFocus && !isAspectSource && !isAspectedTarget;
               const isDropTarget = dropTargetSign === signDef.index;
 
-              let cellStyle = 'relative rounded-xl p-1.5 sm:p-2 flex flex-col justify-between transition-all duration-300 border ';
+              let cellStyle = 'relative rounded-xl p-1.5 sm:p-2 flex flex-col justify-between transition-all duration-300 ';
               if (isDropTarget) {
-                cellStyle += 'border-emerald-400 bg-emerald-950/70 ring-4 ring-emerald-400/80 shadow-2xl shadow-emerald-500/30 scale-[1.02] z-20';
+                cellStyle += 'glass-chart-cell border-emerald-500 bg-emerald-500/20 ring-4 ring-emerald-400/80 shadow-2xl scale-[1.02] z-20';
               } else if (isKeptAside) {
-                cellStyle += 'opacity-35 bg-slate-950/40 border-slate-900/60 hover:opacity-100 hover:border-slate-700 hover:bg-slate-900/80';
+                cellStyle += 'glass-chart-cell opacity-35 hover:opacity-100';
               } else if (isSpotlighted) {
-                cellStyle += 'border-amber-400 bg-gradient-to-br from-amber-950/40 via-slate-900 to-slate-950 ring-2 ring-amber-400/90 shadow-xl shadow-amber-500/25 scale-[1.01] z-10';
+                cellStyle += 'glass-chart-cell border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/90 shadow-xl scale-[1.01] z-10';
               } else if (isAspectedTarget) {
-                cellStyle += 'border-purple-500/80 bg-purple-950/30 ring-2 ring-purple-500/40 shadow-lg shadow-purple-500/10';
+                cellStyle += 'glass-chart-cell border-purple-500/80 bg-purple-500/15 ring-2 ring-purple-500/40 shadow-lg';
               } else if (isAspectSource) {
-                cellStyle += 'border-amber-400 bg-amber-950/20 ring-2 ring-amber-400/40';
+                cellStyle += 'glass-chart-cell border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/40';
               } else if (isEventEmitting) {
-                cellStyle += 'border-amber-400 bg-gradient-to-br from-amber-950/40 to-slate-900/90 ring-2 ring-amber-400/80 shadow-xl shadow-amber-500/20 animate-pulse';
+                cellStyle += 'glass-chart-cell border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/80 shadow-xl animate-pulse';
               } else if (isPdLordFocus) {
-                cellStyle += 'border-amber-500/70 bg-amber-950/20 ring-1 ring-amber-400/40 shadow-md shadow-amber-500/10';
+                cellStyle += 'glass-chart-cell border-amber-500/70 bg-amber-500/10 ring-1 ring-amber-400/40 shadow-md';
               } else if (isLagnaHouse) {
-                cellStyle += 'border-cyan-500/60 bg-cyan-950/25 ring-1 ring-cyan-500/30';
+                cellStyle += 'glass-chart-cell-lagna';
               } else {
-                cellStyle += 'border-slate-800/90 bg-slate-900/60 hover:border-slate-700';
+                cellStyle += 'glass-chart-cell';
               }
 
               return (
@@ -2329,13 +2327,13 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                   }}
                 >
                   {/* CELL HEADER: Zodiac Symbol, Icon, Tamil Name & Relative House */}
-                  <div className="flex items-center justify-between gap-1 leading-none pb-1 border-b border-slate-800/60">
+                  <div className="flex items-center justify-between gap-1 leading-none pb-1 border-b border-slate-300/60 dark:border-white/10">
                     <div className="flex items-center gap-1">
                       <span className="text-xs sm:text-sm select-none" title={signDef.eng}>
                         {signDef.icon}
                       </span>
                       <div className="flex flex-col">
-                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-200">
+                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-900 dark:text-slate-100">
                           {signDef.tamil}
                         </span>
                         <span className="text-[8px] text-slate-500 font-mono hidden sm:inline">
@@ -2346,7 +2344,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
                     <div className="flex items-center gap-1">
                       {isLagnaHouse && (
-                        <span className="text-[8.5px] font-bold px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                        <span className="text-[8.5px] font-bold px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/35">
                           Lagna
                         </span>
                       )}
@@ -2370,10 +2368,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                       )}
                       {!isSpotlighted && !isEventEmitting && isPdLordFocus && (
                         <span
-                          className="text-[8.5px] font-extrabold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-0.5"
+                          className="text-[8.5px] font-extrabold px-1 py-0.2 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40 flex items-center gap-0.5"
                           title={`Active PD Lord (${activeDashaHierarchy.pratyantardasha}) ${isPdLordRulership ? 'Rulership House' : 'Occupation'}`}
                         >
-                          <Zap className="w-2 h-2 text-amber-400" />
+                          <Zap className="w-2 h-2 text-amber-700 dark:text-amber-400" />
                           PD
                         </span>
                       )}
@@ -2382,14 +2380,14 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                           isLagnaHouse
                             ? 'bg-cyan-500 text-slate-950 font-extrabold'
                             : isAspectedTarget
-                            ? 'bg-purple-500 text-white shadow-sm'
+                            ? 'bg-purple-600 text-white shadow-sm'
                             : isSpotlighted
                             ? 'bg-amber-400 text-slate-950 font-extrabold ring-1 ring-amber-300'
                             : isEventEmitting
                             ? 'bg-amber-400 text-slate-950 font-extrabold'
                             : isPdLordFocus
                             ? 'bg-amber-500 text-slate-950 font-bold'
-                            : 'bg-slate-800 text-slate-300'
+                            : 'glass-control text-slate-700 dark:text-slate-300'
                         }`}
                         title={`House ${houseNum} relative to Lagna (Activation Score: ${houseActivation?.totalScore || 0})`}
                       >
@@ -2400,9 +2398,9 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
                   {/* Aspected Target Notification Badge */}
                   {isAspectedTarget && (
-                    <div className="mt-0.5 px-1 py-0.2 rounded bg-purple-500/20 border border-purple-400/30 text-[8.5px] text-purple-200 font-bold flex items-center justify-between">
+                    <div className="mt-0.5 px-1 py-0.2 rounded bg-purple-500/20 border border-purple-500/40 text-[8.5px] text-purple-900 dark:text-purple-200 font-bold flex items-center justify-between">
                       <span className="flex items-center gap-1">
-                        <Target className="w-2 h-2 text-purple-300" />
+                        <Target className="w-2 h-2 text-purple-700 dark:text-purple-300" />
                         {aspectInfo?.aspectType}
                       </span>
                     </div>
@@ -2423,22 +2421,22 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                           onClick={e =>
                             handlePlanetClick(e, natalP.body_name, signDef.index, signDef.eng, 'natal')
                           }
-                          className={`w-full text-left text-[9px] sm:text-[9.5px] font-medium px-1 py-0.2 rounded flex items-center justify-between transition group ${
+                          className={`w-full text-left text-[9px] sm:text-[9.5px] font-medium px-1 py-0.2 rounded flex items-center justify-between transition group cursor-pointer ${
                             isSelected
-                              ? 'bg-slate-200 text-slate-950 font-bold ring-2 ring-slate-100 shadow-md'
+                              ? 'bg-slate-900 dark:bg-slate-200 text-white dark:text-slate-950 font-bold ring-2 ring-slate-400 shadow-md'
                               : natalP.body_name === 'Lagna'
-                              ? 'bg-slate-800 text-slate-200 border border-slate-600/90 hover:bg-slate-700 hover:text-white'
-                              : 'bg-slate-800/70 text-slate-300 border border-slate-700/70 hover:bg-slate-700/60 hover:text-white hover:border-slate-500'
+                              ? 'glass-control text-slate-900 dark:text-slate-100 border-slate-400/60 dark:border-slate-500/60 font-semibold'
+                              : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                           }`}
                           title={`Natal ${natalP.body_name} in ${signDef.eng} (Fixed Birth Placement - Click to raycast Graha Drishti)`}
                         >
                           <span className="flex items-center gap-1 truncate">
-                            <span className="text-[10px] text-slate-400 group-hover:text-slate-200">●</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">●</span>
                             <span className="truncate">{natalP.body_name}</span>
                           </span>
-                          <span className="text-[9px] opacity-75 font-mono ml-1 text-slate-400">
+                          <span className="text-[9px] opacity-80 font-mono tabular-nums ml-1">
                             {natalP.is_retrograde && (
-                              <span className="text-rose-400 mr-1" title="Retrograde">
+                              <span className="text-rose-700 dark:text-rose-400 mr-1" title="Retrograde">
                                 (R)
                               </span>
                             )}
@@ -2480,20 +2478,20 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                               isSelected
                                 ? 'bg-amber-400 text-slate-950 font-extrabold ring-2 ring-amber-300 shadow-md'
                                 : isCustom
-                                ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/70 hover:bg-emerald-900/60 hover:border-emerald-400 shadow-sm'
-                                : 'bg-amber-950/30 text-amber-300 border border-amber-500/40 hover:bg-amber-900/40 hover:border-amber-400'
+                                ? 'bg-emerald-500/20 text-emerald-900 dark:text-emerald-300 border border-emerald-500/70 hover:bg-emerald-500/30 shadow-sm'
+                                : 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/50 hover:bg-amber-500/30'
                             }`}
                             title={`[Tr] Transit ${transitP.graha_name} at ${transitP.degree_sputa}\n✋ Drag & drop into any of the 12 houses to adjust, or click the move icon`}
                           >
                             <span className="flex items-center gap-1 truncate">
                               <span
-                                className="cursor-grab opacity-60 group-hover:opacity-100 text-slate-400 mr-0.5"
+                                className="cursor-grab opacity-60 group-hover:opacity-100 text-slate-600 dark:text-slate-400 mr-0.5"
                                 title="Drag & drop to move this planet to another house"
                               >
                                 <GripVertical className="w-2.5 h-2.5 inline" />
                               </span>
                               <span className={`text-[8px] px-0.5 rounded font-mono font-bold ${
-                                isCustom ? 'bg-emerald-500/30 text-emerald-200' : 'bg-amber-500/25 text-amber-300'
+                                isCustom ? 'bg-emerald-500/30 text-emerald-900 dark:text-emerald-200' : 'bg-amber-500/30 text-amber-950 dark:text-amber-200'
                               }`}>
                                 {isCustom ? 'C' : 'Tr'}
                               </span>
@@ -2501,9 +2499,9 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                             </span>
 
                             <div className="flex items-center gap-1">
-                              <span className="text-[8.5px] font-mono text-amber-300/90">
+                              <span className="text-[8.5px] font-mono tabular-nums text-amber-900 dark:text-amber-300/90">
                                 {transitP.is_retrograde && (
-                                  <span className="text-rose-400 mr-0.5" title="Retrograde (வக்ரம்)">
+                                  <span className="text-rose-700 dark:text-rose-400 mr-0.5" title="Retrograde (வக்ரம்)">
                                     (R)
                                   </span>
                                 )}
@@ -2517,7 +2515,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                   e.stopPropagation();
                                   setActivePickerGraha(activePickerGraha === transitP.graha_key ? null : transitP.graha_key);
                                 }}
-                                className="p-0.5 rounded hover:bg-amber-400/20 text-slate-400 hover:text-amber-300 transition"
+                                className="p-0.5 rounded hover:bg-amber-400/25 text-slate-600 dark:text-slate-400 hover:text-amber-900 dark:hover:text-amber-300 transition cursor-pointer"
                                 title={`Move ${transitP.graha_key} to a different sign`}
                               >
                                 <Move className="w-2.5 h-2.5" />
@@ -2529,13 +2527,13 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                           {activePickerGraha === transitP.graha_key && (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className="absolute left-0 top-full mt-1 z-50 bg-slate-900 border border-slate-700 rounded-lg p-2 shadow-2xl w-48 text-left space-y-1 animate-in fade-in zoom-in-95"
+                              className="glass-panel absolute left-0 top-full mt-1 z-50 rounded-xl p-2 shadow-2xl w-48 text-left space-y-1 animate-in fade-in zoom-in-95"
                             >
-                              <div className="flex items-center justify-between text-[10px] font-bold text-slate-300 pb-1 border-b border-slate-800">
+                              <div className="flex items-center justify-between text-[10px] font-bold text-slate-800 dark:text-slate-200 pb-1 border-b border-slate-300/60 dark:border-white/10">
                                 <span>Move {transitP.graha_key} to:</span>
                                 <button
                                   onClick={() => setActivePickerGraha(null)}
-                                  className="text-slate-500 hover:text-white"
+                                  className="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                                 >
                                   &times;
                                 </button>
@@ -2549,10 +2547,10 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                       handleMoveGraha(transitP.graha_key, s.index);
                                       setActivePickerGraha(null);
                                     }}
-                                    className={`px-1.5 py-1 text-[9px] rounded font-semibold text-left truncate transition ${
+                                    className={`px-1.5 py-1 text-[9px] rounded font-semibold text-left truncate transition cursor-pointer ${
                                       s.index === signDef.index
-                                        ? 'bg-amber-500 text-slate-950 font-bold'
-                                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                                        ? 'glass-btn-primary text-slate-950 font-bold'
+                                        : 'glass-control text-slate-800 dark:text-slate-300'
                                     }`}
                                   >
                                     {s.icon} {s.tamil}
@@ -2576,15 +2574,15 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                         }}
                         className={`w-full text-left text-[8.5px] sm:text-[9px] font-bold px-1 py-0.5 rounded border flex items-center justify-between transition cursor-pointer shadow-sm ${
                           span.is_exalted
-                            ? 'bg-gradient-to-r from-amber-950/80 via-slate-900 to-amber-950/70 border-amber-500/70 text-amber-200 hover:border-amber-400 hover:bg-amber-900/60 ring-1 ring-amber-500/30'
-                            : 'bg-slate-900/90 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white'
+                            ? 'bg-amber-500/20 border-amber-500/70 text-amber-900 dark:text-amber-200 hover:border-amber-400 hover:bg-amber-500/30 ring-1 ring-amber-500/30'
+                            : 'glass-control text-slate-700 dark:text-slate-300'
                         }`}
                         title={`Click to jump to Day ${span.start_day} to activate: ${span.graha_name} transits ${signDef.eng} from ${MONTH_NAMES[selectedMonth].slice(0, 3)} ${span.start_day} to ${span.end_day}`}
                       >
                         <span className="flex items-center gap-1 truncate">
-                          <span className="text-amber-400 text-[9px]">{span.is_exalted ? '★' : '•'}</span>
-                          <span className="font-extrabold text-amber-300">{span.graha_key}</span>
-                          <span className="text-[8px] opacity-85 font-mono text-slate-300">
+                          <span className="text-amber-600 dark:text-amber-400 text-[9px]">{span.is_exalted ? '★' : '•'}</span>
+                          <span className="font-extrabold text-amber-800 dark:text-amber-300">{span.graha_key}</span>
+                          <span className="text-[8px] opacity-85 font-mono tabular-nums text-slate-600 dark:text-slate-300">
                             ({MONTH_NAMES[selectedMonth].slice(0, 3)} {span.start_day}–{span.end_day})
                           </span>
                         </span>
@@ -2598,14 +2596,14 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
                     {/* Empty cell indicator */}
                     {natalOccupants.length === 0 && currentTransitsInSign.length === 0 && monthlyVisitsForSign.length === 0 && (
-                      <div className="text-[9px] text-slate-600 italic text-center py-1">
+                      <div className="text-[9px] text-slate-400 dark:text-slate-600 italic text-center py-1">
                         No Grahas
                       </div>
                     )}
                   </div>
 
                   {/* CELL FOOTER: Rashi Lord */}
-                  <div className="pt-0.5 border-t border-slate-800/40 flex items-center justify-between text-[8px] sm:text-[8.5px] text-slate-400">
+                  <div className="pt-0.5 border-t border-slate-300/60 dark:border-white/10 flex items-center justify-between text-[8px] sm:text-[8.5px] text-slate-600 dark:text-slate-400">
                     <span className="truncate">Lord: {signDef.lord.split(' ')[0]}</span>
                     <span className="text-slate-500">{signDef.symbol}</span>
                   </div>

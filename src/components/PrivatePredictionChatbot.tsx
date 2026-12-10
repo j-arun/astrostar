@@ -99,14 +99,14 @@ const renderFormattedInline = (text: string): React.ReactNode => {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={idx} className="font-extrabold text-white">
+        <strong key={idx} className="font-extrabold text-slate-900 dark:text-white">
           {part.slice(2, -2)}
         </strong>
       );
     }
     if (part.startsWith('`') && part.endsWith('`')) {
       return (
-        <code key={idx} className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-mono text-[11px] border border-slate-700/60">
+        <code key={idx} className="glass-control px-1.5 py-0.5 rounded text-amber-800 dark:text-amber-300 font-mono text-[11px]">
           {part.slice(1, -1)}
         </code>
       );
@@ -151,32 +151,32 @@ export const RichFormattedText: React.FC<{ text: string }> = ({ text }) => {
           });
 
         elements.push(
-          <div key={`table-${i}`} className="my-3 overflow-x-auto rounded-xl border border-slate-700/80 bg-slate-950/90 shadow-md">
+          <div key={`table-${i}`} className="my-3 overflow-x-auto glass-table-wrap rounded-xl">
             <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-800/90 border-b border-slate-700">
+              <thead className="glass-thead">
+                <tr>
                   {headerRow.map((h, hIdx) => (
-                    <th key={hIdx} className="px-3 py-2 font-bold text-purple-300 uppercase tracking-wider text-[10.5px]">
+                    <th key={hIdx} className="px-3 py-2 font-bold text-purple-800 dark:text-purple-300 uppercase tracking-wider text-[10.5px]">
                       {renderFormattedInline(h)}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="glass-tbody">
                 {dataRows.map((row, rIdx) => (
-                  <tr key={rIdx} className="hover:bg-slate-900/60 transition-colors">
+                  <tr key={rIdx}>
                     {row.map((cell, cIdx) => {
                       const pctMatch = cell.match(/(\d{1,3})%/);
                       const isFirstCol = cIdx === 0;
                       return (
-                        <td key={cIdx} className={`px-3 py-2 text-slate-200 text-xs ${isFirstCol ? 'font-semibold text-white' : ''}`}>
+                        <td key={cIdx} className={`px-3 py-2 text-slate-700 dark:text-slate-200 text-xs ${isFirstCol ? 'font-semibold text-slate-900 dark:text-white' : ''}`}>
                           {pctMatch ? (
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-mono font-bold text-[11px] ${
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-mono font-bold text-[11px] tabular-nums ${
                               parseInt(pctMatch[1], 10) >= 70
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40'
                                 : parseInt(pctMatch[1], 10) >= 50
-                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                                : 'bg-slate-800 text-slate-300 border border-slate-700'
+                                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40'
+                                : 'glass-control text-slate-700 dark:text-slate-300'
                             }`}>
                               {cell}
                             </span>
@@ -200,8 +200,8 @@ export const RichFormattedText: React.FC<{ text: string }> = ({ text }) => {
     if (line.startsWith('### ')) {
       elements.push(
         <div key={`h3-${i}`} className="mt-3.5 mb-1.5 pb-1 border-b border-purple-500/30 flex items-center gap-2">
-          <span className="w-1.5 h-3.5 rounded-full bg-purple-400" />
-          <h3 className="text-xs sm:text-sm font-black text-white tracking-wide">
+          <span className="w-1.5 h-3.5 rounded-full bg-purple-600 dark:bg-purple-400" />
+          <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white tracking-wide">
             {renderFormattedInline(line.slice(4))}
           </h3>
         </div>
@@ -213,8 +213,8 @@ export const RichFormattedText: React.FC<{ text: string }> = ({ text }) => {
     // 3. Heading Level 4 (####)
     if (line.startsWith('#### ')) {
       elements.push(
-        <h4 key={`h4-${i}`} className="text-xs font-bold text-amber-300 uppercase tracking-wider mt-2.5 mb-1 flex items-center gap-1.5">
-          <span className="w-1 h-2 rounded bg-amber-400" />
+        <h4 key={`h4-${i}`} className="text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider mt-2.5 mb-1 flex items-center gap-1.5">
+          <span className="w-1 h-2 rounded bg-amber-600 dark:bg-amber-400" />
           <span>{renderFormattedInline(line.slice(5))}</span>
         </h4>
       );
@@ -224,7 +224,7 @@ export const RichFormattedText: React.FC<{ text: string }> = ({ text }) => {
 
     // 4. Horizontal Rule (---)
     if (line === '---' || line === '***') {
-      elements.push(<hr key={`hr-${i}`} className="border-slate-800 my-2.5" />);
+      elements.push(<hr key={`hr-${i}`} className="border-slate-300/60 dark:border-slate-700/60 my-2.5" />);
       i++;
       continue;
     }
@@ -232,8 +232,8 @@ export const RichFormattedText: React.FC<{ text: string }> = ({ text }) => {
     // 5. Bullet item (•, -, *)
     if (line.startsWith('• ') || line.startsWith('- ') || line.startsWith('* ')) {
       elements.push(
-        <div key={`bullet-${i}`} className="flex items-start gap-2 my-1 pl-1 text-slate-200 leading-relaxed text-xs sm:text-[13px]">
-          <span className="text-purple-400 mt-1 text-[8px] shrink-0">&bull;</span>
+        <div key={`bullet-${i}`} className="flex items-start gap-2 my-1 pl-1 text-slate-700 dark:text-slate-200 leading-relaxed text-xs sm:text-[13px]">
+          <span className="text-purple-600 dark:text-purple-400 mt-1 text-[8px] shrink-0">&bull;</span>
           <div className="flex-1">{renderFormattedInline(line.slice(2))}</div>
         </div>
       );
@@ -245,8 +245,8 @@ export const RichFormattedText: React.FC<{ text: string }> = ({ text }) => {
     const numMatch = line.match(/^(\d+)\.\s+(.+)$/);
     if (numMatch) {
       elements.push(
-        <div key={`num-${i}`} className="flex items-start gap-2 my-1 pl-1 text-slate-200 leading-relaxed text-xs sm:text-[13px]">
-          <span className="font-mono font-bold text-amber-400 text-[11px] shrink-0">{numMatch[1]}.</span>
+        <div key={`num-${i}`} className="flex items-start gap-2 my-1 pl-1 text-slate-700 dark:text-slate-200 leading-relaxed text-xs sm:text-[13px]">
+          <span className="font-mono font-bold text-amber-700 dark:text-amber-400 text-[11px] shrink-0 tabular-nums">{numMatch[1]}.</span>
           <div className="flex-1">{renderFormattedInline(numMatch[2])}</div>
         </div>
       );
@@ -263,7 +263,7 @@ export const RichFormattedText: React.FC<{ text: string }> = ({ text }) => {
 
     // 8. Regular paragraph
     elements.push(
-      <p key={`p-${i}`} className="my-1 text-slate-200 leading-relaxed text-xs sm:text-[13px]">
+      <p key={`p-${i}`} className="my-1 text-slate-700 dark:text-slate-200 leading-relaxed text-xs sm:text-[13px]">
         {renderFormattedInline(line)}
       </p>
     );
@@ -1052,28 +1052,28 @@ INSTRUCTIONS:
   ];
 
   return (
-    <div className="bg-slate-900 border border-purple-500/30 rounded-2xl shadow-2xl overflow-hidden mt-6 transition-all">
+    <div className="glass-panel border-purple-500/35 rounded-2xl overflow-hidden mt-6 transition-all">
       {/* HEADER BANNER */}
-      <div className="bg-gradient-to-r from-purple-950/90 via-slate-900 to-amber-950/80 p-4 sm:p-5 border-b border-purple-500/30 flex flex-wrap items-center justify-between gap-3">
+      <div className="glass-header-slab p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-inner">
-            <Bot className="w-5 h-5 text-purple-400" />
+          <div className="glass-control p-2.5 rounded-xl text-purple-700 dark:text-purple-300 border-purple-500/40">
+            <Bot className="w-5 h-5 text-purple-600 dark:text-purple-400" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm sm:text-base font-black text-white tracking-wide flex items-center gap-1.5">
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-wide flex items-center gap-1.5">
                 <span>Private Local Q&A</span>
               </h3>
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                <Lock className="w-3 h-3 text-emerald-400" />
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40">
+                <Lock className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
                 <span>100% Air-Gapped Local LLM</span>
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/40">
                 {responseLanguage === 'ta' ? 'தமிழ் Output' : 'English Output'}
               </span>
             </div>
-            <p className="text-xs text-slate-300">
-              Runs in <strong>{responseLanguage === 'ta' ? 'Tamil' : 'English'}</strong> on <strong>{formatLocalModelDisplayName(localModelName)}</strong> — absorbs live transits, gates, Lagna &amp; Moon coordinates, and events locally.
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Runs in <strong className="text-slate-900 dark:text-white">{responseLanguage === 'ta' ? 'Tamil' : 'English'}</strong> on <strong className="text-slate-900 dark:text-white">{formatLocalModelDisplayName(localModelName)}</strong> — absorbs live transits, gates, Lagna &amp; Moon coordinates, and events locally.
             </p>
           </div>
         </div>
@@ -1082,13 +1082,13 @@ INSTRUCTIONS:
         <div className="flex flex-wrap items-center gap-2">
           {/* Ollama Status Pill */}
           <div
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-mono transition ${
+            className={`glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-mono transition ${
               ollamaStatus.isOnline
-                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
-                : 'bg-slate-950 border-amber-500/40 text-amber-300'
+                ? 'border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                : 'border-amber-500/40 text-amber-800 dark:text-amber-300'
             }`}
           >
-            <Cpu className={`w-3.5 h-3.5 ${ollamaStatus.isOnline ? 'text-emerald-400' : 'text-amber-400'}`} />
+            <Cpu className={`w-3.5 h-3.5 ${ollamaStatus.isOnline ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`} />
             <span>
               {ollamaStatus.isOnline
                 ? `Ollama Online (${formatLocalModelDisplayName(localModelName)})`
@@ -1098,7 +1098,7 @@ INSTRUCTIONS:
               type="button"
               onClick={checkOllamaHealth}
               title="Scan local Ollama models on port 11434"
-              className="hover:text-white cursor-pointer ml-1"
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer ml-1"
             >
               <RefreshCw className={`w-3 h-3 ${ollamaStatus.checking ? 'animate-spin' : ''}`} />
             </button>
@@ -1110,8 +1110,8 @@ INSTRUCTIONS:
             onClick={() => setShowEngineSettings(prev => !prev)}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
               showEngineSettings
-                ? 'bg-purple-500/20 border-purple-400 text-purple-200'
-                : 'bg-slate-950 hover:bg-slate-800 border-slate-700 text-slate-300'
+                ? 'bg-purple-500/20 border-purple-500 text-purple-800 dark:text-purple-200'
+                : 'glass-control text-slate-700 dark:text-slate-300'
             }`}
             title="Configure Ollama URL & context window"
           >
@@ -1123,10 +1123,10 @@ INSTRUCTIONS:
           <button
             type="button"
             onClick={handleDownloadHtmlTranscript}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-950/80 hover:bg-purple-900 border border-purple-500/50 text-purple-200 text-xs font-bold transition cursor-pointer shadow active:scale-95"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-800 dark:text-purple-200 text-xs font-bold transition cursor-pointer shadow-sm active:scale-95"
             title="Download complete styled Q&A session as standalone HTML report"
           >
-            <FileText className="w-3.5 h-3.5 text-purple-300" />
+            <FileText className="w-3.5 h-3.5 text-purple-700 dark:text-purple-300" />
             <span className="hidden sm:inline">Download HTML</span>
           </button>
 
@@ -1134,10 +1134,10 @@ INSTRUCTIONS:
           <button
             type="button"
             onClick={handleDownloadMarkdownTranscript}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold transition cursor-pointer shadow active:scale-95"
+            className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-800 dark:text-slate-200 text-xs font-bold transition cursor-pointer active:scale-95"
             title="Download full Q&A transcript as Markdown (.md)"
           >
-            <Download className="w-3.5 h-3.5 text-amber-400" />
+            <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
             <span className="hidden sm:inline">Export .MD</span>
           </button>
 
@@ -1145,7 +1145,7 @@ INSTRUCTIONS:
           <button
             type="button"
             onClick={handleClearHistory}
-            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-300 transition cursor-pointer"
+            className="glass-control p-1.5 rounded-xl text-slate-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-300 transition cursor-pointer"
             title="Clear Q&A chat history"
           >
             <Trash2 className="w-4 h-4" />
@@ -1155,7 +1155,7 @@ INSTRUCTIONS:
           <button
             type="button"
             onClick={() => setIsExpanded(prev => !prev)}
-            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
+            className="glass-control p-1.5 rounded-xl text-slate-700 dark:text-slate-300 transition cursor-pointer"
             title={isExpanded ? 'Collapse Local Q&A' : 'Expand Local Q&A'}
           >
             {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -1166,10 +1166,10 @@ INSTRUCTIONS:
       {isExpanded && (
         <div className="p-4 sm:p-5 space-y-4">
           {/* LOCAL MODEL SELECTOR & LANGUAGE BAR */}
-          <div className="p-3 rounded-xl bg-slate-950/90 border border-purple-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="glass-subpanel p-3 rounded-xl border-purple-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-purple-300 flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-amber-400" />
+              <span className="font-bold text-purple-800 dark:text-purple-300 flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Local Model:</span>
               </span>
               {ollamaStatus.availableModels.length > 0 ? (
@@ -1182,15 +1182,15 @@ INSTRUCTIONS:
                       localStorage.setItem('astro_ollama_model', val);
                     } catch {}
                   }}
-                  className="bg-slate-900 border border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-300 focus:outline-none cursor-pointer max-w-xs sm:max-w-sm"
+                  className="glass-control border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-800 dark:text-amber-300 focus:outline-none cursor-pointer max-w-xs sm:max-w-sm"
                 >
                   {ollamaStatus.availableModels.map(m => (
-                    <option key={m} value={m} className="bg-slate-950 text-white">
+                    <option key={m} value={m} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                       {m}
                     </option>
                   ))}
                   {!ollamaStatus.availableModels.includes(localModelName) && (
-                    <option value={localModelName} className="bg-slate-950 text-amber-300">
+                    <option value={localModelName} className="bg-white dark:bg-slate-900 text-amber-800 dark:text-amber-300">
                       {localModelName} (configured)
                     </option>
                   )}
@@ -1206,7 +1206,7 @@ INSTRUCTIONS:
                       localStorage.setItem('astro_ollama_model', val);
                     } catch {}
                   }}
-                  className="bg-slate-900 border border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-300 w-72 focus:outline-none"
+                  className="glass-control border-purple-500/40 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-amber-800 dark:text-amber-300 w-72 focus:outline-none"
                   placeholder={PREFERRED_VEDIC_14B_MODEL}
                 />
               )}
@@ -1221,7 +1221,7 @@ INSTRUCTIONS:
                       localStorage.setItem('astro_ollama_model', match);
                     } catch {}
                   }}
-                  className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-bold cursor-pointer transition"
+                  className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-[11px] font-bold cursor-pointer transition"
                   title="Switch to hf.co/gnanasreekar/vedic-qwen2.5-14b-GGUF:Q4_K_M"
                 >
                   Use Vedic 14B (English)
@@ -1230,11 +1230,11 @@ INSTRUCTIONS:
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                <Globe className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                <Globe className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
                 <span>Q&amp;A Language:</span>
               </span>
-              <div className="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-0.5">
+              <div className="glass-segmented inline-flex rounded-lg p-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1245,8 +1245,8 @@ INSTRUCTIONS:
                   }}
                   className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold cursor-pointer transition ${
                     responseLanguage === 'en'
-                      ? 'bg-cyan-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-cyan-600 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   English
@@ -1261,21 +1261,21 @@ INSTRUCTIONS:
                   }}
                   className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold cursor-pointer transition ${
                     responseLanguage === 'ta'
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   தமிழ்
                 </button>
               </div>
-              <span className="text-[10.5px] font-mono text-slate-500">ctx: {numCtx.toLocaleString()}</span>
+              <span className="text-[10.5px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">ctx: {numCtx.toLocaleString()}</span>
             </div>
           </div>
 
           {/* MONTHLY BATCH & LOCAL RUN LOADER BAR */}
-          <div className="p-2.5 rounded-xl bg-slate-950/80 border border-amber-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="glass-subpanel p-2.5 rounded-xl border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="font-bold text-amber-300 flex items-center gap-1.5 shrink-0">
+              <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5 shrink-0">
                 <Database className="w-3.5 h-3.5" />
                 <span>Month Batch Run:</span>
               </span>
@@ -1297,11 +1297,11 @@ INSTRUCTIONS:
                     setLoadingBatchEntry(false);
                   }
                 }}
-                className="bg-slate-900 border border-amber-500/40 rounded-lg px-2.5 py-1 text-xs text-slate-200 max-w-xs sm:max-w-md truncate focus:outline-none cursor-pointer"
+                className="glass-control border-amber-500/40 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200 max-w-xs sm:max-w-md truncate focus:outline-none cursor-pointer"
               >
-                <option value="__none__">Live Screen Ephemeris Only ({monthName} {selectedYear})</option>
+                <option value="__none__" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Live Screen Ephemeris Only ({monthName} {selectedYear})</option>
                 {monthBatchList.map(item => (
-                  <option key={item.cacheId} value={item.cacheId}>
+                  <option key={item.cacheId} value={item.cacheId} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
                     {item.dateRange} — {item.modelUsed} ({item.providerUsed})
                   </option>
                 ))}
@@ -1309,7 +1309,7 @@ INSTRUCTIONS:
               <button
                 type="button"
                 onClick={() => void refreshMonthBatchList(false)}
-                className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] cursor-pointer"
+                className="glass-control px-2 py-1 rounded-lg text-slate-700 dark:text-slate-300 text-[11px] cursor-pointer"
                 title="Refresh saved batch runs from disk"
               >
                 <RefreshCw className={`w-3 h-3 ${loadingBatchEntry ? 'animate-spin' : ''}`} />
@@ -1317,7 +1317,7 @@ INSTRUCTIONS:
             </div>
             <div className="flex items-center gap-2">
               {loadedBatchEntry && (
-                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10.5px] font-mono">
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-[10.5px] font-mono tabular-nums">
                   Batch Attached ({loadedBatchEntry.dateRange})
                 </span>
               )}
@@ -1326,7 +1326,7 @@ INSTRUCTIONS:
                   href={loadedBatchEntry.htmlUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-indigo-200 text-[11px] font-bold"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-indigo-800 dark:text-indigo-200 text-[11px] font-bold"
                 >
                   <span>Open Batch HTML</span>
                   <ExternalLink className="w-3 h-3" />
@@ -1336,9 +1336,9 @@ INSTRUCTIONS:
           </div>
 
           {showEngineSettings && (
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="glass-subpanel p-3 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block text-[11px] font-bold text-slate-400 mb-1">Ollama Base URL</label>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Ollama Base URL</label>
                 <input
                   type="text"
                   value={ollamaEndpoint}
@@ -1348,59 +1348,59 @@ INSTRUCTIONS:
                       localStorage.setItem('astro_ollama_endpoint', e.target.value);
                     } catch {}
                   }}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-amber-200 focus:outline-none"
+                  className="w-full glass-control rounded-lg px-2.5 py-1.5 font-mono text-amber-800 dark:text-amber-200 focus:outline-none"
                   placeholder="http://localhost:11434"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-400 mb-1">Context Window (num_ctx)</label>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Context Window (num_ctx)</label>
                 <select
                   value={numCtx}
                   onChange={e => setNumCtx(parseInt(e.target.value, 10))}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 font-mono text-emerald-300 focus:outline-none cursor-pointer"
+                  className="w-full glass-control rounded-lg px-2.5 py-1.5 font-mono text-emerald-800 dark:text-emerald-300 focus:outline-none cursor-pointer"
                 >
-                  <option value={8192}>8,192 tokens (Faster)</option>
-                  <option value={16384}>16,384 tokens (Recommended for 14B)</option>
-                  <option value={32768}>32,768 tokens (Deep Context)</option>
+                  <option value={8192} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">8,192 tokens (Faster)</option>
+                  <option value={16384} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">16,384 tokens (Recommended for 14B)</option>
+                  <option value={32768} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">32,768 tokens (Deep Context)</option>
                 </select>
               </div>
             </div>
           )}
 
           {/* PRIVACY & MEMORY PILL BANNER */}
-          <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-xs flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-slate-300 font-mono text-[11px]">
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+          <div className="glass-subpanel p-3 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-mono text-[11px]">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
               <span>
-                <strong>Zero PII Transmission</strong>: Runs locally via Ollama ({formatLocalModelDisplayName(localModelName)}) in {responseLanguage === 'ta' ? 'Tamil' : 'English'} — all queries stay on your machine.
+                <strong className="text-slate-900 dark:text-white">Zero PII Transmission</strong>: Runs locally via Ollama ({formatLocalModelDisplayName(localModelName)}) in {responseLanguage === 'ta' ? 'Tamil' : 'English'} — all queries stay on your machine.
               </span>
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-mono text-purple-300">
+            <div className="flex items-center gap-2 text-[11px] font-mono text-purple-800 dark:text-purple-300 tabular-nums">
               <span>Screen Memory:</span>
-              <span className="font-bold text-white">{monthName} {selectedYear}</span>
+              <span className="font-bold text-slate-900 dark:text-white">{monthName} {selectedYear}</span>
               <span>&bull;</span>
-              <span className="text-amber-300">{toCleanEnglishPlanet(activeDashaHierarchy.pratyantardasha)} PD</span>
+              <span className="text-amber-800 dark:text-amber-300">{toCleanEnglishPlanet(activeDashaHierarchy.pratyantardasha)} PD</span>
             </div>
           </div>
 
           {/* CHAT MESSAGES WINDOW */}
           <div
             ref={chatScrollRef}
-            className="h-96 sm:h-[430px] overflow-y-auto space-y-4 p-3.5 sm:p-5 rounded-xl bg-slate-950 border border-slate-800/90 scrollbar-thin"
+            className="glass-subpanel h-96 sm:h-[430px] overflow-y-auto space-y-4 p-3.5 sm:p-5 rounded-xl scrollbar-thin"
           >
             {messages.map(msg => (
               <div
                 key={msg.id}
                 className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
               >
-                <div className="flex items-center gap-1.5 mb-1 px-1 text-[10px] text-slate-400 font-mono">
+                <div className="flex items-center gap-1.5 mb-1 px-1 text-[10px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                   {msg.sender === 'user' ? (
-                    <span className="text-amber-300 font-bold">You (Private Query)</span>
+                    <span className="text-amber-800 dark:text-amber-300 font-bold">You (Private Query)</span>
                   ) : (
-                    <span className="text-purple-300 font-bold flex items-center gap-1">
-                      <Bot className="w-3.5 h-3.5 text-purple-400" />
+                    <span className="text-purple-800 dark:text-purple-300 font-bold flex items-center gap-1">
+                      <Bot className="w-3.5 h-3.5 text-purple-700 dark:text-purple-400" />
                       <span>Local Q&A</span>
-                      {msg.modelUsed && <span className="text-slate-500 font-normal">({msg.modelUsed})</span>}
+                      {msg.modelUsed && <span className="text-slate-500 dark:text-slate-400 font-normal">({msg.modelUsed})</span>}
                     </span>
                   )}
                   <span>&bull; {msg.timestamp}</span>
@@ -1409,8 +1409,8 @@ INSTRUCTIONS:
                 <div
                   className={`max-w-[94%] sm:max-w-[88%] rounded-2xl p-4 text-xs sm:text-[13px] leading-relaxed shadow-lg relative group ${
                     msg.sender === 'user'
-                      ? 'bg-gradient-to-r from-amber-600 to-amber-700 text-slate-950 font-semibold'
-                      : 'bg-slate-900/95 border border-purple-500/25 text-slate-100 font-normal'
+                      ? 'glass-btn-primary text-slate-950 font-semibold'
+                      : 'glass-panel border-purple-500/30 text-slate-800 dark:text-slate-100 font-normal'
                   }`}
                 >
                   {/* Rich Rendered Content */}
@@ -1422,16 +1422,16 @@ INSTRUCTIONS:
 
                   {/* Actions for Assistant Message: Copy and Download */}
                   {msg.sender === 'assistant' && (
-                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1 bg-slate-900/90 border border-slate-700/80 rounded-lg p-0.5 opacity-0 group-hover:opacity-100 transition shadow">
+                    <div className="glass-control absolute top-2.5 right-2.5 flex items-center gap-1 rounded-lg p-0.5 opacity-0 group-hover:opacity-100 transition">
                       {/* Copy Button */}
                       <button
                         type="button"
                         onClick={() => handleCopyMessage(msg.text, msg.id)}
-                        className="p-1 rounded text-slate-400 hover:text-white transition cursor-pointer"
+                        className="p-1 rounded text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
                         title="Copy formatted answer to clipboard"
                       >
                         {copyFeedback === msg.id ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
@@ -1441,11 +1441,11 @@ INSTRUCTIONS:
                       <button
                         type="button"
                         onClick={() => handleDownloadSingleMessage(msg)}
-                        className="p-1 rounded text-slate-400 hover:text-amber-300 transition cursor-pointer"
+                        className="p-1 rounded text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-300 transition cursor-pointer"
                         title="Download this answer as Markdown file"
                       >
                         {downloadFeedback === msg.id ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <FileDown className="w-3.5 h-3.5" />
                         )}
@@ -1458,21 +1458,21 @@ INSTRUCTIONS:
 
             {isGenerating && (
               <div className="flex flex-col items-start animate-fadeIn">
-                <div className="flex items-center gap-1.5 mb-1 px-1 text-[10px] text-purple-300 font-mono">
-                  <Bot className="w-3.5 h-3.5 text-purple-400 animate-spin" />
+                <div className="flex items-center gap-1.5 mb-1 px-1 text-[10px] text-purple-800 dark:text-purple-300 font-mono">
+                  <Bot className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 animate-spin" />
                   <span>Evaluating screen astrological geometry...</span>
                 </div>
-                <div className="p-4 rounded-2xl bg-slate-900 border border-purple-500/40 text-xs text-purple-200 flex flex-wrap items-center gap-3 shadow-lg">
+                <div className="glass-panel p-4 rounded-2xl border-purple-500/40 text-xs text-purple-800 dark:text-purple-200 flex flex-wrap items-center gap-3">
                   <div className="flex space-x-1.5">
-                    <div className="w-2.5 h-2.5 bg-purple-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
-                    <div className="w-2.5 h-2.5 bg-amber-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
-                    <div className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-bounce" />
+                    <div className="w-2.5 h-2.5 bg-purple-500 rounded-full animate-bounce [animation-delay:-0.3s]" />
+                    <div className="w-2.5 h-2.5 bg-amber-500 rounded-full animate-bounce [animation-delay:-0.15s]" />
+                    <div className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-bounce" />
                   </div>
                   <span className="font-medium">Synthesizing transits, active gates, and matching your scenarios...</span>
                   <button
                     type="button"
                     onClick={handleCancelGeneration}
-                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                     <span>Cancel</span>
@@ -1484,7 +1484,7 @@ INSTRUCTIONS:
 
           {/* QUICK PROMPT CHIPS */}
           <div className="space-y-1.5">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider block">
               Quick Prediction Questions (Click to Ask):
             </span>
             <div className="flex flex-wrap gap-2">
@@ -1494,9 +1494,9 @@ INSTRUCTIONS:
                   type="button"
                   onClick={() => handleSendMessage(q.prompt)}
                   disabled={isGenerating}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-purple-950/60 border border-slate-800 hover:border-purple-500/50 text-slate-300 hover:text-white text-xs font-medium transition cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+                  className="glass-control px-2.5 py-1.5 rounded-xl hover:border-purple-500/50 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-xs font-medium transition cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
                 >
-                  <Sparkles className="w-3 h-3 text-amber-400" />
+                  <Sparkles className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                   <span>{q.label}</span>
                 </button>
               ))}
@@ -1517,13 +1517,13 @@ INSTRUCTIONS:
               onChange={(e) => setUserInput(e.target.value)}
               placeholder="Ask specific scenario questions (e.g. 'Is this month high income? Compare on-site vs new role...')"
               disabled={isGenerating}
-              className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-purple-500 transition shadow-inner font-sans"
+              className="flex-1 glass-control rounded-xl px-4 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-purple-500 transition font-sans"
             />
             {isGenerating ? (
               <button
                 type="button"
                 onClick={handleCancelGeneration}
-                className="flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 font-bold text-xs sm:text-sm transition cursor-pointer shrink-0"
+                className="flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-800 dark:text-rose-200 font-bold text-xs sm:text-sm transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
                 <span>Cancel</span>
@@ -1542,14 +1542,14 @@ INSTRUCTIONS:
 
           {/* OLLAMA LOCAL SETUP NOTICE IF OFFLINE */}
           {!ollamaStatus.isOnline && (
-            <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/40 text-amber-200 text-xs flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="p-3 rounded-xl bg-amber-500/15 dark:bg-amber-950/30 border border-amber-500/40 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <span className="font-bold text-amber-300 block">
+                <span className="font-bold text-amber-800 dark:text-amber-300 block">
                   To power Local Q&amp;A directly in English with {formatLocalModelDisplayName(localModelName)} (zero external network):
                 </span>
-                <p className="text-[11px] text-amber-100 leading-relaxed">
-                  Ensure Ollama is running on <code className="text-amber-300">{ollamaEndpoint}</code> (for example: <code className="bg-slate-900 px-1.5 py-0.5 rounded text-amber-300 font-mono">ollama serve</code> or <code className="bg-slate-900 px-1.5 py-0.5 rounded text-amber-300 font-mono">ollama run {PREFERRED_VEDIC_14B_MODEL}</code>), then click Refresh above. Until connected, the built-in Astrological Ground Truth Analyzer answers instantly!
+                <p className="text-[11px] text-amber-900 dark:text-amber-100 leading-relaxed">
+                  Ensure Ollama is running on <code className="text-amber-800 dark:text-amber-300 font-semibold">{ollamaEndpoint}</code> (for example: <code className="glass-control px-1.5 py-0.5 rounded text-amber-800 dark:text-amber-300 font-mono">ollama serve</code> or <code className="glass-control px-1.5 py-0.5 rounded text-amber-800 dark:text-amber-300 font-mono">ollama run {PREFERRED_VEDIC_14B_MODEL}</code>), then click Refresh above. Until connected, the built-in Astrological Ground Truth Analyzer answers instantly!
                 </p>
               </div>
             </div>

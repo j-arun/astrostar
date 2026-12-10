@@ -1,5 +1,151 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   3D Glassmorphism Preview Utilities (Obsidian Gold, Sapphire Platinum, Quartz)
+   ========================================================================== */
+
+.glass-obsidian-canvas {
+  background:
+    radial-gradient(1200px 600px at 15% -10%, rgba(245, 158, 11, 0.14), transparent 55%),
+    radial-gradient(900px 550px at 85% 10%, rgba(6, 182, 212, 0.12), transparent 50%),
+    linear-gradient(160deg, #050811 0%, #0a101f 50%, #060913 100%);
+}
+
+.glass-obsidian-panel {
+  background: linear-gradient(165deg, rgba(24, 32, 52, 0.72) 0%, rgba(10, 15, 29, 0.82) 100%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55),
+    0 18px 40px -14px rgba(0, 0, 0, 0.78),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.glass-obsidian-header-slab {
+  background: linear-gradient(180deg, rgba(46, 57, 82, 0.68) 0%, rgba(19, 27, 45, 0.86) 100%);
+  backdrop-filter: blur(18px);
+  border-top: 1px solid rgba(255, 255, 255, 0.26);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 10px 22px -8px rgba(0, 0, 0, 0.7);
+}
+
+.glass-obsidian-nav-active {
+  background: linear-gradient(145deg, rgba(251, 191, 36, 0.94) 0%, rgba(217, 119, 6, 0.9) 100%);
+  border-top: 1px solid rgba(254, 243, 199, 0.7);
+  border-bottom: 1px solid rgba(120, 53, 15, 0.85);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    0 10px 22px -6px rgba(245, 158, 11, 0.45);
+}
+
+.glass-obsidian-nav-item {
+  background: linear-gradient(180deg, rgba(30, 41, 64, 0.55) 0%, rgba(15, 23, 42, 0.68) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 14px -6px rgba(0, 0, 0, 0.65);
+}
+
+.glass-sapphire-canvas {
+  background:
+    radial-gradient(1100px 650px at 20% 0%, rgba(56, 189, 248, 0.16), transparent 55%),
+    radial-gradient(900px 600px at 85% 90%, rgba(99, 102, 241, 0.18), transparent 55%),
+    linear-gradient(155deg, #081226 0%, #0f1d38 52%, #0a1428 100%);
+}
+
+.glass-sapphire-panel {
+  background: linear-gradient(160deg, rgba(30, 50, 88, 0.52) 0%, rgba(14, 27, 54, 0.68) 100%);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(148, 197, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 242, 254, 0.25),
+    inset 0 -1px 0 rgba(7, 15, 34, 0.65),
+    0 20px 44px -12px rgba(2, 8, 23, 0.72);
+}
+
+.glass-sapphire-header-slab {
+  background: linear-gradient(180deg, rgba(61, 88, 134, 0.52) 0%, rgba(25, 42, 74, 0.76) 100%);
+  backdrop-filter: blur(18px);
+  border-top: 1px solid rgba(224, 242, 254, 0.34);
+  border-left: 1px solid rgba(148, 197, 255, 0.16);
+  border-right: 1px solid rgba(148, 197, 255, 0.12);
+  border-bottom: 1px solid rgba(6, 12, 28, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 10px 22px -6px rgba(4, 10, 26, 0.65);
+}
+
+.glass-sapphire-nav-active {
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.32) 0%, rgba(245, 158, 11, 0.28) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 10px 24px -6px rgba(56, 189, 248, 0.32);
+}
+
+.glass-sapphire-nav-item {
+  background: linear-gradient(180deg, rgba(35, 57, 98, 0.42) 0%, rgba(19, 34, 64, 0.55) 100%);
+  border: 1px solid rgba(148, 197, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(224, 242, 254, 0.16),
+    0 6px 14px -6px rgba(3, 8, 22, 0.6);
+}
+
+.glass-quartz-canvas {
+  background:
+    radial-gradient(1000px 550px at 15% 0%, rgba(217, 119, 6, 0.09), transparent 55%),
+    radial-gradient(900px 600px at 90% 10%, rgba(14, 165, 233, 0.09), transparent 55%),
+    linear-gradient(160deg, #eef2f7 0%, #e2e8f0 50%, #edf2f8 100%);
+}
+
+.glass-quartz-panel {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.84) 0%, rgba(241, 245, 249, 0.72) 100%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.25),
+    0 18px 36px -12px rgba(15, 23, 42, 0.14),
+    0 4px 10px rgba(15, 23, 42, 0.06);
+}
+
+.glass-quartz-header-slab {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(226, 232, 240, 0.82) 100%);
+  backdrop-filter: blur(16px);
+  border-top: 1px solid rgba(255, 255, 255, 1);
+  border-left: 1px solid rgba(255, 255, 255, 0.8);
+  border-right: 1px solid rgba(203, 213, 225, 0.7);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 8px 18px -6px rgba(15, 23, 42, 0.14);
+}
+
+.glass-quartz-nav-active {
+  background: linear-gradient(145deg, rgba(217, 119, 6, 0.92) 0%, rgba(180, 83, 9, 0.95) 100%);
+  border-top: 1px solid rgba(254, 243, 199, 0.8);
+  border-bottom: 1px solid rgba(120, 53, 15, 0.55);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    0 10px 20px -6px rgba(180, 83, 9, 0.34);
+}
+
+.glass-quartz-nav-item {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(226, 232, 240, 0.65) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 6px 14px -6px rgba(15, 23, 42, 0.12);
+}
+
 @media print {
   @page {
     size: A4 portrait;
@@ -13,3 +159,4 @@
     print-color-adjust: exact;
   }
 }
+

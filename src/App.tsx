@@ -25,7 +25,8 @@ import {
   Check,
   Edit3,
   // === [ADDON: NATAL_V1_END] ===
-  Download
+  Download,
+  Eye
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -69,6 +70,7 @@ import {
   StoredLifeHistoryReport
 } from './services/lifeHistoryService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
+import { DesignMockupsPreview } from './components/DesignMockupsPreview';
 
 // Standard 12 South Indian chart cell coordinate mappings (row, col)
 // 0,0: Meenam (Pisces)   | 0,1: Mesham (Aries)   | 0,2: Rishabam (Taurus) | 0,3: Mithunam (Gemini)
@@ -104,10 +106,10 @@ const SOUTH_INDIAN_CELLS: ChartCellDef[] = [
 
 export default function App() {
   // === [ADDON: NATAL_V1_START] (Added 'natal_v1' to activeTab union) ===
-  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'report' | 'manifestation' | 'api' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'report' | 'manifestation' | 'api' | 'settings' | 'design_mockups'>(() => {
     try {
       const saved = typeof window !== 'undefined' ? sessionStorage.getItem('astro_active_tab_v1') : null;
-      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'report' || saved === 'manifestation' || saved === 'api' || saved === 'settings') {
+      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'report' || saved === 'manifestation' || saved === 'api' || saved === 'settings' || saved === 'design_mockups') {
         return saved;
       }
     } catch {}
@@ -572,6 +574,7 @@ export default function App() {
               { id: 'manifestation', label: 'Event Manifestation Studio', icon: Sparkles },
               { id: 'api', label: 'Query Studio', icon: Server },
               { id: 'settings', label: 'Settings', icon: Settings },
+              { id: 'design_mockups', label: 'UI Mockups (3D Glass)', icon: Eye },
             ].map(tab => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -721,6 +724,15 @@ export default function App() {
                   {expandLifeHistory ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('design_mockups')}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-400/50 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Preview 3D Glass UI Mockups</span>
+              </button>
             </div>
 
             {/* SECTION 1: 1. Chart Selector Ribbon */}
@@ -1296,6 +1308,16 @@ export default function App() {
             key={`${activePersonId}-settings`}
             activePersonId={activePersonId}
             onNavigateToReport={() => setActiveTab('report')}
+          />
+        )}
+
+        {/* TAB 6: UI MOCKUP PROTOTYPE VIEWER (TEMPORARY PREVIEW BEFORE APPLYING) */}
+        {activeTab === 'design_mockups' && (
+          <DesignMockupsPreview
+            activePersonId={activePersonId}
+            activeSymbolicLabel={activeSymbolicLabel}
+            placements={activeRecord.placements || sampleNatalPlacements}
+            onBackToCharts={() => setActiveTab('charts')}
           />
         )}
       </main>

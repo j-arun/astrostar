@@ -16,7 +16,10 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  HardDrive
+  HardDrive,
+  Eye,
+  Copy,
+  Check
 } from 'lucide-react';
 import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
 import { DashaIntervalItem } from '../data/apiService';
@@ -24,6 +27,7 @@ import { NatalAspectId, NatalV1EnrichmentInput } from '../services/natalDashaPro
 import {
   buildCompleteLifeHistoryContext,
   fetchPersonFullLifelineBundle,
+  formatLifeHistoryPromptForCopy,
   LifeHistoryComputedContext,
   LifeHistoryProviderId,
   runSingleProviderLifeHistory,
@@ -546,6 +550,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   );
   const userPickedTabRef = useRef(false);
   const [runningProvider, setRunningProvider] = useState<LifeHistoryProviderId | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -637,6 +642,37 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     abortRef.current?.abort();
   };
 
+  const activeReport = reports[activeProviderTab];
+
+  const handleCopyGenerationPrompt = async () => {
+    const sys =
+      activeReport?.success && activeReport.systemInstructionUsed
+        ? activeReport.systemInstructionUsed
+        : computedContext.promptResult.systemInstruction;
+    const usr =
+      activeReport?.success && activeReport.promptUsed
+        ? activeReport.promptUsed
+        : computedContext.promptResult.prompt;
+    const fullPromptText = formatLifeHistoryPromptForCopy(sys, usr);
+
+    try {
+      await navigator.clipboard.writeText(fullPromptText);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = fullPromptText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {}
+      document.body.removeChild(ta);
+    }
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 2000);
+  };
+
   const handleDownloadActivePdf = () => {
     downloadLifeHistoryPdf({
       profile: computedContext.profile,
@@ -650,7 +686,6 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     });
   };
 
-  const activeReport = reports[activeProviderTab];
   const activePdfTitle =
     activeProviderTab === 'gemini_pro' ? 'Download Gemini Overview PDF' : 'Download Fable Overview PDF';
 
@@ -870,6 +905,31 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                     <span>Cancel</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleCopyGenerationPrompt}
+                  className={`h-9 px-2.5 rounded-xl flex items-center justify-center gap-1 cursor-pointer transition shrink-0 ${
+                    copiedPrompt
+                      ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                      : 'glass-control text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300'
+                  }`}
+                  title={
+                    copiedPrompt
+                      ? 'Generation prompt copied to clipboard!'
+                      : 'Copy the exact prompt used to generate this Life History'
+                  }
+                  aria-label="Copy generation prompt to clipboard"
+                >
+                  {copiedPrompt ? (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <>
+                      <Eye className="w-4 h-4" />
+                      <Copy className="w-3 h-3 opacity-75" />
+                    </>
+                  )}
+                </button>
               </div>
 
               {/* Icon-only Contextual Download Button (Gemini or Fable Overview PDF based on selection) */}

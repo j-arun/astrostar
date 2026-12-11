@@ -907,10 +907,20 @@ export async function runNatalDashaAISynthesis(params: {
     };
   }
 
+  const sanitizeStoredKey = (val: string | null): string => {
+    let s = (val || '').trim();
+    s = s.replace(/^(?:ANTHROPIC_API_KEY|CLAUDE_API_KEY|GEMINI_API_KEY)\s*=\s*/i, '').trim();
+    s = s.replace(/^Bearer\s+/i, '').trim();
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      s = s.slice(1, -1).trim();
+    }
+    return s.replace(/[\r\n]/g, '').trim();
+  };
+
   const geminiKey =
-    (typeof window !== 'undefined' ? localStorage.getItem('astro_gemini_api_key') : null) || '';
+    typeof window !== 'undefined' ? sanitizeStoredKey(localStorage.getItem('astro_gemini_api_key')) : '';
   const anthropicKey =
-    (typeof window !== 'undefined' ? localStorage.getItem('astro_anthropic_api_key') : null) || '';
+    typeof window !== 'undefined' ? sanitizeStoredKey(localStorage.getItem('astro_anthropic_api_key')) : '';
   const thinkingMode =
     (typeof window !== 'undefined'
       ? (localStorage.getItem('astro_anthropic_thinking_mode') as 'disabled' | 'enabled' | 'auto')

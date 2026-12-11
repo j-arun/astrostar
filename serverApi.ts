@@ -814,24 +814,49 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       res.setHeader('Content-Type', 'application/json');
       const { prompt, system, usePromptCache, model: requestedModel, apiKey: bodyApiKey, thinkingMode, budgetTokens, maxTokens, isTestPing } = JSON.parse(body || '{}');
 
+      const sanitizeClaudeKey = (val: unknown): string => {
+        let s = String(val || '').trim();
+        s = s.replace(/^(?:ANTHROPIC_API_KEY|CLAUDE_API_KEY)\s*=\s*/i, '').trim();
+        s = s.replace(/^Bearer\s+/i, '').trim();
+        if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+          s = s.slice(1, -1).trim();
+        }
+        return s.replace(/[\r\n]/g, '').trim();
+      };
+
       const customHeaderKey = req.headers['x-api-key'] as string | undefined;
-      const rawKey = (
-        bodyApiKey ||
-        customHeaderKey ||
+      const clientProvidedKey = sanitizeClaudeKey(bodyApiKey || customHeaderKey || '');
+      const serverEnvKey = sanitizeClaudeKey(
         env.ANTHROPIC_API_KEY ||
         process.env.ANTHROPIC_API_KEY ||
         env.CLAUDE_API_KEY ||
         process.env.CLAUDE_API_KEY ||
         ''
-      ).trim();
+      );
+      let rawKey = clientProvidedKey || serverEnvKey;
 
-      const isPlaceholder = !rawKey || rawKey === 'MY_ANTHROPIC_API_KEY' || rawKey.includes('placeholder') || rawKey.includes('your_api_key');
+      const isPlaceholder =
+        !rawKey ||
+        rawKey === 'MY_ANTHROPIC_API_KEY' ||
+        rawKey === 'undefined' ||
+        rawKey === 'null' ||
+        rawKey.includes('placeholder') ||
+        rawKey.includes('your_api_key');
 
       if (isPlaceholder) {
         res.statusCode = 400;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({
           error: 'ANTHROPIC_API_KEY is not configured. Please set ANTHROPIC_API_KEY="sk-ant-..." in your .env file or enter your key in the UI Claude API Key field. (Get a key at https://console.anthropic.com).'
+        }));
+        return;
+      }
+
+      if (rawKey.startsWith('AIza')) {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({
+          error: 'Anthropic Claude Error: A Google Gemini API key (AIza...) is saved in your Claude API Key slot. Please replace it with an Anthropic key (sk-ant-...) from https://console.anthropic.com.'
         }));
         return;
       }
@@ -932,13 +957,36 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         }
       }
 
+      if (!anthropicResponse.ok && anthropicResponse.status === 401 && clientProvidedKey && serverEnvKey && clientProvidedKey !== serverEnvKey) {
+        console.log('Client-supplied Claude key returned 401; retrying with server ANTHROPIC_API_KEY...');
+        rawKey = serverEnvKey;
+        anthropicResponse = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': rawKey,
+            'anthropic-version': '2023-06-01'
+          },
+          body: JSON.stringify(payload)
+        });
+        data = await anthropicResponse.json();
+        console.log('ANTHROPIC ENV FALLBACK STATUS:', anthropicResponse.status);
+      }
+
       if (!anthropicResponse.ok) {
         console.error('ANTHROPIC ERROR RESPONSE:', JSON.stringify(data));
         res.statusCode = anthropicResponse.status;
         res.setHeader('Content-Type', 'application/json');
         const errMessage = data?.error?.message || `HTTP ${anthropicResponse.status}: ${JSON.stringify(data)}`;
+        const keySourceHint = clientProvidedKey
+          ? 'Your browser-saved Claude API key was rejected by Anthropic (it may be expired, revoked, or malformed).'
+          : 'The server ANTHROPIC_API_KEY was rejected by Anthropic (it may be expired or revoked).';
+        const formattedErr =
+          anthropicResponse.status === 401 || errMessage.toLowerCase().includes('invalid x-api-key')
+            ? `Anthropic Claude Error: ${errMessage}. ${keySourceHint} Please update your Claude key (sk-ant-...) from https://console.anthropic.com/settings/keys.`
+            : `Anthropic Claude Error: ${errMessage}`;
         res.end(JSON.stringify({
-          error: `Anthropic Claude Error: ${errMessage}`,
+          error: formattedErr,
           model: primaryModel,
           raw: data
         }));

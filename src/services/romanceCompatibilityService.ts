@@ -377,6 +377,13 @@ export function buildRomanceCompatibilityContext(params: {
     return `MD#${md.index} ${md.cleanMdLord} (${mStart} to ${md.endDate})`;
   });
 
+  // Key relationship-trigger lords across the native's chart (7th lord, DK, UL lord, Venus, Jupiter, Moon, Nodes, plus L5/L7/L11 lords)
+  const relTriggerLords = new Set<string>([seventhLord, dkPlanet, ulLord, 'Venus', 'Jupiter', 'Rahu']);
+  for (const hNum of [5, 7, 11]) {
+    const hSign = ((lagnaIdx + hNum - 2) % 12) + 1;
+    relTriggerLords.add(SIGN_PRIMARY_LORD[hSign]);
+  }
+
   const upcomingLoveWindows = lifetimeEval.rankedByCategory.marriage
     .filter(c => !c.isPast)
     .slice(0, 8)
@@ -393,10 +400,12 @@ export function buildRomanceCompatibilityContext(params: {
       return `- [${c.horizon.toUpperCase()}] ${c.mdLord} MD > ${c.adLord} AD (${c.startDate} to ${c.endDate}) | Love Score ${c.marriageScore}% | ${c.sambandhaLabel} | Top Marriage PDs: ${pdList}`;
     });
 
-  const pastLoveWindows = lifetimeEval.rankedByCategory.marriage
-    .filter(c => c.isPast)
-    .slice(0, 4)
-    .map(c => `- [PAST] ${c.mdLord} MD > ${c.adLord} AD (${c.startDate} to ${c.endDate}) | Love Score ${c.score}% | ${c.sambandhaLabel}`);
+  const fullTimelineMeetingCandidates = lifetimeEval.chronologicalAds
+    .filter(c => c.marriageScore >= 58 || relTriggerLords.has(c.adLord) || c.horizon === 'active')
+    .map(c => {
+      const pdList = c.topMarriagePds.map(p => `${p.pdLord} (${p.startDate}..${p.endDate}, ${p.score}%)`).join(' ; ');
+      return `- [${c.horizon.toUpperCase()}] ${c.mdLord} MD > ${c.adLord} AD (${c.startDate} to ${c.endDate}) | Love Score ${c.marriageScore}% | ${c.sambandhaLabel} | Top Marriage PDs: ${pdList}`;
+    });
 
   // Birth metadata line built strictly from whatever profile details exist (+ optional session override)
   const missingBirthFields: string[] = [];
@@ -490,24 +499,27 @@ export function buildRomanceCompatibilityContext(params: {
       body: jaiminiLines.join('\n')
     },
     {
-      tag: '[VIMSHOTTARI DASHA SUPPORT & 3-YEAR MARRIAGE WINDOWS]',
-      label: 'Vimshottari Dasha Windows',
+      tag: '[VIMSHOTTARI DASHA SUPPORT & LIFE-WIDE MEETING TIMELINES]',
+      label: 'Vimshottari Dasha Timelines',
       body: [
         `Reference Date (Current Anchor): ${todayIso}`,
         `Full Mahadasha Timeline: ${mdOverviewLines.join(' | ')}`,
+        '',
+        'Life-Wide Relationship & Meeting Timeline Candidates (Chronological Past, Active & Upcoming MD > AD + Top PDs):',
+        ...(fullTimelineMeetingCandidates.length > 0 ? fullTimelineMeetingCandidates : ['- Evaluate chronological MD > AD periods from timeline above.']),
         '',
         'Nearest Active & Upcoming Chronological AD Periods (for Near-Term 3-Year Window Evaluation):',
         ...(nearTermLoveWindows.length > 0 ? nearTermLoveWindows : ['- See Mahadasha timeline above.']),
         '',
         'Highest-Scoring Upcoming Relationship Dasha Windows (Ranked Across Future Timeline):',
-        ...(upcomingLoveWindows.length > 0 ? upcomingLoveWindows : ['- Evaluate upcoming MD > AD periods from full timeline above.']),
-        ...(pastLoveWindows.length > 0 ? ['', 'Key Past Relationship Windows (for completeness):', ...pastLoveWindows] : [])
+        ...(upcomingLoveWindows.length > 0 ? upcomingLoveWindows : ['- Evaluate upcoming MD > AD periods from full timeline above.'])
       ].join('\n')
     }
   ];
 
   const taskBlock = [
-    `Task: Describe my likely partner profile: direction/region of origin, appearance, temperament, cultural background, possible name syllables (from 7th lord, DK, UL lord), how we meet, and the best 3-year window with dasha support.`,
+    `Task: Describe my likely partner profile: direction/region of origin, appearance, temperament, cultural background, possible name syllables (from 7th lord, DK, UL lord), how we meet, ALL predicted life time-periods/timelines when I could meet her (exact MD > AD > PD windows), and the best 3-year window with dasha support.`,
+    `Longevity Mandate (MANDATORY FOR EVERY PREDICTION): For EACH AND EVERY predicted meeting timeline and relationship connection across life, explicitly state: (a) when that meeting window occurs, (b) how long that connection is likely to go/last, and (c) whether it will be a Long-Term (enduring/permanent) or Short-Term (transitional/temporary) connection, citing exact planetary/Dasha longevity factors.`,
     `Rules: Cite the rule used for each claim. Mark each as strong, medium or weak. Don't state a name, age or place as fact.`
   ].join('\n');
 
@@ -545,12 +557,22 @@ export function buildRomanceCompatibilityContext(params: {
     '- Evaluate 5th/7th/9th/11th/12th links, 7th lord house placement (`L#`), DK house (`L#`), UL & A7 placement, and D7/D9 activation (work/institutional, intellectual/spiritual, travel/distant network, family/community vs independent meeting).',
     '- Cite exact rule & tag `[Strong]`, `[Medium]`, or `[Weak]`.',
     '',
-    '### 7. Best 3-Year Window with Dasha Support',
-    '- Identify the single strongest upcoming (or active+upcoming, relative to `' + todayIso + '`) 3-year window supported by the supplied Vimshottari Mahadasha > Antardasha > Pratyantardasha timeline, explaining how those Dasha lords activate 7th house/lord, DK, UL/UL lord, D9, D7, SAV, and Shadbala.',
-    '- Give exact MD > AD > PD sub-periods inside that 3-year arc (note past major windows separately if relevant, without stating an age as fact). Tag the timing promise `[Strong]`, `[Medium]`, or `[Weak]`.',
+    '### 7. Complete Life Meeting Timelines & Connection Longevity (Long-Term vs. Short-Term for Every Prediction)',
+    '- Walk chronologically across the entire Vimshottari timeline (Early/Past adult windows, Active 2026+ window, and Future/Upcoming windows from the supplied data, without stating an age as fact) and list ALL significant time periods (`MD > AD > PD` exact date ranges) when a romantic/partner meeting is astrologicaly triggered.',
+    '- **Mandatory for EACH AND EVERY predicted meeting timeline:** explicitly provide:',
+    '  1. **Exact Meeting Window** (`MD > AD > PD` dates + `[Past | Active | Upcoming]`)',
+    '  2. **Meeting Context & Dynamic** (what triggers the meeting during those lords)',
+    '  3. **Expected Connection Duration (How Long It Goes)** (e.g., spans only that PD/AD vs bridges into the next AD/MD — explain what strengthens or cuts off continuity when the next AD/PD shifts)',
+    '  4. **Verdict: Long-Term vs. Short-Term** — explicitly classify EACH prediction as **Long-Term (Enduring / Marriage-Grade)**, **Medium-Term (Evolving / Conditional)**, or **Short-Term (Transitional / Karmic Phase)** based on UL stability, 7th lord/DK/Jupiter-Saturn support, 6/8 or 2/12 Sambandha breaks, D9, D30, and SAV.',
+    '  5. **Rule Cited & Confidence (`[Strong]` / `[Medium]` / `[Weak]`)**.',
     '',
-    '### 8. Evidence & Confidence Summary Table',
-    '- Output a clean Markdown table: `| Area | Core Insight (Probabilistic) | Rule & Chart Citation | Confidence |`'
+    '### 8. Best 3-Year Window with Dasha Support (Plus Longevity Verdict)',
+    '- Identify the single strongest upcoming (or active+upcoming, relative to `' + todayIso + '`) 3-year window supported by the supplied Vimshottari Mahadasha > Antardasha > Pratyantardasha timeline, explaining how those Dasha lords activate 7th house/lord, DK, UL/UL lord, D9, D7, SAV, and Shadbala.',
+    '- Give exact MD > AD > PD sub-periods inside that 3-year arc, explicitly state **how long the connection initiated in that 3-year window will go** and whether it is **Long-Term or Short-Term**, and tag `[Strong]`, `[Medium]`, or `[Weak]`.',
+    '',
+    '### 9. Meeting Timelines, Longevity & Evidence Summary Tables',
+    '- First output a dedicated **Meeting Timeline & Connection Longevity Table**: `| Timeline Window (MD > AD > PD) | Horizon | How You Meet / Dynamic | How Long Connection Goes | Long-Term vs. Short-Term | Rule Cited | Confidence |` covering EVERY meeting timeline predicted above.',
+    '- Second output the **Partner Profile Evidence Table**: `| Area | Core Insight (Probabilistic) | Rule & Chart Citation | Confidence |`'
   ].join('\n');
 
   const fullBlocks = [
@@ -575,7 +597,8 @@ export function buildRomanceCompatibilityContext(params: {
     '1. Ground EVERY claim strictly in the provided chart dump (D1, D9, D7, D30, D2, Vargottama, SAV, BAV, Shadbala, Jaimini, and Vimshottari Dashas). Do not fabricate planetary positions or unprovided data.',
     '2. Cite the exact classical rule AND exact chart placement behind every claim.',
     '3. Mark EVERY claim explicitly as Strong, Medium, or Weak.',
-    '4. NEVER state a specific person name, exact age, or specific city/place as fact — provide probabilistic phonetic syllables, directional/regional tendencies, and Dasha date ranges only.'
+    '4. For EACH AND EVERY predicted meeting timeline, explicitly state how long the connection will last and whether it is a Long-Term or Short-Term connection with its exact astrological longevity proof.',
+    '5. NEVER state a specific person name, exact age, or specific city/place as fact — provide probabilistic phonetic syllables, directional/regional tendencies, and Dasha date ranges only.'
   ].join('\n');
 
   const promptResult: NatalDashaPromptResult = {

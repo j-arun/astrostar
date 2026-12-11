@@ -482,7 +482,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}...
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl leading-relaxed">
-                    Synthesizing D1, D9, D7, D30, D2, Vargottama, SAV/BAV, Shadbala, Jaimini (7th lord, DK, UL lord syllables), and Vimshottari 3-year marriage windows with Strong / Medium / Weak rule citations.
+                    Synthesizing D1, D9, D7, D30, D2, Vargottama, SAV/BAV, Shadbala, Jaimini (7th lord, DK, UL lord syllables), life-wide meeting timelines, connection duration (Long-Term vs. Short-Term per prediction), and the best 3-year window with Strong / Medium / Weak rule citations.
                   </p>
                 </div>
               ) : activeReport ? (
@@ -554,11 +554,11 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     <Sparkles className="w-5 h-5" />
                   </div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Ready to Analyze Partner Profile &amp; 3-Year Relationship Window
+                    Ready to Analyze Partner Profile, Meeting Timelines &amp; Connection Longevity
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
                     Click <strong>Romance Compatibility</strong> in Chart Selector or{' '}
-                    <strong>Run {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'} Romance Report</strong> above to execute the prompt and display the detailed rule-cited report here, or use <strong>Copy Prompt</strong> / <strong>View Prompt</strong> anytime.
+                    <strong>Run {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'} Romance Report</strong> above to map every predicted meeting timeline in life, how long each connection lasts (Long-Term vs. Short-Term), and the best 3-year window with full rule citations.
                   </p>
                 </div>
               )}

@@ -67,6 +67,7 @@ import {
   loadCachedLifeHistoriesMap,
   loadProfileLifeHistories,
   saveProfileLifeHistory,
+  saveProfileLifeHistoryFollowUp,
   StoredLifeHistoryReport
 } from './services/lifeHistoryService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
@@ -1282,6 +1283,33 @@ export default function App() {
                 }));
               });
             }
+          }}
+          onFollowUpGenerated={(providerId, turn) => {
+            setLifeHistoryReportsByPerson(prev => {
+              const personReports = prev[activePersonId] || {};
+              const existingReport = personReports[providerId];
+              if (!existingReport) return prev;
+              const currentFollowUps = Array.isArray(existingReport.followUps) ? existingReport.followUps : [];
+              return {
+                ...prev,
+                [activePersonId]: {
+                  ...personReports,
+                  [providerId]: {
+                    ...existingReport,
+                    followUps: [...currentFollowUps, turn]
+                  }
+                }
+              };
+            });
+            saveProfileLifeHistoryFollowUp(activePersonId, providerId, turn).then(savedReports => {
+              setLifeHistoryReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: {
+                  ...(prev[activePersonId] || {}),
+                  ...savedReports
+                }
+              }));
+            });
           }}
           onContextReady={ctx => setLifeHistoryContext(ctx)}
         />

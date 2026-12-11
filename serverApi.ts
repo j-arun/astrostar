@@ -4454,7 +4454,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro or claude_fable.' }));
           return;
         }
-        if (!report || typeof report !== 'object') {
+        if (payload.action !== 'append_follow_up' && (!report || typeof report !== 'object')) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing report payload.' }));
           return;
@@ -4480,6 +4480,69 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           } catch {
             // Reset malformed file cleanly
           }
+        }
+
+        if (payload.action === 'append_follow_up') {
+          const followUp = payload.follow_up;
+          if (!followUp || typeof followUp !== 'object' || !String(followUp.question || '').trim()) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: 'Missing follow_up payload or question.' }));
+            return;
+          }
+          if (!existing.reports[providerId]?.success) {
+            res.statusCode = 400;
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: `Cannot add follow-up before ${providerId} Life History has been generated.`
+              })
+            );
+            return;
+          }
+          const currentFollowUps = Array.isArray(existing.reports[providerId].followUps)
+            ? existing.reports[providerId].followUps
+            : [];
+          if (currentFollowUps.length >= 3) {
+            res.statusCode = 409;
+            res.end(
+              JSON.stringify({
+                success: false,
+                limitReached: true,
+                error: `Maximum of 3 follow-up questions reached for ${code} (${providerId}).`,
+                personId: code,
+                reports: existing.reports,
+                filePath: relPath
+              })
+            );
+            return;
+          }
+
+          const nowIso = new Date().toISOString();
+          existing.reports[providerId] = {
+            ...existing.reports[providerId],
+            followUps: [
+              ...currentFollowUps,
+              {
+                ...followUp,
+                createdAt: followUp.createdAt || nowIso
+              }
+            ]
+          };
+          existing.updatedAt = nowIso;
+
+          fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), 'utf-8');
+
+          res.statusCode = 200;
+          res.end(
+            JSON.stringify({
+              success: true,
+              personId: code,
+              reports: existing.reports,
+              updatedAt: nowIso,
+              filePath: relPath
+            })
+          );
+          return;
         }
 
         if (existing.reports[providerId]?.success) {

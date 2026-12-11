@@ -19,17 +19,23 @@ import {
   HardDrive,
   Eye,
   Copy,
-  Check
+  Check,
+  MessageSquarePlus,
+  Send
 } from 'lucide-react';
 import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
 import { DashaIntervalItem } from '../data/apiService';
 import { NatalAspectId, NatalV1EnrichmentInput } from '../services/natalDashaPromiseEngine';
 import {
   buildCompleteLifeHistoryContext,
+  buildLifeHistoryFollowUpPrompt,
   fetchPersonFullLifelineBundle,
   formatLifeHistoryPromptForCopy,
   LifeHistoryComputedContext,
+  LifeHistoryFollowUpTurn,
   LifeHistoryProviderId,
+  MAX_LIFE_HISTORY_FOLLOW_UPS,
+  runLifeHistoryFollowUpQuestion,
   runSingleProviderLifeHistory,
   StoredLifeHistoryReport
 } from '../services/lifeHistoryService';
@@ -46,6 +52,7 @@ interface ChartLifeHistorySectionProps {
   reports: Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
   isLoadingSavedReports?: boolean;
   onReportGenerated: (providerId: LifeHistoryProviderId, result: StoredLifeHistoryReport) => void;
+  onFollowUpGenerated?: (providerId: LifeHistoryProviderId, turn: LifeHistoryFollowUpTurn) => void;
   onContextReady?: (ctx: LifeHistoryComputedContext) => void;
 }
 
@@ -540,6 +547,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   reports,
   isLoadingSavedReports = false,
   onReportGenerated,
+  onFollowUpGenerated,
   onContextReady
 }) => {
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
@@ -552,12 +560,23 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   const [runningProvider, setRunningProvider] = useState<LifeHistoryProviderId | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
 
+  const [askComposerOpenByProvider, setAskComposerOpenByProvider] = useState<Partial<Record<LifeHistoryProviderId, boolean>>>({});
+  const [followUpDraftByProvider, setFollowUpDraftByProvider] = useState<Partial<Record<LifeHistoryProviderId, string>>>({});
+  const [runningFollowUpProvider, setRunningFollowUpProvider] = useState<LifeHistoryProviderId | null>(null);
+  const [followUpErrorByProvider, setFollowUpErrorByProvider] = useState<Partial<Record<LifeHistoryProviderId, string>>>({});
+  const [copiedFollowUpKey, setCopiedFollowUpKey] = useState<string | null>(null);
+
   const abortRef = useRef<AbortController | null>(null);
+  const followUpAbortRef = useRef<AbortController | null>(null);
+  const followUpTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoadedIntervals(undefined);
     setLoadedEnrichment(enrichment);
+    setAskComposerOpenByProvider({});
+    setFollowUpDraftByProvider({});
+    setFollowUpErrorByProvider({});
 
     fetchPersonFullLifelineBundle(personId, profile, placements).then(bundle => {
       if (cancelled) return;
@@ -568,6 +587,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     return () => {
       cancelled = true;
       abortRef.current?.abort();
+      followUpAbortRef.current?.abort();
     };
   }, [personId]);
 
@@ -644,6 +664,23 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
   const activeReport = reports[activeProviderTab];
 
+  const copyPlainText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } catch {}
+      document.body.removeChild(ta);
+    }
+  };
+
   const handleCopyGenerationPrompt = async () => {
     const sys =
       activeReport?.success && activeReport.systemInstructionUsed
@@ -654,23 +691,115 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
         ? activeReport.promptUsed
         : computedContext.promptResult.prompt;
     const fullPromptText = formatLifeHistoryPromptForCopy(sys, usr);
-
-    try {
-      await navigator.clipboard.writeText(fullPromptText);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = fullPromptText;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand('copy');
-      } catch {}
-      document.body.removeChild(ta);
-    }
+    await copyPlainText(fullPromptText);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2000);
+  };
+
+  const handleOpenAskComposer = (providerId: LifeHistoryProviderId) => {
+    setFollowUpErrorByProvider(prev => ({ ...prev, [providerId]: undefined }));
+    setAskComposerOpenByProvider(prev => ({ ...prev, [providerId]: true }));
+    requestAnimationFrame(() => {
+      followUpTextareaRef.current?.focus();
+    });
+  };
+
+  const handleCopyFollowUpDraftPrompt = async (providerId: LifeHistoryProviderId) => {
+    const targetReport = reports[providerId];
+    if (!targetReport?.success) return;
+    const draft = (followUpDraftByProvider[providerId] || '').trim();
+    const { prompt, systemInstruction } = buildLifeHistoryFollowUpPrompt({
+      providerId,
+      context: computedContext,
+      priorReport: targetReport,
+      followUpQuestion: draft || '(Write your specific follow-up question here)'
+    });
+    await copyPlainText(formatLifeHistoryPromptForCopy(systemInstruction, prompt));
+    const key = `draft-${providerId}`;
+    setCopiedFollowUpKey(key);
+    setTimeout(() => setCopiedFollowUpKey(prev => (prev === key ? null : prev)), 2000);
+  };
+
+  const handleCopySavedFollowUpPrompt = async (
+    turn: LifeHistoryFollowUpTurn,
+    providerId: LifeHistoryProviderId
+  ) => {
+    const targetReport = reports[providerId];
+    let sys = turn.systemInstructionUsed || '';
+    let usr = turn.promptUsed || '';
+    if (!usr && targetReport?.success) {
+      const rebuilt = buildLifeHistoryFollowUpPrompt({
+        providerId,
+        context: computedContext,
+        priorReport: targetReport,
+        followUpQuestion: turn.question
+      });
+      sys = rebuilt.systemInstruction;
+      usr = rebuilt.prompt;
+    }
+    await copyPlainText(formatLifeHistoryPromptForCopy(sys, usr));
+    setCopiedFollowUpKey(turn.id);
+    setTimeout(() => setCopiedFollowUpKey(prev => (prev === turn.id ? null : prev)), 2000);
+  };
+
+  const handleSubmitFollowUpQuestion = async (providerId: LifeHistoryProviderId) => {
+    const targetReport = reports[providerId];
+    const questionText = (followUpDraftByProvider[providerId] || '').trim();
+    const existingFollowUps = Array.isArray(targetReport?.followUps) ? targetReport.followUps : [];
+
+    if (!targetReport?.success || !questionText) return;
+    if (existingFollowUps.length >= MAX_LIFE_HISTORY_FOLLOW_UPS) return;
+    if (runningFollowUpProvider !== null || runningProvider !== null || isLoadingSavedReports) return;
+
+    setFollowUpErrorByProvider(prev => ({ ...prev, [providerId]: undefined }));
+    setRunningFollowUpProvider(providerId);
+    const controller = new AbortController();
+    followUpAbortRef.current = controller;
+
+    try {
+      let ctxToRun = computedContext;
+      if (!loadedIntervals) {
+        const bundle = await fetchPersonFullLifelineBundle(personId, profile, placements);
+        if (bundle.apiIntervals?.length || bundle.enrichment) {
+          if (bundle.apiIntervals?.length) setLoadedIntervals(bundle.apiIntervals);
+          if (bundle.enrichment) setLoadedEnrichment(bundle.enrichment);
+          ctxToRun = buildCompleteLifeHistoryContext({
+            personId,
+            profile: bundle.profile,
+            placements: bundle.placements,
+            apiIntervals: bundle.apiIntervals,
+            enrichment: bundle.enrichment || loadedEnrichment || enrichment,
+            customFocusNote
+          });
+        }
+      }
+
+      const result = await runLifeHistoryFollowUpQuestion({
+        providerId,
+        context: ctxToRun,
+        priorReport: targetReport,
+        followUpQuestion: questionText,
+        abortSignal: controller.signal
+      });
+
+      if (result.success && result.turn) {
+        onFollowUpGenerated?.(providerId, result.turn);
+        setFollowUpDraftByProvider(prev => ({ ...prev, [providerId]: '' }));
+        setAskComposerOpenByProvider(prev => ({ ...prev, [providerId]: false }));
+      } else if (!result.cancelled) {
+        setFollowUpErrorByProvider(prev => ({
+          ...prev,
+          [providerId]: result.error || 'Failed to get clarification for this question.'
+        }));
+      }
+    } finally {
+      followUpAbortRef.current = null;
+      setRunningFollowUpProvider(null);
+    }
+  };
+
+  const handleCancelFollowUpRun = () => {
+    followUpAbortRef.current?.abort();
   };
 
   const handleDownloadActivePdf = () => {
@@ -1027,6 +1156,296 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                         {renderEditorialMarkdown(activeReport.answerMarkdown)}
                       </div>
                     </div>
+
+                    {/* Follow-Up Clarifications & Ask Question Section (Up to 3 per Life History report) */}
+                    {(() => {
+                      const followUps = Array.isArray(activeReport.followUps) ? activeReport.followUps : [];
+                      const remaining = Math.max(0, MAX_LIFE_HISTORY_FOLLOW_UPS - followUps.length);
+                      const isAskOpen = Boolean(askComposerOpenByProvider[activeProviderTab]);
+                      const followUpDraft = followUpDraftByProvider[activeProviderTab] || '';
+                      const followUpError = followUpErrorByProvider[activeProviderTab];
+                      const isAskingThis = runningFollowUpProvider === activeProviderTab;
+                      const providerName = activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable';
+                      const starterQuestions = [
+                        'Clarify marriage timing, spouse nature, and what married life will look like from this report.',
+                        'Break down the middle-life revenue streams, income shape, and exact MD > AD > PD windows.',
+                        'Explain the key career transitions and health watch-out corridors mentioned in this Life History.'
+                      ];
+
+                      return (
+                        <div className="border-t border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.025] px-6 py-5 sm:px-10 sm:py-6 space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <MessageSquarePlus
+                                className={`w-4 h-4 ${
+                                  activeProviderTab === 'gemini_pro'
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : 'text-purple-700 dark:text-purple-300'
+                                }`}
+                              />
+                              <h5 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                                Follow-Up Questions on {providerName} Life History
+                              </h5>
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                              {followUps.length} / {MAX_LIFE_HISTORY_FOLLOW_UPS} Questions Used
+                            </span>
+                          </div>
+
+                          {/* Saved Follow-Up Q&A Turns */}
+                          {followUps.length > 0 && (
+                            <div className="space-y-4">
+                              {followUps.map((turn, qIdx) => {
+                                const isCopied = copiedFollowUpKey === turn.id;
+                                return (
+                                  <div
+                                    key={turn.id}
+                                    className="glass-panel rounded-xl border border-slate-200/90 dark:border-white/10 overflow-hidden"
+                                  >
+                                    <div className="glass-header-slab px-4 py-3 flex flex-wrap items-start justify-between gap-2">
+                                      <div className="space-y-1 min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-sans uppercase tracking-wider font-bold text-amber-800 dark:text-amber-300">
+                                          <span>Question {qIdx + 1}</span>
+                                          <span className="text-slate-400 dark:text-slate-600">·</span>
+                                          <span className="font-mono text-slate-600 dark:text-slate-300 normal-case tracking-normal font-medium tabular-nums">
+                                            {turn.modelUsed} · {(turn.executionTimeMs / 1000).toFixed(1)}s
+                                            {turn.tokenTelemetry
+                                              ? ` · ${turn.tokenTelemetry.inputTokens.toLocaleString()} in / ${turn.tokenTelemetry.outputTokens.toLocaleString()} out`
+                                              : ''}
+                                          </span>
+                                        </div>
+                                        <div className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white leading-snug">
+                                          {turn.question}
+                                        </div>
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopySavedFollowUpPrompt(turn, activeProviderTab)}
+                                        className={`h-8 px-2.5 rounded-lg flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition shrink-0 ${
+                                          isCopied
+                                            ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                                            : 'glass-control text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300'
+                                        }`}
+                                        title={
+                                          isCopied
+                                            ? 'Follow-up prompt copied!'
+                                            : 'Copy the exact Life History + Follow-Up prompt sent for this question'
+                                        }
+                                      >
+                                        {isCopied ? (
+                                          <>
+                                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                            <span>Copied</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Eye className="w-3.5 h-3.5" />
+                                            <Copy className="w-3 h-3 opacity-75" />
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+
+                                    <div className="px-5 py-4 sm:px-7 sm:py-5">
+                                      <div className="mx-auto max-w-[80ch]">
+                                        {renderEditorialMarkdown(turn.answerMarkdown)}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Running Follow-Up Progress */}
+                          {isAskingThis && (
+                            <div className="glass-subpanel rounded-xl p-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+                              <div className="flex items-center gap-3">
+                                <Loader2 className="w-5 h-5 text-amber-600 dark:text-amber-400 animate-spin shrink-0" />
+                                <div>
+                                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                                    Asking {providerName} using Life History Prompt &amp; Report...
+                                  </div>
+                                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                                    Sending your specific question along with the complete natal prompt and {providerName} Life History report.
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleCancelFollowUpRun}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-800 dark:text-rose-200 border border-rose-500/40 text-xs font-semibold cursor-pointer transition shrink-0"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>Cancel</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Ask Question Composer or Trigger Button */}
+                          {!isAskingThis && (
+                            <>
+                              {remaining > 0 ? (
+                                isAskOpen ? (
+                                  <div className="glass-subpanel rounded-xl p-4 space-y-3 border border-slate-300/70 dark:border-white/15">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                                        Ask a specific question about {providerName}&apos;s Life History ({remaining} left)
+                                      </span>
+                                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                        Includes original Life History prompt + generated report
+                                      </span>
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {starterQuestions.map((preset, pIdx) => (
+                                        <button
+                                          key={pIdx}
+                                          type="button"
+                                          onClick={() =>
+                                            setFollowUpDraftByProvider(prev => ({
+                                              ...prev,
+                                              [activeProviderTab]: preset
+                                            }))
+                                          }
+                                          className="glass-control px-2.5 py-1 rounded-lg text-[11px] text-slate-700 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer transition text-left"
+                                        >
+                                          {preset}
+                                        </button>
+                                      ))}
+                                    </div>
+
+                                    <textarea
+                                      ref={followUpTextareaRef}
+                                      rows={3}
+                                      value={followUpDraft}
+                                      onChange={e =>
+                                        setFollowUpDraftByProvider(prev => ({
+                                          ...prev,
+                                          [activeProviderTab]: e.target.value
+                                        }))
+                                      }
+                                      onKeyDown={e => {
+                                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && followUpDraft.trim()) {
+                                          e.preventDefault();
+                                          handleSubmitFollowUpQuestion(activeProviderTab);
+                                        }
+                                      }}
+                                      placeholder={`Ask a specific question on what ${providerName} wrote (e.g., timing of a career shift, spouse traits, property window, or a specific MD/AD date range)...`}
+                                      className="glass-control w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
+                                    />
+
+                                    {followUpError && (
+                                      <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2">
+                                        <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                                        <span>{followUpError}</span>
+                                      </div>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                          type="button"
+                                          disabled={!followUpDraft.trim() || runningFollowUpProvider !== null || runningProvider !== null}
+                                          onClick={() => handleSubmitFollowUpQuestion(activeProviderTab)}
+                                          className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
+                                            !followUpDraft.trim() || runningFollowUpProvider !== null || runningProvider !== null
+                                              ? 'glass-control text-slate-400 cursor-not-allowed'
+                                              : activeProviderTab === 'gemini_pro'
+                                              ? 'glass-btn-primary text-slate-950 cursor-pointer'
+                                              : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer border-t border-purple-300/40 shadow'
+                                          }`}
+                                        >
+                                          <Send className="w-3.5 h-3.5" />
+                                          <span>Ask Question</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopyFollowUpDraftPrompt(activeProviderTab)}
+                                          className={`h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition ${
+                                            copiedFollowUpKey === `draft-${activeProviderTab}`
+                                              ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                                              : 'glass-control text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300'
+                                          }`}
+                                          title="Copy the full Life History + Follow-Up prompt to clipboard"
+                                        >
+                                          {copiedFollowUpKey === `draft-${activeProviderTab}` ? (
+                                            <>
+                                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                              <span>Prompt Copied</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Copy className="w-3.5 h-3.5" />
+                                              <span>Copy Prompt</span>
+                                            </>
+                                          )}
+                                        </button>
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setAskComposerOpenByProvider(prev => ({
+                                            ...prev,
+                                            [activeProviderTab]: false
+                                          }))
+                                        }
+                                        className="glass-control px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition"
+                                      >
+                                        Close
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                                      Want clarification on anything in this {providerName} Life History? You can ask{' '}
+                                      <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                                        {remaining} more {remaining === 1 ? 'question' : 'questions'}
+                                      </span>
+                                      .
+                                    </p>
+                                    <button
+                                      type="button"
+                                      disabled={runningFollowUpProvider !== null || runningProvider !== null}
+                                      onClick={() => handleOpenAskComposer(activeProviderTab)}
+                                      className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition shrink-0 ${
+                                        runningFollowUpProvider !== null || runningProvider !== null
+                                          ? 'glass-control text-slate-400 cursor-not-allowed'
+                                          : activeProviderTab === 'gemini_pro'
+                                          ? 'glass-btn-primary text-slate-950 cursor-pointer'
+                                          : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer border-t border-purple-300/40 shadow'
+                                      }`}
+                                    >
+                                      <MessageSquarePlus className="w-3.5 h-3.5" />
+                                      <span>Ask Question</span>
+                                    </button>
+                                  </div>
+                                )
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                  <span className="text-xs text-slate-600 dark:text-slate-400">
+                                    All {MAX_LIFE_HISTORY_FOLLOW_UPS} follow-up questions have been answered and saved to this profile for{' '}
+                                    {providerName} Life History.
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled
+                                    className="glass-control px-3.5 py-1.5 rounded-xl text-xs font-bold text-slate-400 dark:text-slate-500 cursor-not-allowed flex items-center gap-1.5"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Ask Question ({MAX_LIFE_HISTORY_FOLLOW_UPS}/{MAX_LIFE_HISTORY_FOLLOW_UPS} Used)</span>
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </article>
                 ) : (
                   <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-xs flex items-start gap-2.5">

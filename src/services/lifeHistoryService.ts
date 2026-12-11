@@ -19,10 +19,29 @@ import {
 
 export type LifeHistoryProviderId = 'gemini_pro' | 'claude_fable';
 
+export const MAX_LIFE_HISTORY_FOLLOW_UPS = 3;
+
+export interface LifeHistoryFollowUpTurn {
+  id: string;
+  question: string;
+  answerMarkdown: string;
+  modelUsed: string;
+  executionTimeMs: number;
+  createdAt: string;
+  promptUsed?: string;
+  systemInstructionUsed?: string;
+  tokenTelemetry?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+}
+
 export interface StoredLifeHistoryReport extends NatalDashaAiSynthesisResult {
   savedAt?: string;
   promptUsed?: string;
   systemInstructionUsed?: string;
+  followUps?: LifeHistoryFollowUpTurn[];
 }
 
 export type LifeHistoryReportsByProvider = Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
@@ -113,6 +132,54 @@ export async function saveProfileLifeHistory(
         person_id: personId,
         provider_id: providerId,
         report: enrichedReport
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        writeCachedLifeHistoryEntry(personId, data.reports);
+        return data.reports;
+      }
+    }
+  } catch {
+    // Local cache remains intact
+  }
+  return optimistic;
+}
+
+export async function saveProfileLifeHistoryFollowUp(
+  personId: string,
+  providerId: LifeHistoryProviderId,
+  followUpTurn: LifeHistoryFollowUpTurn
+): Promise<LifeHistoryReportsByProvider> {
+  const cached = loadCachedLifeHistoriesMap()[personId] || {};
+  const currentReport = cached[providerId];
+  const existingFollowUps = Array.isArray(currentReport?.followUps) ? currentReport.followUps : [];
+  const nextFollowUps = [...existingFollowUps, followUpTurn].slice(0, MAX_LIFE_HISTORY_FOLLOW_UPS);
+
+  const optimistic: LifeHistoryReportsByProvider = currentReport
+    ? {
+        ...cached,
+        [providerId]: {
+          ...currentReport,
+          followUps: nextFollowUps
+        }
+      }
+    : cached;
+
+  if (currentReport) {
+    writeCachedLifeHistoryEntry(personId, optimistic);
+  }
+
+  try {
+    const res = await fetch('/api/life-history', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        person_id: personId,
+        provider_id: providerId,
+        action: 'append_follow_up',
+        follow_up: followUpTurn
       })
     });
     if (res.ok) {
@@ -301,5 +368,123 @@ export async function runSingleProviderLifeHistory(params: {
     savedAt: res.success ? new Date().toISOString() : undefined,
     promptUsed: params.context.promptResult.prompt,
     systemInstructionUsed: params.context.promptResult.systemInstruction
+  };
+}
+
+export function buildLifeHistoryFollowUpPrompt(params: {
+  providerId: LifeHistoryProviderId;
+  context: LifeHistoryComputedContext;
+  priorReport: StoredLifeHistoryReport;
+  followUpQuestion: string;
+}): { prompt: string; systemInstruction: string } {
+  const { providerId, context, priorReport, followUpQuestion } = params;
+  const providerLabel = providerId === 'gemini_pro' ? 'Gemini' : 'Fable';
+
+  const basePrompt =
+    priorReport.promptUsed && priorReport.promptUsed.trim()
+      ? priorReport.promptUsed
+      : context.promptResult.prompt;
+  const systemInstruction =
+    priorReport.systemInstructionUsed && priorReport.systemInstructionUsed.trim()
+      ? priorReport.systemInstructionUsed
+      : context.promptResult.systemInstruction;
+
+  const outMarker = '\n\n[OUTPUT STRUCTURE]\n';
+  const outIdx = basePrompt.indexOf(outMarker);
+  const coreBasePrompt = outIdx >= 0 ? basePrompt.slice(0, outIdx) : basePrompt;
+
+  const extraBlocks: string[] = [
+    `[GENERATED LIFE HISTORY REPORT — ${providerLabel.toUpperCase()}]\n${(priorReport.answerMarkdown || '').trim()}`
+  ];
+
+  const priorFollowUps = Array.isArray(priorReport.followUps) ? priorReport.followUps : [];
+  if (priorFollowUps.length > 0) {
+    const historyBody = priorFollowUps
+      .map(
+        (turn, idx) =>
+          `Follow-Up Q${idx + 1}: ${turn.question.trim()}\nFollow-Up A${idx + 1}:\n${turn.answerMarkdown.trim()}`
+      )
+      .join('\n\n---\n\n');
+    extraBlocks.push(`[PRIOR FOLLOW-UP CLARIFICATIONS]\n${historyBody}`);
+  }
+
+  const followUpOutputStructure = [
+    'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Strictly DO NOT invent or assume Gochara transits.',
+    `The user is asking a specific follow-up question to clarify what was stated in the [GENERATED LIFE HISTORY REPORT — ${providerLabel.toUpperCase()}] above.`,
+    '### 1. Direct Clarification & Answer',
+    '- Answer the specific [FOLLOW-UP QUESTION] directly up front, explicitly referencing the relevant statements, life stages, or MD > AD > PD date windows from your Generated Life History Report above.',
+    '### 2. Chart Evidence & Exact Reasoning (D1, D9, Vargas, Strengths & Dasha Spine)',
+    '- Support your clarification with exact planetary seats, lordships (L#/M#), D9/Divisional Vargas (H#), Shadbala, SAV/BAV, Yogas/Doshas, and Vimshottari MD > AD > PD windows from the chart data above.',
+    '### 3. Practical Summary & Timing Takeaways',
+    '- Conclude with concise, concrete takeaways (noting briefly that external trigger timing depends on Gochara transits).'
+  ].join('\n');
+
+  extraBlocks.push(
+    `[OUTPUT STRUCTURE]\n${followUpOutputStructure}`,
+    `[FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
+  );
+
+  return {
+    prompt: [coreBasePrompt, ...extraBlocks].join('\n\n'),
+    systemInstruction
+  };
+}
+
+export async function runLifeHistoryFollowUpQuestion(params: {
+  providerId: LifeHistoryProviderId;
+  context: LifeHistoryComputedContext;
+  priorReport: StoredLifeHistoryReport;
+  followUpQuestion: string;
+  abortSignal?: AbortSignal;
+}): Promise<{
+  success: boolean;
+  cancelled?: boolean;
+  error?: string;
+  turn?: LifeHistoryFollowUpTurn;
+  promptSent: string;
+  systemInstruction: string;
+}> {
+  const cleanQuestion = params.followUpQuestion.trim();
+  const { prompt, systemInstruction } = buildLifeHistoryFollowUpPrompt({
+    providerId: params.providerId,
+    context: params.context,
+    priorReport: params.priorReport,
+    followUpQuestion: cleanQuestion
+  });
+
+  const res = await runNatalDashaAISynthesis({
+    providerId: params.providerId,
+    prompt,
+    systemInstruction,
+    abortSignal: params.abortSignal
+  });
+
+  if (!res.success) {
+    return {
+      success: false,
+      cancelled: res.cancelled,
+      error: res.error || 'Follow-up synthesis failed.',
+      promptSent: prompt,
+      systemInstruction
+    };
+  }
+
+  const turn: LifeHistoryFollowUpTurn = {
+    id: `lhf-${Date.now()}-${params.providerId}-${Math.random().toString(36).slice(2, 6)}`,
+    question: cleanQuestion,
+    answerMarkdown: res.answerMarkdown,
+    modelUsed: res.modelUsed,
+    executionTimeMs: res.executionTimeMs,
+    createdAt: new Date().toISOString(),
+    promptUsed: prompt,
+    systemInstructionUsed: systemInstruction,
+    tokenTelemetry: res.tokenTelemetry
+  };
+
+  return {
+    success: true,
+    turn,
+    promptSent: prompt,
+    systemInstruction
   };
 }

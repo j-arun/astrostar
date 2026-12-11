@@ -11,7 +11,7 @@ import {
   NatalDashaPromiseEvaluation,
   NatalMdOption
 } from './natalDashaPromiseEngine';
-import { LifeHistoryProviderId } from './lifeHistoryService';
+import { LifeHistoryProviderId, StoredLifeHistoryReport } from './lifeHistoryService';
 
 export interface LifeHistoryPdfExportInput {
   profile: Partial<Omit<PersonMaster, 'age'>> & { person_id: string; person_name?: string; age?: number | null };
@@ -21,7 +21,7 @@ export interface LifeHistoryPdfExportInput {
   evaluation: NatalDashaPromiseEvaluation;
   lifetimeEval: LifetimeNatalEvaluation;
   providerScope: LifeHistoryProviderId | 'both';
-  reports: Partial<Record<LifeHistoryProviderId, NatalDashaAiSynthesisResult>>;
+  reports: Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
 }
 
 interface ChartCellDef {
@@ -523,6 +523,39 @@ export function buildLifeHistoryPdfDoc(input: LifeHistoryPdfExportInput): jsPDF 
       writer.y += 14.5;
 
       writer.renderMarkdown(rep.answerMarkdown, accent);
+
+      if (Array.isArray(rep.followUps) && rep.followUps.length > 0) {
+        writer.ensureSpace(16);
+        writer.y += 3;
+        writer.doc.setFont('helvetica', 'bold');
+        writer.doc.setFontSize(9.5);
+        writer.doc.setTextColor(...accent);
+        writer.doc.text(
+          cleanAscii(`${provLabel} Follow-Up Clarifications (${rep.followUps.length})`),
+          writer.margin,
+          writer.y
+        );
+        writer.y += 5;
+
+        rep.followUps.forEach((turn, idx) => {
+          writer.ensureSpace(14);
+          writer.doc.setFillColor(...bg);
+          writer.doc.setDrawColor(...border);
+          writer.doc.setLineWidth(0.3);
+          const qText = cleanAscii(`Q${idx + 1}: ${turn.question}`);
+          const qLines = writer.doc.splitTextToSize(qText, writer.contentWidth - 8);
+          const boxH = Math.max(9, qLines.length * 4 + 4);
+          writer.doc.roundedRect(writer.margin, writer.y, writer.contentWidth, boxH, 1, 1, 'FD');
+          writer.doc.setFont('helvetica', 'bold');
+          writer.doc.setFontSize(8.2);
+          writer.doc.setTextColor(...accent);
+          writer.doc.text(qLines, writer.margin + 4, writer.y + 5);
+          writer.y += boxH + 3;
+
+          writer.renderMarkdown(turn.answerMarkdown, accent);
+          writer.y += 2;
+        });
+      }
     } else {
       writer.ensureSpace(14);
       writer.doc.setFillColor(...COLORS.rose50);

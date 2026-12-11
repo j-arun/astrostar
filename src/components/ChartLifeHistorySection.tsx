@@ -308,7 +308,7 @@ function renderListBlock(block: ParsedListBlock, keyPrefix: string, depth = 0): 
   );
 }
 
-function renderEditorialMarkdown(md: string): React.ReactNode {
+export function renderEditorialMarkdown(md: string): React.ReactNode {
   const cleanMd = normalizeLifeHistoryMarkdown(md);
   if (!cleanMd) return null;
 

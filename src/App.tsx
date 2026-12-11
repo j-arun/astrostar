@@ -26,7 +26,8 @@ import {
   // === [ADDON: NATAL_V1_END] ===
   Download,
   Sun,
-  Moon
+  Moon,
+  Heart
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -70,6 +71,13 @@ import {
   saveProfileLifeHistoryFollowUp,
   StoredLifeHistoryReport
 } from './services/lifeHistoryService';
+import { ChartRomanceCompatibilitySection } from './components/ChartRomanceCompatibilitySection';
+import {
+  loadCachedRomanceReportsMap,
+  loadProfileRomanceReports,
+  RomanceReportsByProvider,
+  saveProfileRomanceReport
+} from './services/romanceCompatibilityService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
 
 // Standard 12 South Indian chart cell coordinate mappings (row, col)
@@ -172,6 +180,7 @@ export default function App() {
   const [expandPlacementsTable, setExpandPlacementsTable] = useState<boolean>(true);
   const [expandOverviewHighlights, setExpandOverviewHighlights] = useState<boolean>(true);
   const [expandLifeHistory, setExpandLifeHistory] = useState<boolean>(true);
+  const [expandRomanceCompatibility, setExpandRomanceCompatibility] = useState<boolean>(true);
 
   // Per-person Complete Life History LLM reports (Gemini & Fable stored separately & persisted per profile)
   const [lifeHistoryReportsByPerson, setLifeHistoryReportsByPerson] = useState<
@@ -179,6 +188,13 @@ export default function App() {
   >(() => loadCachedLifeHistoriesMap());
   const [loadingLifeHistoryPersonId, setLoadingLifeHistoryPersonId] = useState<string | null>(null);
   const [lifeHistoryContext, setLifeHistoryContext] = useState<LifeHistoryComputedContext | null>(null);
+
+  // Per-person Romance Compatibility reports
+  const [romanceReportsByPerson, setRomanceReportsByPerson] = useState<
+    Record<string, RomanceReportsByProvider>
+  >(() => loadCachedRomanceReportsMap());
+  const [loadingRomancePersonId, setLoadingRomancePersonId] = useState<string | null>(null);
+  const [romanceRunTriggerCounter, setRomanceRunTriggerCounter] = useState<number>(0);
 
   // Mobile sidebar drawer state
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
@@ -320,7 +336,7 @@ export default function App() {
     };
   }, []);
 
-  // Load persisted Complete Life History reports from filesystem whenever active profile loads/changes
+  // Load persisted Complete Life History & Romance Compatibility reports whenever active profile loads/changes
   useEffect(() => {
     let cancelled = false;
     setLoadingLifeHistoryPersonId(activePersonId);
@@ -342,6 +358,27 @@ export default function App() {
           setLoadingLifeHistoryPersonId(prev => (prev === activePersonId ? null : prev));
         }
       });
+
+    setLoadingRomancePersonId(activePersonId);
+    loadProfileRomanceReports(activePersonId)
+      .then(loadedRomance => {
+        if (cancelled) return;
+        if (loadedRomance && Object.keys(loadedRomance).length > 0) {
+          setRomanceReportsByPerson(prev => ({
+            ...prev,
+            [activePersonId]: {
+              ...(prev[activePersonId] || {}),
+              ...loadedRomance
+            }
+          }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingRomancePersonId(prev => (prev === activePersonId ? null : prev));
+        }
+      });
+
     return () => {
       cancelled = true;
     };
@@ -392,6 +429,7 @@ export default function App() {
   }, [lagnaPlacement]);
 
   const activeLifeHistoryReports = lifeHistoryReportsByPerson[activePersonId] || {};
+  const activeRomanceReports = romanceReportsByPerson[activePersonId] || {};
 
   const resolvedLifeHistoryContext = useMemo(() => {
     if (lifeHistoryContext && lifeHistoryContext.personId === activePersonId) {
@@ -780,6 +818,17 @@ export default function App() {
                   <span>5. Life History (AI)</span>
                   {expandLifeHistory ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                 </button>
+                <button
+                  onClick={() => setExpandRomanceCompatibility(!expandRomanceCompatibility)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    expandRomanceCompatibility
+                      ? 'bg-rose-500/15 text-rose-800 dark:text-rose-200 border border-rose-600/40 dark:border-rose-400/40 shadow-sm'
+                      : 'glass-control text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <span>6. Romance Compatibility</span>
+                  {expandRomanceCompatibility ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </button>
               </div>
             </div>
 
@@ -819,6 +868,25 @@ export default function App() {
                       D9 நவாம்சம் (Navamsha)
                     </button>
                   </div>
+
+                  {/* Romance Compatibility Prompt Runner Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandRomanceCompatibility(true);
+                      setRomanceRunTriggerCounter(c => c + 1);
+                      setTimeout(() => {
+                        document
+                          .getElementById('romance-compatibility-section')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 80);
+                    }}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow border-t border-rose-300/40 transition cursor-pointer whitespace-nowrap shrink-0"
+                    title="Run Romance Compatibility & Partner Profile prompt (D1, D9, D7, D30, D2, Vargottama, SAV/BAV, Shadbala, Jaimini) and display detailed report below"
+                  >
+                    <Heart className="w-3.5 h-3.5" />
+                    <span>Romance Compatibility</span>
+                  </button>
 
                   {/* Download PDF Report Button */}
                   <button
@@ -1312,6 +1380,41 @@ export default function App() {
             });
           }}
           onContextReady={ctx => setLifeHistoryContext(ctx)}
+        />
+
+        {/* SECTION 6: Romance Compatibility & Partner Profile (Single Adapter Run + Copy Prompt) */}
+        <ChartRomanceCompatibilitySection
+          personId={activePersonId}
+          profile={activeProfile}
+          symbolicLabel={activeSymbolicLabel}
+          placements={activeRecord.placements || sampleNatalPlacements}
+          enrichment={(activeRecord as any).enrichment}
+          expanded={expandRomanceCompatibility}
+          onToggleExpand={() => setExpandRomanceCompatibility(!expandRomanceCompatibility)}
+          reports={activeRomanceReports}
+          isLoadingSavedReports={loadingRomancePersonId === activePersonId}
+          defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
+          runTriggerCounter={romanceRunTriggerCounter}
+          onReportGenerated={(providerId, result) => {
+            setRomanceReportsByPerson(prev => ({
+              ...prev,
+              [activePersonId]: {
+                ...(prev[activePersonId] || {}),
+                [providerId]: result
+              }
+            }));
+            if (result.success) {
+              saveProfileRomanceReport(activePersonId, providerId, result).then(savedReports => {
+                setRomanceReportsByPerson(prev => ({
+                  ...prev,
+                  [activePersonId]: {
+                    ...(prev[activePersonId] || {}),
+                    ...savedReports
+                  }
+                }));
+              });
+            }
+          }}
         />
       </div>
     )}

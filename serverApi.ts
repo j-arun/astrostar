@@ -4643,6 +4643,144 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
   });
 
+  // ---------------------------------------------------------------------------
+  // ROMANCE COMPATIBILITY PROFILE PERSISTENCE (/api/romance-compatibility -> /data/romance_compatibility/<ID>.json)
+  // ---------------------------------------------------------------------------
+  app.use('/api/romance-compatibility', async (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const dirPath = path.resolve(rootDir, 'data', 'romance_compatibility');
+
+    const sanitizePersonCode = (raw: unknown): string =>
+      String(raw || '')
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .toUpperCase();
+
+    if (req.method === 'GET') {
+      try {
+        const rawPersonId = reqUrl.searchParams.get('person_id') || '';
+        const code = sanitizePersonCode(rawPersonId);
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/romance_compatibility/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, reports: {}, updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const rawText = fs.readFileSync(filePath, 'utf-8');
+        const parsed = JSON.parse(rawText || '{}');
+        res.statusCode = 200;
+        res.end(
+          JSON.stringify({
+            success: true,
+            personId: code,
+            reports: parsed?.reports && typeof parsed.reports === 'object' ? parsed.reports : {},
+            updatedAt: parsed?.updatedAt || null,
+            filePath: relPath
+          })
+        );
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(
+          JSON.stringify({ success: false, error: err?.message || 'Failed to read romance compatibility report.' })
+        );
+      }
+      return;
+    }
+
+    if (req.method === 'POST') {
+      try {
+        const bodyText = await readRequestBody(req);
+        const payload = JSON.parse(bodyText || '{}');
+        const code = sanitizePersonCode(payload.person_id);
+        const providerId = String(payload.provider_id || '');
+        const report = payload.report;
+
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (providerId !== 'gemini_pro' && providerId !== 'claude_fable') {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro or claude_fable.' }));
+          return;
+        }
+        if (!report || typeof report !== 'object') {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing report payload.' }));
+          return;
+        }
+
+        if (!fs.existsSync(dirPath)) {
+          fs.mkdirSync(dirPath, { recursive: true });
+        }
+
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/romance_compatibility/${code}.json`;
+
+        let existing: any = { personId: code, reports: {} };
+        if (fs.existsSync(filePath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+            if (parsed && typeof parsed === 'object') {
+              existing = {
+                personId: code,
+                reports: parsed.reports && typeof parsed.reports === 'object' ? parsed.reports : {}
+              };
+            }
+          } catch {
+            // Reset malformed file cleanly
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        existing.reports[providerId] = {
+          ...report,
+          savedAt: report.savedAt || nowIso
+        };
+        existing.updatedAt = nowIso;
+
+        fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), 'utf-8');
+
+        res.statusCode = 200;
+        res.end(
+          JSON.stringify({
+            success: true,
+            personId: code,
+            reports: existing.reports,
+            updatedAt: nowIso,
+            filePath: relPath
+          })
+        );
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(
+          JSON.stringify({ success: false, error: err?.message || 'Failed to persist romance compatibility report.' })
+        );
+      }
+      return;
+    }
+
+    res.statusCode = 405;
+    res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
+  });
+
   // === [ADDON: NATAL_V1_START] (Revertible isolated mount — remove block to disable /api/natal/v1) ===
   app.use('/api/natal/v1', async (req: Request, res: Response, next: NextFunction) => {
     try {

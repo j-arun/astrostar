@@ -367,9 +367,12 @@ export interface SookshmaDashaInterval {
 export function getSookshmaDashaIntervalsForDateRange(
   startDateStr: string,
   endDateStr: string,
-  profile?: any
+  profile?: any,
+  overridePdIntervals?: ActiveDashaIntervalRange[]
 ): SookshmaDashaInterval[] {
-  const pdIntervals = getDashaIntervalsForDateRange(startDateStr, endDateStr, profile);
+  const pdIntervals = (overridePdIntervals && overridePdIntervals.length > 0)
+    ? overridePdIntervals
+    : getDashaIntervalsForDateRange(startDateStr, endDateStr, profile);
   if (pdIntervals.length === 0) return [];
 
   const rangeStartMs = Date.parse(`${startDateStr}T00:00:00Z`);
@@ -381,7 +384,11 @@ export function getSookshmaDashaIntervalsForDateRange(
     const pdStartMs = Date.parse(`${pd.startDate}T00:00:00Z`);
     const pdEndMs = Date.parse(`${pd.endDate}T00:00:00Z`);
     const pdDurMs = Math.max(24 * 3600 * 1000, pdEndMs - pdStartMs);
-    const pdIdx = LORDS.findIndex(l => l.name === pd.pratyantardasha);
+    const pdHead = String(pd.pratyantardasha || '').trim().toLowerCase().split(' ')[0];
+    const pdIdx = LORDS.findIndex(l =>
+      l.name === pd.pratyantardasha ||
+      l.name.toLowerCase().split(' ')[0] === pdHead
+    );
     const startIdx = pdIdx === -1 ? 0 : pdIdx;
 
     let cursorMs = pdStartMs;

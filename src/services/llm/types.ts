@@ -422,6 +422,13 @@ export interface VedicHouseContext {
     startDate: string;
     endDate: string;
   }>;
+  overlappingPdIntervals?: Array<{
+    mahadasha: string;
+    antardasha: string;
+    pratyantardasha: string;
+    startDate: string;
+    endDate: string;
+  }>;
   multiYearMoonTransits?: Array<{
     startDate: string;
     endDate: string;

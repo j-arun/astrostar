@@ -9,6 +9,7 @@ import {
   apply001MEEnrichments
 } from '../data/vargaAndStrengthData';
 import { OriginalSourceDomain, VedicHouseContext } from './llm/types';
+import type { NatalV1EnrichmentPayload } from '../natal_v1/natalV1Adapter';
 import {
   buildOriginalSourcePrompt,
   validateOriginalSourcePrompt,
@@ -246,7 +247,8 @@ function resolveSignIdx(signName: string, fallback = 9): number {
 export interface ChartSourceOverride {
   person?: PersonMaster;
   placements?: NatalPlacement[];
-  dashaRecords?: DashaRecord[];
+  dashaRecords?: Array<DashaRecord | [string, string, string, string, string]>;
+  enrichment?: NatalV1EnrichmentPayload;
 }
 
 export function buildMonthlyVedicContext(
@@ -298,11 +300,32 @@ export function buildMonthlyVedicContext(
   const evalDate = new Date(Date.UTC(year, monthIndex, 15, 12, 0, 0));
   const evalDateStr = evalDate.toISOString().slice(0, 10);
 
+  const enrichment = chartSource?.enrichment;
+  const effectiveSavTotalPoints = enrichment?.ashtakavarga?.savTotalPoints || savResult.savTotalPoints;
+
   let activeDasha: VedicHouseContext['activeDasha'] = getVimshottariDashaForDate(evalDateStr);
+  let overlappingPdIntervals: VedicHouseContext['overlappingPdIntervals'] = undefined;
   if (chartSource?.dashaRecords && chartSource.dashaRecords.length > 0) {
-    const match = chartSource.dashaRecords.find(r => evalDateStr >= r.start_date && evalDateStr <= r.end_date);
+    const normalizedDashas = chartSource.dashaRecords.map(r =>
+      Array.isArray(r)
+        ? {
+            mahadasha_lord: r[0],
+            antardasha_lord: r[1],
+            pratyantardasha_lord: r[2],
+            start_date: r[3],
+            end_date: r[4]
+          }
+        : {
+            mahadasha_lord: r.mahadasha_lord,
+            antardasha_lord: r.antardasha_lord,
+            pratyantardasha_lord: r.pratyantardasha_lord,
+            start_date: r.start_date,
+            end_date: r.end_date
+          }
+    );
+    const match = normalizedDashas.find(r => evalDateStr >= r.start_date && evalDateStr <= r.end_date);
     if (match) {
-      const mdRows = chartSource.dashaRecords.filter(r => r.mahadasha_lord === match.mahadasha_lord);
+      const mdRows = normalizedDashas.filter(r => r.mahadasha_lord === match.mahadasha_lord);
       const adRows = mdRows.filter(r => r.antardasha_lord === match.antardasha_lord);
       activeDasha = {
         mahadasha: match.mahadasha_lord,
@@ -315,6 +338,20 @@ export function buildMonthlyVedicContext(
         adStartDate: adRows.length > 0 ? adRows[0].start_date : undefined,
         adEndDate: adRows.length > 0 ? adRows[adRows.length - 1].end_date : undefined
       };
+    }
+    if ((person.person_id || '001ME') !== '001ME') {
+      const monthPds = normalizedDashas
+        .filter(r => r.start_date <= endDateStr && r.end_date >= startDateStr)
+        .map(r => ({
+          mahadasha: r.mahadasha_lord,
+          antardasha: r.antardasha_lord,
+          pratyantardasha: r.pratyantardasha_lord,
+          startDate: r.start_date,
+          endDate: r.end_date
+        }));
+      if (monthPds.length > 0) {
+        overlappingPdIntervals = monthPds;
+      }
     }
   }
 
@@ -421,7 +458,7 @@ export function buildMonthlyVedicContext(
   const baseContext: VedicHouseContext = {
     personId: person.person_id || '001ME',
     personProfile: {
-      age: person.age,
+      age: person.age ?? undefined,
       dateOfBirth: person.date_of_birth
     },
     originalSourceDomain: domain,
@@ -450,12 +487,13 @@ export function buildMonthlyVedicContext(
       is_retrograde: t.is_retrograde,
       motion_type: t.motion_type || (t.is_retrograde ? 'Vakra' : 'Normal'),
       motion_description: t.motion_description,
-      sav_points: savResult.savTotalPoints[t.transit_rashi_index] || 28,
+      sav_points: effectiveSavTotalPoints[t.transit_rashi_index] || 28,
       is_custom: false
     })),
     natalLagnaSignName: RASHI_META[natalLagnaIdx - 1].eng,
     natalMoonSignName: RASHI_META[natalRashiIdx - 1].eng,
     activeDasha,
+    overlappingPdIntervals,
     selectedMonth: monthIndex,
     selectedYear: year,
     flattenedNatalD1: flattenedD1,
@@ -468,13 +506,26 @@ export function buildMonthlyVedicContext(
       rashi_name: RASHI_META[natalRashiIdx - 1].eng,
       rashi_index: natalRashiIdx
     },
-    ashtakavargaPayload: {
-      targetHousePoints: 0,
-      targetHouseStrength: 'All-House Distribution',
-      savTotalSum: savResult.savTotalSum,
-      bavByPlanet: savResult.bavByPlanet,
-      savPointsDistribution: savResult.allHousesOverview
-    },
+    shadbalaStrengths: enrichment?.shadbala,
+    yogasAndDoshas: enrichment?.yogasAndDoshas,
+    vargaCharts: enrichment?.vargas,
+    ashtakavargaPayload: enrichment?.ashtakavarga
+      ? {
+          targetHousePoints: 0,
+          targetHouseStrength: 'All-House Distribution',
+          savTotalSum: enrichment.ashtakavarga.savTotalSum,
+          bavByPlanet: enrichment.ashtakavarga.bavByPlanet,
+          lagnaBav: enrichment.ashtakavarga.lagnaBav,
+          sodhyaPindas: enrichment.ashtakavarga.sodhyaPindas,
+          savPointsDistribution: enrichment.ashtakavarga.allHousesOverview
+        }
+      : {
+          targetHousePoints: 0,
+          targetHouseStrength: 'All-House Distribution',
+          savTotalSum: savResult.savTotalSum,
+          bavByPlanet: savResult.bavByPlanet,
+          savPointsDistribution: savResult.allHousesOverview
+        },
     eventManufacturingSuperset
   };
 

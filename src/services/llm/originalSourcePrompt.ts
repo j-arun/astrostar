@@ -1273,7 +1273,18 @@ export function buildOriginalSourcePrompt(
   const { mdStart, mdEnd, adStart, adEnd } = resolveMdAdDatesFromFallbackTable(context);
   const pdStart = context.activeDasha.startDate;
   const pdEnd = context.activeDasha.endDate;
-  const sdIntervals = getSookshmaDashaIntervalsForDateRange(monthStartIso, monthEndIso);
+  const chartPdIntervals = (context.overlappingPdIntervals && context.overlappingPdIntervals.length > 0)
+    ? context.overlappingPdIntervals
+    : (context.personId && context.personId !== '001ME' && context.activeDasha?.startDate && context.activeDasha?.endDate)
+      ? [{
+          mahadasha: context.activeDasha.mahadasha,
+          antardasha: context.activeDasha.antardasha,
+          pratyantardasha: context.activeDasha.pratyantardasha,
+          startDate: context.activeDasha.startDate,
+          endDate: context.activeDasha.endDate
+        }]
+      : undefined;
+  const sdIntervals = getSookshmaDashaIntervalsForDateRange(monthStartIso, monthEndIso, undefined, chartPdIntervals);
 
   const formatDashaLordLine = (roleLabel: string, lordNameRaw: string, winStart: string, winEnd: string): string => {
     const lord = cleanPlanet(lordNameRaw);

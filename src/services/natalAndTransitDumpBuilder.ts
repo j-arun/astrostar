@@ -560,10 +560,11 @@ export function buildTransitDumpText(params: {
   startDate: string;
   endDate: string;
   storedDashaRecords?: Array<any>;
+  enrichment?: any;
   savedNotes?: DashaEvaluationRecord[];
   periodLabel?: string;
 }): string {
-  const { personId, profile, placements, startDate, endDate, storedDashaRecords, savedNotes = [], periodLabel } = params;
+  const { personId, profile, placements, startDate, endDate, storedDashaRecords, enrichment, savedNotes = [], periodLabel } = params;
 
   const lagnaIdx = getSignIdxFromAny(profile.birth_lagna, 9);
   const moonIdx = getSignIdxFromAny(profile.birth_rashi, 8);
@@ -788,7 +789,8 @@ export function buildTransitDumpText(params: {
   const chartSource: ChartSourceOverride = {
     person: profile as any,
     placements: placements as any,
-    dashaRecords: dashaRecordsForCtx
+    dashaRecords: dashaRecordsForCtx,
+    enrichment
   };
 
   for (let i = 0; i < Math.min(months.length, maxMonths); i++) {

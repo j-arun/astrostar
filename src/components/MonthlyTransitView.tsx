@@ -1027,6 +1027,18 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         is_retrograde: p.is_retrograde
       }));
 
+    const recordEnrichment = (activeRecord as any)?.enrichment;
+    const effectiveSavPoints = recordEnrichment?.ashtakavarga?.savTotalPoints;
+    const monthStartStr = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-01`;
+    const monthEndStr = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
+    const overlappingPdIntervals = ((activeProfile.person_id || '001ME') !== '001ME' && Array.isArray(activeRecord.dashaRecords))
+      ? activeRecord.dashaRecords
+          .map((r: any) => Array.isArray(r)
+            ? { mahadasha: r[0], antardasha: r[1], pratyantardasha: r[2], startDate: r[3], endDate: r[4] }
+            : { mahadasha: r.mahadasha_lord, antardasha: r.antardasha_lord, pratyantardasha: r.pratyantardasha_lord, startDate: r.start_date, endDate: r.end_date })
+          .filter((r: any) => r.startDate <= monthEndStr && r.endDate >= monthStartStr)
+      : undefined;
+
     const ctx: VedicHouseContext = {
       personId: activeProfile.person_id || '001ME',
       originalSourceDomain: originalSourceInitialDomain,
@@ -1041,7 +1053,9 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         const rashiIdx = t.transit_rashi_index;
         const hFromLagna = ((rashiIdx - natalLagnaIdx + 12) % 12) + 1;
         const hFromMoon = ((rashiIdx - natalRashiIdx + 12) % 12) + 1;
-        const savForSign = computeSarvashtakavarga(natalLagnaIdx, undefined, flattenedD1).savTotalPoints[rashiIdx] || 28;
+        const savForSign = (effectiveSavPoints && effectiveSavPoints[rashiIdx])
+          || computeSarvashtakavarga(natalLagnaIdx, undefined, flattenedD1).savTotalPoints[rashiIdx]
+          || 28;
         return {
           graha_key: t.graha_key,
           graha_name: t.graha_name,
@@ -1067,6 +1081,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
       natalLagnaSignName: RASHI_LIST_META[natalLagnaIdx - 1]?.eng || 'Sagittarius',
       natalMoonSignName: RASHI_LIST_META[natalRashiIdx - 1]?.eng || 'Scorpio',
       activeDasha: activeDashaHierarchy,
+      overlappingPdIntervals: overlappingPdIntervals && overlappingPdIntervals.length > 0 ? overlappingPdIntervals : undefined,
       selectedMonth,
       selectedYear,
       flattenedNatalD1: flattenedD1,
@@ -1124,7 +1139,21 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
           alertFlag
         };
       }),
+      shadbalaStrengths: recordEnrichment?.shadbala,
+      yogasAndDoshas: recordEnrichment?.yogasAndDoshas,
+      vargaCharts: recordEnrichment?.vargas,
       ashtakavargaPayload: (() => {
+        if (recordEnrichment?.ashtakavarga) {
+          return {
+            targetHousePoints: 0,
+            targetHouseStrength: 'All-House Distribution',
+            savTotalSum: recordEnrichment.ashtakavarga.savTotalSum,
+            bavByPlanet: recordEnrichment.ashtakavarga.bavByPlanet,
+            lagnaBav: recordEnrichment.ashtakavarga.lagnaBav,
+            sodhyaPindas: recordEnrichment.ashtakavarga.sodhyaPindas,
+            savPointsDistribution: recordEnrichment.ashtakavarga.allHousesOverview
+          };
+        }
         const sav = computeSarvashtakavarga(natalLagnaIdx, undefined, flattenedD1);
         return {
           targetHousePoints: 0,

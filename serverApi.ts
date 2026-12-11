@@ -3992,7 +3992,8 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           chartSource = {
             person: matchedPerson.profile,
             placements: matchedPerson.placements,
-            dashaRecords: matchedPerson.dashaRecords
+            dashaRecords: matchedPerson.dashaRecords,
+            enrichment: matchedPerson.enrichment
           };
         } else if (personIdParam !== '001ME') {
           res.statusCode = 404;
@@ -4057,6 +4058,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     profile: any;
     placements: any[];
     dashaRecords?: any[];
+    enrichment?: any;
     savedNotes: any[];
     nv1DumpText?: string;
   } | null> {
@@ -4073,6 +4075,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           profile: adapted.profile,
           placements: adapted.placements,
           dashaRecords: adapted.dashaRecords,
+          enrichment: adapted.enrichment,
           nv1DumpText: adapted.dumpText
         };
       }
@@ -4135,6 +4138,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       profile: personRecord.profile,
       placements: personRecord.placements || [],
       dashaRecords: personRecord.dashaRecords,
+      enrichment: personRecord.enrichment,
       savedNotes,
       nv1DumpText: personRecord.nv1DumpText
     };
@@ -4409,6 +4413,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         startDate,
         endDate,
         storedDashaRecords: loaded.dashaRecords,
+        enrichment: loaded.enrichment,
         savedNotes: loaded.savedNotes,
         periodLabel
       });

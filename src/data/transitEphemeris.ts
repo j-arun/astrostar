@@ -201,6 +201,15 @@ export function toCanonicalNakshatraName(rawName?: string): string {
   return rawName.split(' (')[0].trim();
 }
 
+/**
+ * Returns the ruling Graha (e.g. "Mars (Sevvai)") for any Nakshatra name or alias.
+ */
+export function getNakshatraLordByName(rawName?: string): string {
+  const canonical = toCanonicalNakshatraName(rawName);
+  const idx = NAKSHATRAS.indexOf(canonical);
+  return idx >= 0 ? NAKSHATRA_LORDS[idx] : '';
+}
+
 const HOUSE_TITLES: Record<number, string> = {
   1: "1st - Tanu (Self)",
   2: "2nd - Dhana (Wealth)",
@@ -1076,5 +1085,208 @@ export function calculateHouseFiveGrahaTimeline(
     };
   });
 }
+
+export interface HouseSittingStarSegment {
+  star: string;
+  starLord: string;
+  startDateStr: string;
+  endDateStr: string;
+  isCurrent: boolean;
+  moonPhase?: 'Waxing' | 'Waning';
+  matchedNatalBodies: string[];
+}
+
+export interface HouseSittingGrahaTimeline {
+  grahaKey: string;
+  isCustomMoved: boolean;
+  isRetrograde: boolean;
+  motionType: 'Normal' | 'Vakra' | 'Adisara';
+  degreeSputa: string;
+  currentStar: string;
+  currentPada: number;
+  currentStarLord: string;
+  currentMatchedNatalBodies: string[];
+  moonPhase?: 'Waxing' | 'Waning';
+  moonIlluminationPct?: number;
+  stayStartDateStr: string;
+  stayEndDateStr: string;
+  stayDurationDays: number;
+  starSegments: HouseSittingStarSegment[];
+}
+
+/**
+ * For every transit planet currently sitting in `signIndex` on `activeDate`,
+ * computes how long it stays in that house (entry date -> exit date),
+ * its current star & star lord, and all stars it passes through during that stay
+ * (flagging any overlap with natal planets' stars in that house).
+ */
+export function calculateSittingGrahasInHouseTimeline(
+  signIndex: number,
+  activeDate: Date,
+  natalLagnaIdx: number,
+  natalRashiIdx: number,
+  natalTargets: HouseNatalStarTarget[],
+  sittingGrahaKeys?: string[],
+  customMovedGrahas?: Set<string>
+): HouseSittingGrahaTimeline[] {
+  const ALL_GRAHAS = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'];
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const activeMs = activeDate.getTime();
+  const activeIso = activeDate.toISOString().slice(0, 10);
+
+  const normalizedTargets = natalTargets
+    .filter(nt => nt.canonicalStar)
+    .map(nt => ({
+      ...nt,
+      canonical: toCanonicalNakshatraName(nt.canonicalStar)
+    }));
+
+  const targetKeys =
+    sittingGrahaKeys && sittingGrahaKeys.length > 0
+      ? sittingGrahaKeys
+      : ALL_GRAHAS.filter(
+          g => getGrahaTransitPosition(g, activeDate, natalLagnaIdx, natalRashiIdx).transit_rashi_index === signIndex
+        );
+
+  return targetKeys.map(grahaKey => {
+    const isCustomMoved = Boolean(customMovedGrahas?.has(grahaKey));
+    const activePos = getGrahaTransitPosition(grahaKey, activeDate, natalLagnaIdx, natalRashiIdx);
+    const currentStar = toCanonicalNakshatraName(activePos.graha_pada_chara.nakshatra_name);
+    const currentStarLord = activePos.graha_pada_chara.nakshatra_lord || getNakshatraLordByName(currentStar);
+    const currentMatchedNatalBodies = normalizedTargets
+      .filter(nt => nt.canonical === currentStar)
+      .map(nt => nt.bodyName);
+
+    let moonPhase: 'Waxing' | 'Waning' | undefined;
+    let moonIlluminationPct: number | undefined;
+    if (grahaKey === 'Moon') {
+      const mp = getMoonPhaseForDate(activeDate);
+      moonPhase = mp.phase;
+      moonIlluminationPct = mp.illuminationPct;
+    }
+
+    // If user manually dragged/moved this planet into a custom sign, ephemeris boundaries don't apply
+    if (isCustomMoved || activePos.transit_rashi_index !== signIndex) {
+      return {
+        grahaKey,
+        isCustomMoved: true,
+        isRetrograde: activePos.is_retrograde,
+        motionType: activePos.motion_type,
+        degreeSputa: activePos.degree_sputa,
+        currentStar,
+        currentPada: activePos.graha_pada_chara.pada,
+        currentStarLord,
+        currentMatchedNatalBodies,
+        moonPhase,
+        moonIlluminationPct,
+        stayStartDateStr: activeIso,
+        stayEndDateStr: activeIso,
+        stayDurationDays: 1,
+        starSegments: []
+      };
+    }
+
+    const isSlow = grahaKey === 'Saturn' || grahaKey === 'Rahu' || grahaKey === 'Ketu' || grahaKey === 'Jupiter';
+    const stepMs = grahaKey === 'Moon' ? 6 * 60 * 60 * 1000 : DAY_MS;
+    const maxSpanMs = (grahaKey === 'Moon' ? 6 : isSlow ? 1300 : 420) * DAY_MS;
+
+    // Scan backward to exact sign entry
+    let stayStartMs = activeMs;
+    while (activeMs - stayStartMs < maxSpanMs) {
+      const prevMs = stayStartMs - stepMs;
+      const prevPos = getGrahaTransitPosition(grahaKey, new Date(prevMs), natalLagnaIdx, natalRashiIdx);
+      if (prevPos.transit_rashi_index !== signIndex) break;
+      stayStartMs = prevMs;
+    }
+
+    // Scan forward to exact sign exit
+    let stayEndMs = activeMs;
+    while (stayEndMs - activeMs < maxSpanMs) {
+      const nextMs = stayEndMs + stepMs;
+      const nextPos = getGrahaTransitPosition(grahaKey, new Date(nextMs), natalLagnaIdx, natalRashiIdx);
+      if (nextPos.transit_rashi_index !== signIndex) break;
+      stayEndMs = nextMs;
+    }
+
+    const stayStartDateStr = new Date(stayStartMs).toISOString().slice(0, 10);
+    const stayEndDateStr = new Date(stayEndMs).toISOString().slice(0, 10);
+    const stayDurationDays = Math.max(
+      1,
+      Math.round((new Date(stayEndDateStr).getTime() - new Date(stayStartDateStr).getTime()) / DAY_MS) + 1
+    );
+
+    // Collect chronological star segments across the entire stay in this sign
+    const rawSegments: Array<{
+      star: string;
+      starLord: string;
+      startDateStr: string;
+      endDateStr: string;
+      moonPhase?: 'Waxing' | 'Waning';
+      containsActiveSample: boolean;
+    }> = [];
+
+    for (let ms = stayStartMs; ms <= stayEndMs; ms += stepMs) {
+      const dt = new Date(ms);
+      const pos = getGrahaTransitPosition(grahaKey, dt, natalLagnaIdx, natalRashiIdx);
+      const star = toCanonicalNakshatraName(pos.graha_pada_chara.nakshatra_name);
+      const starLord = pos.graha_pada_chara.nakshatra_lord || getNakshatraLordByName(star);
+      const dStr = dt.toISOString().slice(0, 10);
+      const isSampleActive = Math.abs(ms - activeMs) < stepMs / 2;
+      const segMoonPhase = grahaKey === 'Moon' ? getMoonPhaseForDate(dt).phase : undefined;
+
+      const last = rawSegments[rawSegments.length - 1];
+      if (!last || last.star !== star) {
+        rawSegments.push({
+          star,
+          starLord,
+          startDateStr: dStr,
+          endDateStr: dStr,
+          moonPhase: segMoonPhase,
+          containsActiveSample: isSampleActive
+        });
+      } else {
+        last.endDateStr = dStr;
+        if (isSampleActive) last.containsActiveSample = true;
+      }
+    }
+
+    const hasExplicitActive = rawSegments.some(s => s.containsActiveSample);
+    const starSegments: HouseSittingStarSegment[] = rawSegments.map(seg => {
+      const matchedNatalBodies = normalizedTargets
+        .filter(nt => nt.canonical === seg.star)
+        .map(nt => nt.bodyName);
+      return {
+        star: seg.star,
+        starLord: seg.starLord,
+        startDateStr: seg.startDateStr,
+        endDateStr: seg.endDateStr,
+        isCurrent: hasExplicitActive
+          ? seg.containsActiveSample
+          : seg.star === currentStar && activeIso >= seg.startDateStr && activeIso <= seg.endDateStr,
+        moonPhase: seg.moonPhase,
+        matchedNatalBodies
+      };
+    });
+
+    return {
+      grahaKey,
+      isCustomMoved: false,
+      isRetrograde: activePos.is_retrograde,
+      motionType: activePos.motion_type,
+      degreeSputa: activePos.degree_sputa,
+      currentStar,
+      currentPada: activePos.graha_pada_chara.pada,
+      currentStarLord,
+      currentMatchedNatalBodies,
+      moonPhase,
+      moonIlluminationPct,
+      stayStartDateStr,
+      stayEndDateStr,
+      stayDurationDays,
+      starSegments
+    };
+  });
+}
+
 
 

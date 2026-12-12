@@ -233,19 +233,42 @@ const LunarPhaseGlyph: React.FC<{ phase: 'Waxing' | 'Waning'; size?: number; ani
       }`}
       title={isWaxing ? 'Waxing Moon (Shukla Paksha)' : 'Waning Moon (Krishna Paksha)'}
     >
-      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-        <circle
-          cx="12"
-          cy="12"
-          r="9"
-          fill={isWaxing ? 'rgba(15, 23, 42, 0.72)' : 'rgba(15, 23, 42, 0.84)'}
-          stroke={isWaxing ? '#fbbf24' : '#818cf8'}
-          strokeWidth="1.5"
-        />
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        style={
+          isWaxing
+            ? { filter: 'drop-shadow(0 0 2.5px rgba(255, 255, 255, 0.85))' }
+            : { filter: 'drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45))' }
+        }
+      >
         {isWaxing ? (
-          <path d="M12 3a9 9 0 0 1 0 18 6.2 9 0 0 0 0-18z" fill="#fde68a" />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            fill="#ffffff"
+            stroke="#94a3b8"
+            strokeWidth="1.35"
+          />
         ) : (
-          <path d="M12 3a9 9 0 0 0 0 18 6.2 9 0 0 1 0-18z" fill="#a5b4fc" />
+          <g transform="rotate(-28 12 12)">
+            <circle
+              cx="12"
+              cy="12"
+              r="9"
+              fill="#09090b"
+              stroke="#475569"
+              strokeWidth="1.35"
+            />
+            <path
+              d="M12 3a9 9 0 0 0 0 18 6.4 9 0 0 1 0-18z"
+              fill="#64748b"
+              opacity="0.55"
+            />
+          </g>
         )}
       </svg>
     </span>
@@ -2983,14 +3006,14 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
                                       <span className="flex items-center gap-1.5 font-extrabold text-[11.5px] text-slate-950 dark:text-white">
                                         {item.grahaKey === 'Moon' && item.moonPhase ? (
-                                          <LunarPhaseGlyph phase={item.moonPhase} size={13} animated={true} />
+                                          <LunarPhaseGlyph phase={item.moonPhase} size={14} animated={true} />
                                         ) : (
                                           <span>{PLANET_ICONS[item.grahaKey]?.symbol}</span>
                                         )}
                                         <span>
                                           {item.grahaKey}
                                           {item.grahaKey === 'Moon' && item.moonPhase
-                                            ? ` (${item.moonPhase} ${item.moonIlluminationPct ?? 0}%)`
+                                            ? ` (${item.moonPhase === 'Waxing' ? 'Shukla Paksha' : 'Krishna Paksha'} · ${item.moonPhase} ${item.moonIlluminationPct ?? 0}%)`
                                             : ''}
                                           {item.isRetrograde ? ' (R)' : ''}
                                           {item.motionType === 'Adisara' ? ' (Adisara)' : ''}

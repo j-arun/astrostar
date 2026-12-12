@@ -482,7 +482,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}...
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl leading-relaxed">
-                    Synthesizing D1, D9, D7, D30, D2, Vargottama, SAV/BAV, Shadbala, Jaimini (7th lord, DK, UL lord syllables), life-wide meeting timelines, connection duration (Long-Term vs. Short-Term per prediction), and the best 3-year window with Strong / Medium / Weak rule citations.
+                    Synthesizing D1, D9, D7, D30, D2, Vargottama, SAV/BAV, Shadbala, Jaimini (candidate Indian states/regions, 7th lord, DK &amp; UL lord syllables), life-wide meeting timelines, connection duration (Long-Term vs. Short-Term per prediction), and the best 3-year window with Strong / Medium / Weak rule citations.
                   </p>
                 </div>
               ) : activeReport ? (

@@ -518,7 +518,7 @@ export function buildRomanceCompatibilityContext(params: {
   ];
 
   const taskBlock = [
-    `Task: Describe my likely partner profile: direction/region of origin, appearance, temperament, cultural background, possible name syllables (from 7th lord, DK, UL lord), how we meet, ALL predicted life time-periods/timelines when I could meet her (exact MD > AD > PD windows), and the best 3-year window with dasha support.`,
+    `Task: Describe my likely partner profile: direction/region of origin (including possible Indian states and regions as probabilistic suggestions), appearance, temperament, cultural background, possible name syllables (from 7th lord, DK, UL lord), how we meet, ALL predicted life time-periods/timelines when I could meet her (exact MD > AD > PD windows), and the best 3-year window with dasha support.`,
     `Longevity Mandate (MANDATORY FOR EVERY PREDICTION): For EACH AND EVERY predicted meeting timeline and relationship connection across life, explicitly state: (a) when that meeting window occurs, (b) how long that connection is likely to go/last, and (c) whether it will be a Long-Term (enduring/permanent) or Short-Term (transitional/temporary) connection, citing exact planetary/Dasha longevity factors.`,
     `Rules: Cite the rule used for each claim. Mark each as strong, medium or weak. Don't state a name, age or place as fact.`
   ].join('\n');
@@ -527,8 +527,9 @@ export function buildRomanceCompatibilityContext(params: {
     'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON code fences, NO raw HTML tags like <br> or <b>). Leave blank lines around headings, lists, and tables.',
     'Address EVERY item in the Task in order, strictly obeying the Rules for EVERY claim (exact classical Parashara/Jaimini/Varga/Ashtakavarga/Shadbala rule cited + confidence badge `[Strong]` / `[Medium]` / `[Weak]` + never stating a specific personal name, exact age, or specific city/place as guaranteed fact):',
     '',
-    '### 1. Direction / Region of Origin',
-    '- Evaluate directions & geographical/distance cues via 7th house sign direction, 7th lord D1 & D9 sign/Navamsa displacement, UL (A12) & UL lord placement (movable/fixed/dual, 9th/12th/foreign connections, D9, SAV). Frame geographically/directionally only (e.g., cardinal direction, homeland vs distant/coastal/cross-regional) without claiming a specific city/place as fact.',
+    '### 1. Direction / Region of Origin & Possible Indian States / Regions',
+    '- Evaluate directions & geographical/distance cues via 7th house sign direction, 7th lord D1 & D9 sign/Navamsa displacement, UL (A12) & UL lord placement (movable/fixed/dual, 9th/12th/foreign connections, D9, SAV).',
+    '- Translate those directional vectors (East/South-East/South/South-West/West/North-West/North/North-East), distance/displacement cues (homeland vs neighboring vs distant), and sign element/terrain traits into **possible Indian states and cultural/geographic regions** as ranked probabilistic suggestions (for example, Southern/Deccan/Western/Coastal/Northern/Eastern belts relative to the native\'s birth region if disclosed, or pan-Indian cardinal regions when birth place is redacted). Frame all states/regions strictly as probabilistic candidates — never state a specific city or birthplace as fact.',
     '- Cite exact rule & data for each sub-claim and tag `[Strong]`, `[Medium]`, or `[Weak]`.',
     '',
     '### 2. Physical Appearance & Demeanour',
@@ -598,7 +599,7 @@ export function buildRomanceCompatibilityContext(params: {
     '2. Cite the exact classical rule AND exact chart placement behind every claim.',
     '3. Mark EVERY claim explicitly as Strong, Medium, or Weak.',
     '4. For EACH AND EVERY predicted meeting timeline, explicitly state how long the connection will last and whether it is a Long-Term or Short-Term connection with its exact astrological longevity proof.',
-    '5. NEVER state a specific person name, exact age, or specific city/place as fact — provide probabilistic phonetic syllables, directional/regional tendencies, and Dasha date ranges only.'
+    '5. NEVER state a specific person name, exact age, or specific birthplace/city as guaranteed fact — provide probabilistic phonetic syllables, candidate Indian states/regions as suggestions, directional tendencies, and Dasha date ranges only.'
   ].join('\n');
 
   const promptResult: NatalDashaPromptResult = {

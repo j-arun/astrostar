@@ -508,6 +508,51 @@ export function generateClientTransitTimeline(
 export const buildTransitEphemerisTimeline = generateClientTransitTimeline;
 
 
+export interface MoonPhaseInfo {
+  phase: 'Waxing' | 'Waning';
+  paksha: 'Shukla Paksha' | 'Krishna Paksha';
+  elongationDeg: number;
+  illuminationPct: number;
+  tithiNumber: number;
+  phaseLabel: string;
+}
+
+/**
+ * Computes lunar phase (Waxing / Shukla Paksha vs Waning / Krishna Paksha) from sidereal Moon-Sun elongation.
+ */
+export function getMoonPhaseForDate(date: Date): MoonPhaseInfo {
+  const jd = dateToJD(date);
+  const ayanamsha = calculateLahiriAyanamsha(jd);
+  const sunLon = normalize360(getPlanetTropicalLongitude('Sun', jd) - ayanamsha);
+  const moonLon = normalize360(getPlanetTropicalLongitude('Moon', jd) - ayanamsha);
+  const elongationDeg = normalize360(moonLon - sunLon);
+  const isWaxing = elongationDeg < 180;
+  const illuminationPct = Math.round(((1 - Math.cos((elongationDeg * Math.PI) / 180)) / 2) * 100);
+  const paksha: 'Shukla Paksha' | 'Krishna Paksha' = isWaxing ? 'Shukla Paksha' : 'Krishna Paksha';
+  const tithiOffset = isWaxing ? elongationDeg : elongationDeg - 180;
+  const tithiNumber = Math.min(15, Math.max(1, Math.floor(tithiOffset / 12) + 1));
+
+  let phaseLabel = isWaxing ? 'Waxing Moon' : 'Waning Moon';
+  if (elongationDeg < 12 || elongationDeg >= 348) {
+    phaseLabel = isWaxing ? 'Waxing (New Moon / Amavasya)' : 'Waning (Dark Moon / Amavasya)';
+  } else if (Math.abs(elongationDeg - 180) <= 12) {
+    phaseLabel = isWaxing ? 'Waxing (Full Moon / Pournami)' : 'Waning (Full Moon / Pournami)';
+  } else if (isWaxing) {
+    phaseLabel = elongationDeg < 90 ? 'Waxing Crescent (Shukla)' : 'Waxing Gibbous (Shukla)';
+  } else {
+    phaseLabel = elongationDeg < 270 ? 'Waning Gibbous (Krishna)' : 'Waning Crescent (Krishna)';
+  }
+
+  return {
+    phase: isWaxing ? 'Waxing' : 'Waning',
+    paksha,
+    elongationDeg: parseFloat(elongationDeg.toFixed(2)),
+    illuminationPct,
+    tithiNumber,
+    phaseLabel
+  };
+}
+
 export interface MonthlyMoonSpan {
   startDay: number;
   endDay: number;
@@ -516,6 +561,12 @@ export interface MonthlyMoonSpan {
   signTamil: string;
   houseNumber: number;
   label: string;
+  moonPhase: 'Waxing' | 'Waning';
+  paksha: 'Shukla Paksha' | 'Krishna Paksha';
+  illuminationStartPct: number;
+  illuminationEndPct: number;
+  phaseTransitionNote?: string;
+  nakshatras: string[];
 }
 
 /**
@@ -528,51 +579,73 @@ export function calculateMonthlyMoonSpans(
   natalLagnaIdx: number = 9
 ): MonthlyMoonSpan[] {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const dailyPositions: Array<{ day: number; signIndex: number }> = [];
+  const dailyPositions: Array<{
+    day: number;
+    signIndex: number;
+    nakshatra: string;
+    phaseInfo: MoonPhaseInfo;
+  }> = [];
 
   for (let d = 1; d <= daysInMonth; d++) {
     const dt = new Date(Date.UTC(year, month, d, 12, 0, 0));
     const pos = getGrahaTransitPosition('Moon', dt, natalLagnaIdx);
-    dailyPositions.push({ day: d, signIndex: pos.transit_rashi_index });
+    const phaseInfo = getMoonPhaseForDate(dt);
+    dailyPositions.push({
+      day: d,
+      signIndex: pos.transit_rashi_index,
+      nakshatra: pos.graha_pada_chara.nakshatra_name,
+      phaseInfo
+    });
   }
 
   const spans: MonthlyMoonSpan[] = [];
-  let currentSpan: { startDay: number; endDay: number; signIndex: number } | null = null;
+  let currentEntries: typeof dailyPositions = [];
 
-  for (const dp of dailyPositions) {
-    if (!currentSpan) {
-      currentSpan = { startDay: dp.day, endDay: dp.day, signIndex: dp.signIndex };
-    } else if (currentSpan.signIndex === dp.signIndex) {
-      currentSpan.endDay = dp.day;
-    } else {
-      const meta = RASHI_LIST_META.find(r => r.index === currentSpan!.signIndex) || RASHI_LIST_META[0];
-      const hNum = ((currentSpan!.signIndex - natalLagnaIdx + 12) % 12) + 1;
-      spans.push({
-        startDay: currentSpan!.startDay,
-        endDay: currentSpan!.endDay,
-        signIndex: currentSpan!.signIndex,
-        signName: meta.eng,
-        signTamil: meta.tamil,
-        houseNumber: hNum,
-        label: `Day ${currentSpan!.startDay}–${currentSpan!.endDay}: Moon in ${meta.eng.split(' ')[0]} (${meta.tamil}) [House ${hNum}]`
-      });
-      currentSpan = { startDay: dp.day, endDay: dp.day, signIndex: dp.signIndex };
+  const finalizeSpan = (entries: typeof dailyPositions) => {
+    if (entries.length === 0) return;
+    const first = entries[0];
+    const last = entries[entries.length - 1];
+    const mid = entries[Math.floor(entries.length / 2)];
+    const meta = RASHI_LIST_META.find(r => r.index === first.signIndex) || RASHI_LIST_META[0];
+    const hNum = ((first.signIndex - natalLagnaIdx + 12) % 12) + 1;
+    const uniqueStars = Array.from(new Set(entries.map(e => e.nakshatra)));
+    let phaseTransitionNote: string | undefined;
+    if (first.phaseInfo.phase !== last.phaseInfo.phase) {
+      phaseTransitionNote =
+        first.phaseInfo.phase === 'Waxing'
+          ? 'Waxing → Waning (Full Moon)'
+          : 'Waning → Waxing (New Moon)';
     }
-  }
 
-  if (currentSpan) {
-    const meta = RASHI_LIST_META.find(r => r.index === currentSpan.signIndex) || RASHI_LIST_META[0];
-    const hNum = ((currentSpan.signIndex - natalLagnaIdx + 12) % 12) + 1;
     spans.push({
-      startDay: currentSpan.startDay,
-      endDay: currentSpan.endDay,
-      signIndex: currentSpan.signIndex,
+      startDay: first.day,
+      endDay: last.day,
+      signIndex: first.signIndex,
       signName: meta.eng,
       signTamil: meta.tamil,
       houseNumber: hNum,
-      label: `Day ${currentSpan.startDay}–${currentSpan.endDay}: Moon in ${meta.eng.split(' ')[0]} (${meta.tamil}) [House ${hNum}]`
+      moonPhase: mid.phaseInfo.phase,
+      paksha: mid.phaseInfo.paksha,
+      illuminationStartPct: first.phaseInfo.illuminationPct,
+      illuminationEndPct: last.phaseInfo.illuminationPct,
+      phaseTransitionNote,
+      nakshatras: uniqueStars,
+      label: `Day ${first.day}–${last.day}: ${mid.phaseInfo.phase} Moon in ${meta.eng.split(' ')[0]} (${meta.tamil}) [House ${hNum}]`
     });
+  };
+
+  for (const dp of dailyPositions) {
+    if (currentEntries.length === 0) {
+      currentEntries = [dp];
+    } else if (currentEntries[0].signIndex === dp.signIndex) {
+      currentEntries.push(dp);
+    } else {
+      finalizeSpan(currentEntries);
+      currentEntries = [dp];
+    }
   }
+
+  finalizeSpan(currentEntries);
 
   return spans;
 }

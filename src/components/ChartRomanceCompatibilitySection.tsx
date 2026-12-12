@@ -557,7 +557,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     Ready to Analyze Partner Profile, Meeting Timelines &amp; Connection Longevity
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
-                    Click <strong>Romance Compatibility</strong> in Chart Selector or{' '}
+                    Click the <strong>Heart</strong> icon in Chart Selector or{' '}
                     <strong>Run {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'} Romance Report</strong> above to map every predicted meeting timeline in life, how long each connection lasts (Long-Term vs. Short-Term), and the best 3-year window with full rule citations.
                   </p>
                 </div>

@@ -37,7 +37,7 @@ import { getPreferredGeminiModel } from '../services/llm/geminiModels';
 import { samplePersonMaster, sampleNatalPlacements } from '../data/horoscopeData';
 import { ingestedPersonsRegistry, ALL_DASHA_TIMELINE } from '../data/apiService';
 import storedPersonsData from '../data/stored_persons.json';
-import { getGrahaTransitPosition, RASHI_LIST_META, calculateMonthlyMoonSpans, MonthlyMoonSpan, getNakshatraAndPadaFromLongitude, NAKSHATRAS } from '../data/transitEphemeris';
+import { getGrahaTransitPosition, RASHI_LIST_META, calculateMonthlyMoonSpans, MonthlyMoonSpan, getNakshatraAndPadaFromLongitude, NAKSHATRAS, getMoonPhaseForDate } from '../data/transitEphemeris';
 import { getVimshottariDashaForDate, DynamicDashaHierarchy } from '../data/dashaCalculator';
 import { AstroRule, DEFAULT_RULES, evaluateHouseActivations, HouseActivationResult, calculateDashaDeliveryFactor, DashaDeliveryReport } from '../data/ruleEngine';
 import {
@@ -193,6 +193,42 @@ export function calculateGrahaDrishti(
   return aspects;
 }
 
+type BubbleTarget =
+  | { kind: 'house'; signIndex: number }
+  | { kind: 'planet'; planetKey: string; layer: 'natal' | 'transit'; signIndex: number };
+
+const LunarPhaseGlyph: React.FC<{ phase: 'Waxing' | 'Waning'; size?: number; animated?: boolean }> = ({
+  phase,
+  size = 15,
+  animated = true
+}) => {
+  const isWaxing = phase === 'Waxing';
+  return (
+    <span
+      className={`inline-flex items-center justify-center relative shrink-0 ${
+        animated ? (isWaxing ? 'moon-waxing-halo' : 'moon-waning-halo') : ''
+      }`}
+      title={isWaxing ? 'Waxing Moon (Shukla Paksha)' : 'Waning Moon (Krishna Paksha)'}
+    >
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          fill={isWaxing ? 'rgba(15, 23, 42, 0.72)' : 'rgba(15, 23, 42, 0.84)'}
+          stroke={isWaxing ? '#fbbf24' : '#818cf8'}
+          strokeWidth="1.5"
+        />
+        {isWaxing ? (
+          <path d="M12 3a9 9 0 0 1 0 18 6.2 9 0 0 0 0-18z" fill="#fde68a" />
+        ) : (
+          <path d="M12 3a9 9 0 0 0 0 18 6.2 9 0 0 1 0-18z" fill="#a5b4fc" />
+        )}
+      </svg>
+    </span>
+  );
+};
+
 export interface MonthlyTransitViewProps {
   personId?: string;
   initialViewMode?: 'grid' | 'report';
@@ -225,10 +261,25 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
     }
   }, [initialViewMode]);
 
-  // Selected Year & Month state (Defaults to current month)
+  // Selected Year & Month & Live Day state (Defaults to real-world today)
   const [selectedYear, setSelectedYear] = useState<number>(realNow.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(realNow.getMonth()); // 0-11
-  const [selectedDay, setSelectedDay] = useState<number>(15); // Mid-month reference for ephemeris
+  const [selectedDay, setSelectedDay] = useState<number>(() => realNow.getDate());
+
+  // 3D Bubble Tooltip / Pin State for Houses & Planets
+  const [hoveredBubble, setHoveredBubble] = useState<BubbleTarget | null>(null);
+  const [pinnedBubble, setPinnedBubble] = useState<BubbleTarget | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setPinnedBubble(null);
+        setHoveredBubble(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Active selected planet for Raycasting
   const [activeRaycast, setActiveRaycast] = useState<{
@@ -622,6 +673,13 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
   const monthlyMoonSpans = useMemo(() => {
     return calculateMonthlyMoonSpans(selectedYear, selectedMonth, natalLagnaIdx);
   }, [selectedYear, selectedMonth, natalLagnaIdx]);
+
+  // Exact Waxing (Shukla) vs Waning (Krishna) Moon phase for the active viewing date
+  const activeMoonPhase = useMemo(() => {
+    return getMoonPhaseForDate(activeDate);
+  }, [activeDate]);
+
+  const effectiveBubble = hoveredBubble ?? pinnedBubble;
 
   // Compute Prior-Month Tail Lookback (Last 3 Days of Preceding Month -> Day 1 Boundary)
   const priorMonthTailData = useMemo(() => {
@@ -1263,7 +1321,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
   const handleResetToCurrent = () => {
     setSelectedYear(realNow.getFullYear());
     setSelectedMonth(realNow.getMonth());
-    setSelectedDay(15);
+    setSelectedDay(realNow.getDate());
   };
 
   // Determine Timeline Era badge
@@ -1313,7 +1371,14 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
   }, []);
 
   return (
-    <div className="space-y-5" onClick={() => setActiveRaycast(null)}>
+    <div
+      className="space-y-5"
+      onClick={() => {
+        setActiveRaycast(null);
+        setPinnedBubble(null);
+        setActivePickerGraha(null);
+      }}
+    >
       {/* Quick Section View Controls for Monthly View (Breathing Space & Focus Mode) */}
       <div className="glass-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl text-xs">
         <div className="flex items-center gap-2 flex-wrap">
@@ -1340,7 +1405,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 : 'glass-control text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
             }`}
           >
-            <span>2. 4x4 Transit Chart</span>
+            <span>2. Timeline</span>
             {expandTransitChart ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
           <button
@@ -2187,32 +2252,47 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         </div>
       )}
 
-      {/* SECTION 2: COMPACT 4x4 SOUTH INDIAN D1 GRID (Single-Glance Viewport Friendly) */}
-      <div className="glass-panel rounded-2xl overflow-hidden transition-all">
+      {/* SECTION 2: ANIMATED TIMELINE 12-HOUSE MATRIX */}
+      <div className="glass-panel rounded-2xl overflow-visible transition-all relative z-20">
         <div
           onClick={() => setExpandTransitChart(!expandTransitChart)}
-          className="glass-header-slab p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer border-b border-slate-300/60 dark:border-white/10 select-none"
+          className={`glass-header-slab p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 cursor-pointer border-b border-slate-300/60 dark:border-white/10 select-none ${
+            expandTransitChart ? 'rounded-t-2xl' : 'rounded-2xl'
+          }`}
         >
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/35 flex items-center justify-center text-cyan-700 dark:text-cyan-400 font-bold shadow-inner">
               <Compass className="w-4 h-4" />
             </div>
             <div>
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
-                  2. South Indian 4x4 Transit Chart (D1 Gochara &amp; Drishti)
+                  Timeline
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/35">
+                <span className="text-[11px] font-mono tabular-nums font-bold text-amber-800 dark:text-amber-300">
                   {MONTH_NAMES[selectedMonth]} {selectedDay}, {selectedYear}
                 </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-lg border ${
+                    activeMoonPhase.phase === 'Waxing'
+                      ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-400/50'
+                      : 'bg-indigo-500/15 text-indigo-900 dark:text-indigo-200 border-indigo-400/50'
+                  }`}
+                  title={`${activeMoonPhase.phaseLabel} (${activeMoonPhase.elongationDeg}° elongation)`}
+                >
+                  <LunarPhaseGlyph phase={activeMoonPhase.phase} size={13} animated={true} />
+                  <span>
+                    {activeMoonPhase.phase} Moon ({activeMoonPhase.illuminationPct}%)
+                  </span>
+                </span>
                 {isCustomIngested && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40">
                     Custom Ingested
                   </span>
                 )}
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Dual-layer layout: Natal positions (grey) + Real-time Gochara transits (amber). Drag planets or click for Graha Drishti aspects.
+                Hover or click any house or planet for Moon visit windows (Waxing/Waning), active Nakshatra &amp; 3D transit bubbles.
               </p>
             </div>
           </div>
@@ -2233,7 +2313,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             <button
               onClick={() => setExpandTransitChart(!expandTransitChart)}
               className="glass-control p-1.5 rounded-lg text-slate-700 dark:text-slate-300 transition cursor-pointer"
-              title={expandTransitChart ? "Minimize Section 2" : "Expand Section 2"}
+              title={expandTransitChart ? "Minimize Timeline" : "Expand Timeline"}
             >
               {expandTransitChart ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
@@ -2241,19 +2321,131 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         </div>
 
         {expandTransitChart && (
-          <div className="p-3 sm:p-4">
-            <div className="glass-chart-grid grid grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2 aspect-square max-w-[620px] mx-auto p-1.5 sm:p-2.5 rounded-2xl">
+          <div className="p-3 sm:p-4 overflow-visible">
+            <div className="glass-chart-grid grid grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2 aspect-square max-w-[650px] mx-auto p-1.5 sm:p-2.5 rounded-2xl overflow-visible relative">
           {[0, 1, 2, 3].map(rowIdx =>
             [0, 1, 2, 3].map(colIdx => {
-              // Center 2x2 hollow container
+              // Center 2x2 hollow container: Live Lunar & Inner Graha Telemetry Compass
               if ((rowIdx === 1 || rowIdx === 2) && (colIdx === 1 || colIdx === 2)) {
                 if (rowIdx === 1 && colIdx === 1) {
+                  const moonLive = transitPlacements.find(t => t.graha_key === 'Moon');
+                  const innerKeys = ['Mercury', 'Mars', 'Venus'] as const;
                   return (
                     <div
                       key={`center-${rowIdx}-${colIdx}`}
                       className="glass-subpanel col-span-2 row-span-2 rounded-xl border-2 border-slate-300/60 dark:border-slate-700/70 p-2 sm:p-2.5 flex items-center justify-center"
                     >
-                      <div className="w-full h-full rounded-lg border border-slate-300/50 dark:border-slate-700/50 bg-white/30 dark:bg-slate-950/50 shadow-inner" />
+                      <div className="w-full h-full rounded-lg border border-slate-300/50 dark:border-slate-700/60 bg-white/55 dark:bg-slate-950/60 shadow-inner p-2 sm:p-2.5 flex flex-col justify-between gap-1.5">
+                        <div className="flex items-center justify-between gap-1 border-b border-slate-300/50 dark:border-white/10 pb-1">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                            Live Graha Spotlight
+                          </span>
+                          <span className="text-[10px] font-mono tabular-nums font-bold text-amber-800 dark:text-amber-300">
+                            {MONTH_NAMES[selectedMonth].slice(0, 3)} {selectedDay}, {selectedYear}
+                          </span>
+                        </div>
+
+                        {moonLive && (
+                          <button
+                            type="button"
+                            onMouseEnter={() =>
+                              setHoveredBubble({
+                                kind: 'planet',
+                                planetKey: 'Moon',
+                                layer: 'transit',
+                                signIndex: moonLive.transit_rashi_index
+                              })
+                            }
+                            onMouseLeave={() => setHoveredBubble(null)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlePlanetClick(e, 'Moon', moonLive.transit_rashi_index, moonLive.transit_rashi_name, 'transit');
+                              setPinnedBubble({
+                                kind: 'planet',
+                                planetKey: 'Moon',
+                                layer: 'transit',
+                                signIndex: moonLive.transit_rashi_index
+                              });
+                            }}
+                            className={`w-full text-left rounded-lg px-2 py-1.5 border transition cursor-pointer ${
+                              activeMoonPhase.phase === 'Waxing'
+                                ? 'bg-amber-500/12 border-amber-400/50 hover:bg-amber-500/20'
+                                : 'bg-indigo-500/12 border-indigo-400/50 hover:bg-indigo-500/20'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold text-slate-900 dark:text-white">
+                                <LunarPhaseGlyph phase={activeMoonPhase.phase} size={14} animated={true} />
+                                <span>Moon · {activeMoonPhase.phase}</span>
+                              </span>
+                              <span className="text-[9.5px] font-mono tabular-nums font-bold text-amber-800 dark:text-amber-300">
+                                H{moonLive.relative_to_natal_lagna.house_number} {moonLive.transit_rashi_name.split(' ')[0]}
+                              </span>
+                            </div>
+                            <div className="text-[9.5px] text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1 mt-0.5">
+                              <span className="truncate font-semibold">
+                                ★ {moonLive.graha_pada_chara.nakshatra_name} P{moonLive.graha_pada_chara.pada}
+                              </span>
+                              <span className="font-mono tabular-nums text-[9px] opacity-80 shrink-0">
+                                {activeMoonPhase.paksha.split(' ')[0]} · {activeMoonPhase.illuminationPct}%
+                              </span>
+                            </div>
+                          </button>
+                        )}
+
+                        <div className="space-y-1 flex-1 flex flex-col justify-center">
+                          {innerKeys.map((gKey) => {
+                            const tp = transitPlacements.find(t => t.graha_key === gKey);
+                            if (!tp) return null;
+                            const dotClass =
+                              gKey === 'Mercury'
+                                ? 'bg-emerald-500'
+                                : gKey === 'Mars'
+                                ? 'bg-rose-500'
+                                : 'bg-pink-500';
+                            const labelColor =
+                              gKey === 'Mercury'
+                                ? 'text-emerald-800 dark:text-emerald-300'
+                                : gKey === 'Mars'
+                                ? 'text-rose-800 dark:text-rose-300'
+                                : 'text-pink-800 dark:text-pink-300';
+                            return (
+                              <button
+                                key={`center-${gKey}`}
+                                type="button"
+                                onMouseEnter={() =>
+                                  setHoveredBubble({
+                                    kind: 'planet',
+                                    planetKey: gKey,
+                                    layer: 'transit',
+                                    signIndex: tp.transit_rashi_index
+                                  })
+                                }
+                                onMouseLeave={() => setHoveredBubble(null)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handlePlanetClick(e, gKey, tp.transit_rashi_index, tp.transit_rashi_name, 'transit');
+                                  setPinnedBubble({
+                                    kind: 'planet',
+                                    planetKey: gKey,
+                                    layer: 'transit',
+                                    signIndex: tp.transit_rashi_index
+                                  });
+                                }}
+                                className="w-full text-left glass-control rounded-md px-2 py-1 flex items-center justify-between gap-1.5 hover:border-amber-400/70 transition cursor-pointer"
+                              >
+                                <span className={`flex items-center gap-1.5 text-[10px] font-bold ${labelColor} shrink-0`}>
+                                  <span className={`w-2 h-2 rounded-full ${dotClass} graha-beacon-pulse`} />
+                                  <span>{PLANET_ICONS[gKey]?.symbol} {gKey}</span>
+                                </span>
+                                <span className="text-[9.5px] text-slate-800 dark:text-slate-200 truncate font-medium">
+                                  H{tp.relative_to_natal_lagna.house_number} {tp.transit_rashi_name.split(' ')[0]} · ★ {tp.graha_pada_chara.nakshatra_name} P{tp.graha_pada_chara.pada}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
                   );
                 }
@@ -2264,8 +2456,9 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
               const signDef = SOUTH_INDIAN_SIGNS.find(s => s.r === rowIdx && s.c === colIdx);
               if (!signDef) return null;
 
-              // Calculate relative house from birth Lagna (Dhanus = 9 => House 1)
+              // Calculate relative house from birth Lagna
               const houseNum = ((signDef.index - natalLagnaIdx + 12) % 12) + 1;
+              const houseFromMoon = ((signDef.index - natalRashiIdx + 12) % 12) + 1;
               const isLagnaHouse = houseNum === 1;
 
               // Find Natal Occupants in this sign
@@ -2275,14 +2468,36 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 return signNorm.includes(norm) || norm.includes(signDef.tamil);
               });
 
-              // Find Transit Occupants in this sign for selected day
+              // Find Active Transit Occupants in this sign for selected day ONLY
               const currentTransitsInSign = transitPlacements.filter(
                 tp => tp.transit_rashi_index === signDef.index
               );
 
-              // Additional transits visiting this sign during the selected month (e.g. Venus in Pisces Apr 16–30 or May 1–9)
+              // Moon exclusivity & inner-graha exclusivity: Moon, Mercury, Mars, Venus render ONLY in their active date house
+              const moonTransitInSign = currentTransitsInSign.find(t => t.graha_key === 'Moon');
+              const hasMercuryNow = currentTransitsInSign.some(t => t.graha_key === 'Mercury');
+              const hasMarsNow = currentTransitsInSign.some(t => t.graha_key === 'Mars');
+              const hasVenusNow = currentTransitsInSign.some(t => t.graha_key === 'Venus');
+              const hasInnerGrahaNow = hasMercuryNow || hasMarsNow || hasVenusNow;
+
+              // Monthly Moon spans for this house (rendered inside the 3D House Hover/Click Bubble!)
+              const houseMoonSpans = monthlyMoonSpans.filter(ms => ms.signIndex === signDef.index);
+
+              // Additional outer/solar monthly visits for this sign (exclude Moon, Mercury, Mars, Venus so they appear ONLY in current active house)
+              const exclusiveKeys = new Set(['Moon', 'Mercury', 'Mars', 'Venus']);
               const monthlyVisitsForSign = monthlyGrahaSpans.filter(
-                span => span.sign_index === signDef.index && !currentTransitsInSign.some(t => t.graha_key === span.graha_key)
+                span =>
+                  span.sign_index === signDef.index &&
+                  !exclusiveKeys.has(span.graha_key) &&
+                  !currentTransitsInSign.some(t => t.graha_key === span.graha_key)
+              );
+
+              // All monthly visits for this sign shown inside 3D bubble
+              const allHouseMonthVisits = monthlyGrahaSpans.filter(
+                span =>
+                  span.sign_index === signDef.index &&
+                  span.graha_key !== 'Moon' &&
+                  !currentTransitsInSign.some(t => t.graha_key === span.graha_key)
               );
 
               // Aspect Info for this cell if raycasting
@@ -2290,7 +2505,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
               const isAspectSource = activeRaycast?.sourceSignIndex === signDef.index;
               const isAspectedTarget = !!aspectInfo && !isAspectSource;
 
-              // PD Lord Activation (Rulership, Natal Occupation, Transit Occupation, or Transit Drishti)
+              // PD Lord Activation
               const isPdLordRulership = pdLordOwnedSigns.includes(signDef.index);
               const pdLordShort = activeDashaHierarchy.pratyantardasha.split(' ')[0].toLowerCase();
               const isPdLordOccupied =
@@ -2307,20 +2522,33 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
               const isSpotlighted = isMicroPdFocus && isPdLordFocus;
               const isKeptAside = isMicroPdFocus && !isPdLordFocus && !isAspectSource && !isAspectedTarget;
               const isDropTarget = dropTargetSign === signDef.index;
+              const isBubbleActiveHere = effectiveBubble?.signIndex === signDef.index;
+              const isPinnedHere = pinnedBubble?.signIndex === signDef.index;
 
-              let cellStyle = 'relative rounded-xl p-1.5 sm:p-2 flex flex-col justify-between transition-all duration-300 ';
+              let cellStyle = 'timeline-house-card relative rounded-xl p-1.5 sm:p-2 flex flex-col justify-between cursor-pointer ';
+              if (isBubbleActiveHere) {
+                cellStyle += 'z-40 ';
+              }
               if (isDropTarget) {
                 cellStyle += 'glass-chart-cell border-emerald-500 bg-emerald-500/20 ring-4 ring-emerald-400/80 shadow-2xl scale-[1.02] z-20';
               } else if (isKeptAside) {
                 cellStyle += 'glass-chart-cell opacity-35 hover:opacity-100';
+              } else if (moonTransitInSign) {
+                // Aspect 1: Exclusive Moon house animated highlight (Waxing vs Waning)
+                cellStyle += activeMoonPhase.phase === 'Waxing'
+                  ? 'glass-chart-cell timeline-house-active-breathe border-amber-400 bg-amber-500/12 ring-2 ring-amber-400/70 shadow-lg'
+                  : 'glass-chart-cell timeline-house-active-breathe border-indigo-400 bg-indigo-500/12 ring-2 ring-indigo-400/70 shadow-lg';
               } else if (isSpotlighted) {
-                cellStyle += 'glass-chart-cell border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/90 shadow-xl scale-[1.01] z-10';
+                cellStyle += 'glass-chart-cell timeline-house-active-breathe border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/90 shadow-xl';
               } else if (isAspectedTarget) {
-                cellStyle += 'glass-chart-cell border-purple-500/80 bg-purple-500/15 ring-2 ring-purple-500/40 shadow-lg';
+                cellStyle += 'glass-chart-cell timeline-house-active-breathe border-purple-500/80 bg-purple-500/15 ring-2 ring-purple-500/40 shadow-lg';
               } else if (isAspectSource) {
                 cellStyle += 'glass-chart-cell border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/40';
+              } else if (hasInnerGrahaNow) {
+                // Aspect 2: Inner Grahas (Mercury, Mars, Venus) animated residence highlight
+                cellStyle += 'glass-chart-cell timeline-house-active-breathe border-cyan-500/60 dark:border-cyan-400/50 ring-1 ring-cyan-400/40 shadow-md';
               } else if (isEventEmitting) {
-                cellStyle += 'glass-chart-cell border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/80 shadow-xl animate-pulse';
+                cellStyle += 'glass-chart-cell timeline-house-active-breathe border-amber-400 bg-amber-500/12 ring-2 ring-amber-400/75 shadow-lg';
               } else if (isPdLordFocus) {
                 cellStyle += 'glass-chart-cell border-amber-500/70 bg-amber-500/10 ring-1 ring-amber-400/40 shadow-md';
               } else if (isLagnaHouse) {
@@ -2329,10 +2557,50 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 cellStyle += 'glass-chart-cell';
               }
 
+              // Bubble position helpers (avoid viewport & grid clipping)
+              const bubbleVerticalClass = rowIdx <= 1 ? 'top-full mt-2' : 'bottom-full mb-2';
+              const bubbleHorizClass =
+                colIdx === 0
+                  ? 'left-0'
+                  : colIdx === 3
+                  ? 'right-0'
+                  : 'left-1/2 -translate-x-1/2';
+              const caretClass =
+                rowIdx <= 1
+                  ? `-top-2 ${colIdx === 0 ? 'left-6' : colIdx === 3 ? 'right-6' : 'left-1/2 -translate-x-1/2'} border-l border-t`
+                  : `-bottom-2 ${colIdx === 0 ? 'left-6' : colIdx === 3 ? 'right-6' : 'left-1/2 -translate-x-1/2'} border-r border-b`;
+
+              // Resolve hovered/pinned planet data when bubble.kind === 'planet'
+              const inspectedPlanetBubble =
+                effectiveBubble && effectiveBubble.kind === 'planet' && effectiveBubble.signIndex === signDef.index
+                  ? effectiveBubble
+                  : null;
+              const inspectedTransitPlanet =
+                inspectedPlanetBubble?.layer === 'transit'
+                  ? transitPlacements.find(tp => tp.graha_key === inspectedPlanetBubble.planetKey)
+                  : undefined;
+              const inspectedNatalPlanet =
+                inspectedPlanetBubble?.layer === 'natal'
+                  ? natalOccupants.find(np => np.body_name === inspectedPlanetBubble.planetKey)
+                  : undefined;
+
               return (
                 <div
                   key={`cell-${rowIdx}-${colIdx}`}
                   className={cellStyle}
+                  onMouseEnter={() => setHoveredBubble({ kind: 'house', signIndex: signDef.index })}
+                  onMouseLeave={() =>
+                    setHoveredBubble(prev => (prev && prev.signIndex === signDef.index ? null : prev))
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActivePickerGraha(null);
+                    setPinnedBubble(prev =>
+                      prev?.kind === 'house' && prev.signIndex === signDef.index
+                        ? null
+                        : { kind: 'house', signIndex: signDef.index }
+                    );
+                  }}
                   onDragOver={(e) => {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = 'move';
@@ -2355,14 +2623,14 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                     setDraggedGraha(null);
                   }}
                 >
-                  {/* CELL HEADER: Zodiac Symbol, Icon, Tamil Name & Relative House */}
+                  {/* CELL HEADER: Zodiac Symbol, Tamil Name, Lunar/Inner Graha Pips & House */}
                   <div className="flex items-center justify-between gap-1 leading-none pb-1 border-b border-slate-300/60 dark:border-white/10">
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 min-w-0">
                       <span className="text-xs sm:text-sm select-none" title={signDef.eng}>
                         {signDef.icon}
                       </span>
-                      <div className="flex flex-col">
-                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-900 dark:text-slate-100">
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-900 dark:text-slate-100 truncate">
                           {signDef.tamil}
                         </span>
                         <span className="text-[8px] text-slate-500 font-mono hidden sm:inline">
@@ -2371,54 +2639,56 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {isLagnaHouse && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {moonTransitInSign && (
+                        <span
+                          className={`inline-flex items-center gap-0.5 text-[8px] font-extrabold px-1 py-0.5 rounded ${
+                            activeMoonPhase.phase === 'Waxing'
+                              ? 'bg-amber-400/90 text-slate-950'
+                              : 'bg-indigo-500 text-white'
+                          }`}
+                          title={`Moon here (${activeMoonPhase.phase} · ${activeMoonPhase.paksha})`}
+                        >
+                          <LunarPhaseGlyph phase={activeMoonPhase.phase} size={10} animated={true} />
+                          <span className="hidden sm:inline">{activeMoonPhase.phase}</span>
+                        </span>
+                      )}
+                      {hasInnerGrahaNow && (
+                        <span className="flex items-center gap-0.5" title="Active Mercury / Mars / Venus residence">
+                          {hasMercuryNow && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 graha-beacon-pulse" />}
+                          {hasMarsNow && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 graha-beacon-pulse" />}
+                          {hasVenusNow && <span className="w-1.5 h-1.5 rounded-full bg-pink-500 graha-beacon-pulse" />}
+                        </span>
+                      )}
+                      {isLagnaHouse && !moonTransitInSign && (
                         <span className="text-[8.5px] font-bold px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/35">
-                          Lagna
+                          Lag
                         </span>
                       )}
                       {isSpotlighted && (
-                        <span
-                          className="text-[8.5px] font-extrabold px-1 py-0.2 rounded bg-amber-400 text-slate-950 shadow flex items-center gap-0.5 animate-pulse"
-                          title={`PD Micro-Focus Activated:\n• ${isPdLordRulership ? 'Rulership House' : isPdLordOccupied ? 'Occupied by PD Lord' : 'Under Direct Drishti of PD Lord'}`}
-                        >
+                        <span className="text-[8.5px] font-extrabold px-1 py-0.2 rounded bg-amber-400 text-slate-950 shadow flex items-center gap-0.5">
                           <Zap className="w-2 h-2 text-slate-950 fill-current" />
                           PD
                         </span>
                       )}
                       {!isSpotlighted && isEventEmitting && (
-                        <span
-                          className="text-[8.5px] font-extrabold px-1 py-0.2 rounded bg-amber-500 text-slate-950 shadow-sm flex items-center gap-0.5"
-                          title={`Life Event Emitting House (Score: ${houseActivation?.totalScore})\n${houseActivation?.matchedRules.map(r => `• ${r.ruleName}: ${r.reason}`).join('\n')}`}
-                        >
+                        <span className="text-[8.5px] font-extrabold px-1 py-0.2 rounded bg-amber-500 text-slate-950 shadow-sm flex items-center gap-0.5">
                           <Sparkles className="w-2 h-2 text-slate-950" />
                           {houseActivation?.totalScore}
                         </span>
                       )}
-                      {!isSpotlighted && !isEventEmitting && isPdLordFocus && (
-                        <span
-                          className="text-[8.5px] font-extrabold px-1 py-0.2 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40 flex items-center gap-0.5"
-                          title={`Active PD Lord (${activeDashaHierarchy.pratyantardasha}) ${isPdLordRulership ? 'Rulership House' : 'Occupation'}`}
-                        >
-                          <Zap className="w-2 h-2 text-amber-700 dark:text-amber-400" />
-                          PD
-                        </span>
-                      )}
                       <span
-                        className={`text-[9.5px] sm:text-[10px] font-bold px-1 py-0.2 rounded ${
+                        className={`text-[9.5px] sm:text-[10px] font-bold px-1 py-0.2 rounded tabular-nums ${
                           isLagnaHouse
                             ? 'bg-cyan-500 text-slate-950 font-extrabold'
                             : isAspectedTarget
                             ? 'bg-purple-600 text-white shadow-sm'
-                            : isSpotlighted
-                            ? 'bg-amber-400 text-slate-950 font-extrabold ring-1 ring-amber-300'
-                            : isEventEmitting
+                            : isSpotlighted || isEventEmitting
                             ? 'bg-amber-400 text-slate-950 font-extrabold'
                             : isPdLordFocus
                             ? 'bg-amber-500 text-slate-950 font-bold'
                             : 'glass-control text-slate-700 dark:text-slate-300'
                         }`}
-                        title={`House ${houseNum} relative to Lagna (Activation Score: ${houseActivation?.totalScore || 0})`}
                       >
                         H{houseNum}
                       </span>
@@ -2437,7 +2707,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
                   {/* DUAL LAYER PLANETARY BADGES */}
                   <div className="my-auto py-0.5 space-y-0.5 overflow-y-auto max-h-[85px] sm:max-h-[96px] pr-0.5">
-                    {/* BASE LAYER: NATAL BIRTH PLANETS (GREYED OUT AS PERMANENT / UNCHANGEABLE, DRISHTI ENABLED) */}
+                    {/* BASE LAYER: NATAL BIRTH PLANETS */}
                     {natalOccupants.map(natalP => {
                       const isSelected =
                         activeRaycast?.layer === 'natal' &&
@@ -2447,9 +2717,30 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                       return (
                         <button
                           key={`natal-${natalP.body_name}`}
-                          onClick={e =>
-                            handlePlanetClick(e, natalP.body_name, signDef.index, signDef.eng, 'natal')
+                          onMouseEnter={(e) => {
+                            e.stopPropagation();
+                            setHoveredBubble({
+                              kind: 'planet',
+                              planetKey: natalP.body_name,
+                              layer: 'natal',
+                              signIndex: signDef.index
+                            });
+                          }}
+                          onMouseLeave={() =>
+                            setHoveredBubble({ kind: 'house', signIndex: signDef.index })
                           }
+                          onClick={e => {
+                            e.stopPropagation();
+                            handlePlanetClick(e, natalP.body_name, signDef.index, signDef.eng, 'natal');
+                            setPinnedBubble(prev =>
+                              prev?.kind === 'planet' &&
+                              prev.planetKey === natalP.body_name &&
+                              prev.layer === 'natal' &&
+                              prev.signIndex === signDef.index
+                                ? null
+                                : { kind: 'planet', planetKey: natalP.body_name, layer: 'natal', signIndex: signDef.index }
+                            );
+                          }}
                           className={`w-full text-left text-[9px] sm:text-[9.5px] font-medium px-1 py-0.2 rounded flex items-center justify-between transition group cursor-pointer ${
                             isSelected
                               ? 'bg-slate-900 dark:bg-slate-200 text-white dark:text-slate-950 font-bold ring-2 ring-slate-400 shadow-md'
@@ -2457,7 +2748,6 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                               ? 'glass-control text-slate-900 dark:text-slate-100 border-slate-400/60 dark:border-slate-500/60 font-semibold'
                               : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                           }`}
-                          title={`Natal ${natalP.body_name} in ${signDef.eng} (Fixed Birth Placement - Click to raycast Graha Drishti)`}
                         >
                           <span className="flex items-center gap-1 truncate">
                             <span className="text-[10px] text-slate-500 dark:text-slate-400">●</span>
@@ -2465,9 +2755,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                           </span>
                           <span className="text-[9px] opacity-80 font-mono tabular-nums ml-1">
                             {natalP.is_retrograde && (
-                              <span className="text-rose-700 dark:text-rose-400 mr-1" title="Retrograde">
-                                (R)
-                              </span>
+                              <span className="text-rose-700 dark:text-rose-400 mr-1">(R)</span>
                             )}
                             {natalP.degree_sputa ? natalP.degree_sputa.split(' ')[0] : ''}
                           </span>
@@ -2475,13 +2763,18 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                       );
                     })}
 
-                    {/* OVERLAY LAYER: TRANSITING PLANETS (GOCHARA) - DRAGGABLE & CUSTOMIZABLE */}
+                    {/* OVERLAY LAYER: ACTIVE-DATE TRANSITING PLANETS (Moon, Mercury, Mars, Venus ONLY in active house) */}
                     {currentTransitsInSign.map(transitP => {
                       const isSelected =
                         activeRaycast?.layer === 'transit' &&
                         activeRaycast?.name === transitP.graha_key &&
                         activeRaycast?.sourceSignIndex === signDef.index;
                       const isCustom = (transitP as any).is_custom_user_adjusted;
+                      const isMoonHere = transitP.graha_key === 'Moon';
+                      const isHighlightedInner =
+                        transitP.graha_key === 'Mercury' ||
+                        transitP.graha_key === 'Mars' ||
+                        transitP.graha_key === 'Venus';
 
                       return (
                         <div
@@ -2500,44 +2793,81 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                               setDraggedGraha(null);
                               setDropTargetSign(null);
                             }}
-                            onClick={e =>
-                              handlePlanetClick(e, transitP.graha_key, signDef.index, signDef.eng, 'transit')
+                            onMouseEnter={(e) => {
+                              e.stopPropagation();
+                              setHoveredBubble({
+                                kind: 'planet',
+                                planetKey: transitP.graha_key,
+                                layer: 'transit',
+                                signIndex: signDef.index
+                              });
+                            }}
+                            onMouseLeave={() =>
+                              setHoveredBubble({ kind: 'house', signIndex: signDef.index })
                             }
+                            onClick={e => {
+                              e.stopPropagation();
+                              handlePlanetClick(e, transitP.graha_key, signDef.index, signDef.eng, 'transit');
+                              setPinnedBubble(prev =>
+                                prev?.kind === 'planet' &&
+                                prev.planetKey === transitP.graha_key &&
+                                prev.layer === 'transit' &&
+                                prev.signIndex === signDef.index
+                                  ? null
+                                  : { kind: 'planet', planetKey: transitP.graha_key, layer: 'transit', signIndex: signDef.index }
+                              );
+                            }}
                             className={`w-full text-left text-[9px] sm:text-[9.5px] font-bold px-1 py-0.2 rounded flex items-center justify-between transition cursor-grab active:cursor-grabbing select-none ${
                               isSelected
                                 ? 'bg-amber-400 text-slate-950 font-extrabold ring-2 ring-amber-300 shadow-md'
                                 : isCustom
                                 ? 'bg-emerald-500/20 text-emerald-900 dark:text-emerald-300 border border-emerald-500/70 hover:bg-emerald-500/30 shadow-sm'
+                                : isMoonHere
+                                ? activeMoonPhase.phase === 'Waxing'
+                                  ? 'bg-amber-500/25 text-amber-950 dark:text-amber-100 border border-amber-400/80 shadow-sm'
+                                  : 'bg-indigo-500/25 text-indigo-950 dark:text-indigo-100 border border-indigo-400/80 shadow-sm'
+                                : isHighlightedInner
+                                ? 'bg-cyan-500/15 text-slate-950 dark:text-cyan-100 border border-cyan-500/50 hover:bg-cyan-500/25 shadow-sm'
                                 : 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/50 hover:bg-amber-500/30'
                             }`}
-                            title={`[Tr] Transit ${transitP.graha_name} at ${transitP.degree_sputa}\n✋ Drag & drop into any of the 12 houses to adjust, or click the move icon`}
                           >
                             <span className="flex items-center gap-1 truncate">
-                              <span
-                                className="cursor-grab opacity-60 group-hover:opacity-100 text-slate-600 dark:text-slate-400 mr-0.5"
-                                title="Drag & drop to move this planet to another house"
-                              >
+                              <span className="cursor-grab opacity-60 group-hover:opacity-100 text-slate-600 dark:text-slate-400">
                                 <GripVertical className="w-2.5 h-2.5 inline" />
                               </span>
-                              <span className={`text-[8px] px-0.5 rounded font-mono font-bold ${
-                                isCustom ? 'bg-emerald-500/30 text-emerald-900 dark:text-emerald-200' : 'bg-amber-500/30 text-amber-950 dark:text-amber-200'
-                              }`}>
-                                {isCustom ? 'C' : 'Tr'}
+                              {isMoonHere ? (
+                                <LunarPhaseGlyph phase={activeMoonPhase.phase} size={12} animated={true} />
+                              ) : isHighlightedInner ? (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full graha-beacon-pulse shrink-0 ${
+                                    transitP.graha_key === 'Mercury'
+                                      ? 'bg-emerald-500'
+                                      : transitP.graha_key === 'Mars'
+                                      ? 'bg-rose-500'
+                                      : 'bg-pink-500'
+                                  }`}
+                                />
+                              ) : (
+                                <span className={`text-[8px] px-0.5 rounded font-mono font-bold ${
+                                  isCustom ? 'bg-emerald-500/30 text-emerald-900 dark:text-emerald-200' : 'bg-amber-500/30 text-amber-950 dark:text-amber-200'
+                                }`}>
+                                  {isCustom ? 'C' : 'Tr'}
+                                </span>
+                              )}
+                              <span className="truncate">
+                                {transitP.graha_key}
+                                {isMoonHere ? ` · ${activeMoonPhase.phase}` : ''}
                               </span>
-                              <span className="truncate">{transitP.graha_key}</span>
                             </span>
 
                             <div className="flex items-center gap-1">
-                              <span className="text-[8.5px] font-mono tabular-nums text-amber-900 dark:text-amber-300/90">
+                              <span className="text-[8.5px] font-mono tabular-nums text-amber-900 dark:text-amber-200">
                                 {transitP.is_retrograde && (
-                                  <span className="text-rose-700 dark:text-rose-400 mr-0.5" title="Retrograde (வக்ரம்)">
-                                    (R)
-                                  </span>
+                                  <span className="text-rose-700 dark:text-rose-400 mr-0.5">(R)</span>
                                 )}
                                 {transitP.degree_sputa ? transitP.degree_sputa.split(' ')[0] : ''}
                               </span>
 
-                              {/* Quick Move Dropdown Trigger */}
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -2592,7 +2922,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                       );
                     })}
 
-                    {/* MONTHLY TRANSIT VISITS (E.g. Venus in Pisces Apr 16–30 or May 1–9) */}
+                    {/* Outer/Solar mid-month shifts only (Moon, Mercury, Mars, Venus stay exclusive to active house & appear in 3D bubble) */}
                     {monthlyVisitsForSign.map(span => (
                       <button
                         key={`span-${span.graha_key}-${span.start_day}`}
@@ -2606,7 +2936,6 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                             ? 'bg-amber-500/20 border-amber-500/70 text-amber-900 dark:text-amber-200 hover:border-amber-400 hover:bg-amber-500/30 ring-1 ring-amber-500/30'
                             : 'glass-control text-slate-700 dark:text-slate-300'
                         }`}
-                        title={`Click to jump to Day ${span.start_day} to activate: ${span.graha_name} transits ${signDef.eng} from ${MONTH_NAMES[selectedMonth].slice(0, 3)} ${span.start_day} to ${span.end_day}`}
                       >
                         <span className="flex items-center gap-1 truncate">
                           <span className="text-amber-600 dark:text-amber-400 text-[9px]">{span.is_exalted ? '★' : '•'}</span>
@@ -2615,18 +2944,12 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                             ({MONTH_NAMES[selectedMonth].slice(0, 3)} {span.start_day}–{span.end_day})
                           </span>
                         </span>
-                        {span.is_exalted && (
-                          <span className="px-1 py-0.2 rounded bg-amber-400 text-slate-950 text-[7px] font-extrabold shadow uppercase">
-                            Exalted
-                          </span>
-                        )}
                       </button>
                     ))}
 
-                    {/* Empty cell indicator */}
                     {natalOccupants.length === 0 && currentTransitsInSign.length === 0 && monthlyVisitsForSign.length === 0 && (
                       <div className="text-[9px] text-slate-400 dark:text-slate-600 italic text-center py-1">
-                        No Grahas
+                        Hover for Moon visit
                       </div>
                     )}
                   </div>
@@ -2636,6 +2959,384 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                     <span className="truncate">Lord: {signDef.lord.split(' ')[0]}</span>
                     <span className="text-slate-500">{signDef.symbol}</span>
                   </div>
+
+                  {/* 3D INTERACTIVE SPEECH BUBBLE POPOVER (HOUSE OR PLANET) */}
+                  {isBubbleActiveHere && !activePickerGraha && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      onMouseEnter={() => {
+                        if (pinnedBubble && pinnedBubble.signIndex === signDef.index) {
+                          setHoveredBubble(pinnedBubble);
+                        }
+                      }}
+                      className={`bubble-3d-surface absolute ${bubbleVerticalClass} ${bubbleHorizClass} z-50 w-[305px] sm:w-[360px] rounded-2xl p-3.5 text-left text-slate-900 dark:text-slate-100 cursor-default`}
+                    >
+                      {/* 3D Bubble Caret Tail */}
+                      <span
+                        aria-hidden="true"
+                        className={`absolute w-3.5 h-3.5 rotate-45 bg-slate-100 dark:bg-slate-900 border-slate-300/80 dark:border-sky-300/30 ${caretClass}`}
+                      />
+
+                      {inspectedPlanetBubble && (inspectedTransitPlanet || inspectedNatalPlanet) ? (
+                        /* ================= PLANET 3D BUBBLE ================= */
+                        (() => {
+                          const isTransit = inspectedPlanetBubble.layer === 'transit' && !!inspectedTransitPlanet;
+                          const pName = isTransit ? inspectedTransitPlanet!.graha_name : inspectedNatalPlanet!.body_name;
+                          const pKey = isTransit ? inspectedTransitPlanet!.graha_key : inspectedNatalPlanet!.body_name;
+                          const starName = isTransit
+                            ? inspectedTransitPlanet!.graha_pada_chara.nakshatra_name
+                            : inspectedNatalPlanet!.nakshatra_name || 'Unknown';
+                          const padaNum = isTransit
+                            ? inspectedTransitPlanet!.graha_pada_chara.pada
+                            : inspectedNatalPlanet!.pada;
+                          const starLord = isTransit ? inspectedTransitPlanet!.graha_pada_chara.nakshatra_lord : undefined;
+                          const degSputa = isTransit
+                            ? inspectedTransitPlanet!.degree_sputa
+                            : inspectedNatalPlanet!.degree_sputa || '';
+                          const motionLabel = isTransit
+                            ? inspectedTransitPlanet!.motion_state
+                            : inspectedNatalPlanet!.is_retrograde
+                            ? 'Retrograde (Natal)'
+                            : 'Direct (Natal)';
+                          const planetSpans =
+                            isTransit && pKey !== 'Moon'
+                              ? monthlyGrahaSpans.filter(s => s.graha_key === pKey)
+                              : [];
+
+                          return (
+                            <div className="space-y-2.5 text-[11px]">
+                              <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-300/60 dark:border-white/10">
+                                <div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {isTransit && pKey === 'Moon' && (
+                                      <LunarPhaseGlyph phase={activeMoonPhase.phase} size={15} animated={true} />
+                                    )}
+                                    <span className="font-extrabold text-xs text-slate-950 dark:text-white">
+                                      {pName}
+                                    </span>
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-500/35">
+                                      {isTransit ? 'Transit' : 'Natal'}
+                                    </span>
+                                    {isTransit && pKey === 'Moon' && (
+                                      <span
+                                        className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
+                                          activeMoonPhase.phase === 'Waxing'
+                                            ? 'bg-amber-400 text-slate-950'
+                                            : 'bg-indigo-500 text-white'
+                                        }`}
+                                      >
+                                        {activeMoonPhase.phase} ({activeMoonPhase.illuminationPct}%)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[10.5px] text-slate-600 dark:text-slate-300 mt-1">
+                                    House <strong>H{houseNum}</strong> ({signDef.eng.split(' ')[0]}) · <strong>M{houseFromMoon}</strong> from Janma Rashi
+                                  </p>
+                                </div>
+                                {isPinnedHere && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPinnedBubble(null)}
+                                    className="p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800/80 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                    title="Close bubble"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {/* Current Star & Degree Spotlight */}
+                              <div className="rounded-xl bg-slate-900/5 dark:bg-white/5 border border-slate-300/60 dark:border-white/10 p-2 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400">
+                                    Current Star (Nakshatra)
+                                  </span>
+                                  <span className="font-mono tabular-nums text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                    {degSputa}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-extrabold text-amber-800 dark:text-amber-300">
+                                  ★ {starName}{padaNum ? ` — Pada ${padaNum}` : ''}
+                                  {starLord ? (
+                                    <span className="font-normal text-[10.5px] text-slate-600 dark:text-slate-300 ml-1.5">
+                                      (Lord: {starLord.split(' ')[0]})
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                                  Motion: <strong className="text-slate-800 dark:text-slate-200">{motionLabel}</strong>
+                                  {isTransit && pKey === 'Moon' ? ` · ${activeMoonPhase.paksha} (Tithi ${activeMoonPhase.tithiNumber})` : ''}
+                                </div>
+                              </div>
+
+                              {/* Monthly Timeline for Selected Planet */}
+                              {isTransit && pKey === 'Moon' && (
+                                <div className="space-y-1">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    {MONTH_NAMES[selectedMonth]} Lunar House Timeline
+                                  </div>
+                                  <div className="max-h-28 overflow-y-auto space-y-1 pr-0.5">
+                                    {monthlyMoonSpans.map((ms, idx) => {
+                                      const isNow = selectedDay >= ms.startDay && selectedDay <= ms.endDay;
+                                      return (
+                                        <div
+                                          key={`mspan-${idx}`}
+                                          className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg text-[10px] ${
+                                            isNow
+                                              ? 'bg-amber-500/20 border border-amber-400/60 font-bold'
+                                              : 'bg-slate-900/5 dark:bg-white/5'
+                                          }`}
+                                        >
+                                          <span className="flex items-center gap-1 truncate">
+                                            <LunarPhaseGlyph phase={ms.moonPhase} size={11} animated={false} />
+                                            <span className="font-mono tabular-nums">
+                                              {MONTH_NAMES[selectedMonth].slice(0, 3)} {ms.startDay}–{ms.endDay}
+                                            </span>
+                                            <span>· H{ms.houseNumber} {ms.signName.split(' ')[0]}</span>
+                                          </span>
+                                          <span className={`shrink-0 font-bold ${ms.moonPhase === 'Waxing' ? 'text-amber-700 dark:text-amber-300' : 'text-indigo-700 dark:text-indigo-300'}`}>
+                                            {ms.moonPhase}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {planetSpans.length > 0 && (
+                                <div className="space-y-1">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    {MONTH_NAMES[selectedMonth]} Sign Timeline
+                                  </div>
+                                  <div className="space-y-1">
+                                    {planetSpans.map((ps, idx) => {
+                                      const psHouse = ((ps.sign_index - natalLagnaIdx + 12) % 12) + 1;
+                                      return (
+                                        <div
+                                          key={`pspan-${idx}`}
+                                          className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-900/5 dark:bg-white/5 text-[10px]"
+                                        >
+                                          <span>
+                                            H{psHouse} {ps.sign_name.split(' ')[0]} ({ps.motion_type === 'Vakra' ? 'Retro' : ps.motion_type})
+                                          </span>
+                                          <span className="font-mono tabular-nums font-bold">
+                                            {MONTH_NAMES[selectedMonth].slice(0, 3)} {ps.start_day}–{ps.end_day}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* All Active Transits, Planets & Stars Reference */}
+                              <div className="space-y-1 pt-1 border-t border-slate-300/60 dark:border-white/10">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                  All Active Transits &amp; Stars ({MONTH_NAMES[selectedMonth].slice(0, 3)} {selectedDay})
+                                </div>
+                                <div className="grid grid-cols-1 gap-1 max-h-36 overflow-y-auto pr-0.5">
+                                  {transitPlacements.map(tp => {
+                                    const isCurrent = isTransit && tp.graha_key === pKey;
+                                    return (
+                                      <div
+                                        key={`alltp-${tp.graha_key}`}
+                                        className={`flex items-center justify-between gap-2 px-2 py-0.5 rounded text-[10px] ${
+                                          isCurrent
+                                            ? 'bg-amber-500/20 border border-amber-400/60 font-bold text-slate-950 dark:text-white'
+                                            : 'bg-slate-900/5 dark:bg-white/5 text-slate-700 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        <span className="truncate">
+                                          <strong>{tp.graha_key}</strong>
+                                          {tp.graha_key === 'Moon' ? ` (${activeMoonPhase.phase})` : ''}
+                                          {' · '}H{tp.relative_to_natal_lagna.house_number} {tp.transit_rashi_name.split(' ')[0]}
+                                        </span>
+                                        <span className="font-mono text-[9.5px] text-amber-800 dark:text-amber-300 shrink-0">
+                                          {tp.graha_pada_chara.nakshatra_name} P{tp.graha_pada_chara.pada}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        /* ================= HOUSE 3D BUBBLE ================= */
+                        <div className="space-y-2.5 text-[11px]">
+                          <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-300/60 dark:border-white/10">
+                            <div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-sm">{signDef.icon}</span>
+                                <span className="font-extrabold text-xs text-slate-950 dark:text-white">
+                                  House H{houseNum} · {signDef.eng.split(' ')[0]} ({signDef.tamil})
+                                </span>
+                              </div>
+                              <p className="text-[10.5px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                M{houseFromMoon} from Janma Rashi · Lord: <strong>{signDef.lord.split(' ')[0]}</strong>
+                              </p>
+                            </div>
+                            {isPinnedHere && (
+                              <button
+                                type="button"
+                                onClick={() => setPinnedBubble(null)}
+                                className="p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800/80 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                title="Close bubble"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Moon Visit Timeline in This House */}
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Moon Visit in H{houseNum} ({MONTH_NAMES[selectedMonth]} {selectedYear})
+                            </div>
+                            {houseMoonSpans.length > 0 ? (
+                              <div className="space-y-1">
+                                {houseMoonSpans.map((ms, idx) => {
+                                  const isMoonHereOnSelectedDay =
+                                    !!moonTransitInSign &&
+                                    selectedDay >= ms.startDay &&
+                                    selectedDay <= ms.endDay;
+                                  return (
+                                    <div
+                                      key={`hms-${idx}`}
+                                      className={`rounded-xl p-2 border ${
+                                        ms.moonPhase === 'Waxing'
+                                          ? 'bg-amber-500/12 border-amber-400/50'
+                                          : 'bg-indigo-500/12 border-indigo-400/50'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="flex items-center gap-1.5 font-extrabold text-[11px]">
+                                          <LunarPhaseGlyph phase={ms.moonPhase} size={14} animated={isMoonHereOnSelectedDay} />
+                                          <span>
+                                            {ms.moonPhase} Moon ({ms.paksha})
+                                          </span>
+                                        </span>
+                                        <span className="font-mono tabular-nums font-bold text-[10.5px]">
+                                          {MONTH_NAMES[selectedMonth].slice(0, 3)} {ms.startDay}–{ms.endDay}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10px] text-slate-700 dark:text-slate-300 mt-1 flex flex-wrap items-center justify-between gap-1">
+                                        <span>
+                                          {isMoonHereOnSelectedDay && moonTransitInSign
+                                            ? `Active Now: ★ ${moonTransitInSign.graha_pada_chara.nakshatra_name} P${moonTransitInSign.graha_pada_chara.pada} (${activeMoonPhase.illuminationPct}%)`
+                                            : `Stars: ${ms.nakshatras.join(', ')}`}
+                                        </span>
+                                        {ms.phaseTransitionNote && (
+                                          <span className="font-semibold text-amber-800 dark:text-amber-300">
+                                            {ms.phaseTransitionNote}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 italic">
+                                Moon does not transit this sign within {MONTH_NAMES[selectedMonth]}.
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Active Transits & Stars Sitting Here Now */}
+                          {currentTransitsInSign.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                Transits Here on {MONTH_NAMES[selectedMonth].slice(0, 3)} {selectedDay}
+                              </div>
+                              <div className="space-y-1">
+                                {currentTransitsInSign.map(tp => (
+                                  <div
+                                    key={`htp-${tp.graha_key}`}
+                                    className="rounded-lg px-2 py-1 bg-slate-900/5 dark:bg-white/5 flex items-center justify-between gap-2 text-[10px]"
+                                  >
+                                    <span className="font-bold text-slate-900 dark:text-white truncate">
+                                      {tp.graha_key}
+                                      {tp.graha_key === 'Moon' ? ` (${activeMoonPhase.phase})` : ''}
+                                      {tp.is_retrograde ? ' (R)' : ''}
+                                      <span className="font-mono font-normal text-slate-500 dark:text-slate-400 ml-1">
+                                        {tp.degree_sputa.split(' ')[0]}
+                                      </span>
+                                    </span>
+                                    <span className="font-semibold text-amber-800 dark:text-amber-300 shrink-0">
+                                      ★ {tp.graha_pada_chara.nakshatra_name} P{tp.graha_pada_chara.pada}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Natal Planets & Stars Here */}
+                          {natalOccupants.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                Natal Placements &amp; Stars
+                              </div>
+                              <div className="space-y-1">
+                                {natalOccupants.map(np => (
+                                  <div
+                                    key={`hnp-${np.body_name}`}
+                                    className="rounded-lg px-2 py-0.5 bg-slate-900/5 dark:bg-white/5 flex items-center justify-between gap-2 text-[10px]"
+                                  >
+                                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                      {np.body_name}{np.is_retrograde ? ' (R)' : ''}
+                                    </span>
+                                    <span className="text-slate-600 dark:text-slate-300 shrink-0">
+                                      {np.nakshatra_name
+                                        ? `★ ${np.nakshatra_name.split(' (')[0]}${np.pada ? ` P${np.pada}` : ''}`
+                                        : np.degree_sputa || ''}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Other Graha Visits Earlier/Later This Month */}
+                          {allHouseMonthVisits.length > 0 && (
+                            <div className="space-y-1">
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                Other Transit Visits in {MONTH_NAMES[selectedMonth]}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {allHouseMonthVisits.map((gv, idx) => (
+                                  <button
+                                    key={`hgv-${gv.graha_key}-${idx}`}
+                                    type="button"
+                                    onClick={() => setSelectedDay(gv.start_day)}
+                                    className="glass-control px-2 py-0.5 rounded text-[10px] font-semibold hover:border-amber-400 cursor-pointer"
+                                  >
+                                    {gv.graha_key}: {MONTH_NAMES[selectedMonth].slice(0, 3)} {gv.start_day}–{gv.end_day}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="pt-1 border-t border-slate-300/60 dark:border-white/10 flex items-center justify-between gap-2">
+                            <span className="text-[9.5px] text-slate-500 dark:text-slate-400">
+                              {isPinnedHere ? 'Click outside or × to close' : 'Click house to pin bubble'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenHouseInspector(signDef.index)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-900 dark:text-amber-200 hover:text-slate-950 font-bold text-[10px] border border-amber-500/40 transition cursor-pointer"
+                            >
+                              Inspect H{houseNum} &rarr;
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })

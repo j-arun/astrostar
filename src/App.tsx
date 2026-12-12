@@ -818,17 +818,6 @@ export default function App() {
                   <span>5. Life History (AI)</span>
                   {expandLifeHistory ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                 </button>
-                <button
-                  onClick={() => setExpandRomanceCompatibility(!expandRomanceCompatibility)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                    expandRomanceCompatibility
-                      ? 'bg-rose-500/15 text-rose-800 dark:text-rose-200 border border-rose-600/40 dark:border-rose-400/40 shadow-sm'
-                      : 'glass-control text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <span>6. Romance Compatibility</span>
-                  {expandRomanceCompatibility ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                </button>
               </div>
             </div>
 
@@ -849,27 +838,27 @@ export default function App() {
                   <div className="glass-segmented flex items-center p-1 rounded-xl">
                     <button
                       onClick={() => setSelectedChart('D1')}
-                      className={`px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                         selectedChart === 'D1'
                           ? 'glass-nav-active text-white dark:text-amber-100'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      D1 இராசி (Rashi)
+                      D1
                     </button>
                     <button
                       onClick={() => setSelectedChart('D9')}
-                      className={`px-3 sm:px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                         selectedChart === 'D9'
                           ? 'glass-nav-active text-white dark:text-amber-100'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      D9 நவாம்சம் (Navamsha)
+                      D9
                     </button>
                   </div>
 
-                  {/* Romance Compatibility Prompt Runner Button */}
+                  {/* Romance Compatibility Prompt Runner Button (Icon Only) */}
                   <button
                     type="button"
                     onClick={() => {
@@ -881,14 +870,14 @@ export default function App() {
                           ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                       }, 80);
                     }}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow border-t border-rose-300/40 transition cursor-pointer whitespace-nowrap shrink-0"
-                    title="Run Romance Compatibility & Partner Profile prompt (D1, D9, D7, D30, D2, Vargottama, SAV/BAV, Shadbala, Jaimini) and display detailed report below"
+                    className="w-9 h-9 rounded-xl flex items-center justify-center bg-rose-600 hover:bg-rose-500 text-white shadow border-t border-rose-300/40 transition cursor-pointer shrink-0"
+                    title="Run Romance Compatibility & Partner Profile"
+                    aria-label="Romance Compatibility"
                   >
-                    <Heart className="w-3.5 h-3.5" />
-                    <span>Romance Compatibility</span>
+                    <Heart className="w-4 h-4" />
                   </button>
 
-                  {/* Download PDF Report Button */}
+                  {/* Download PDF Report Button (Icon Only) */}
                   <button
                     type="button"
                     onClick={() =>
@@ -898,11 +887,11 @@ export default function App() {
                         placements: activeRecord.placements || sampleNatalPlacements
                       })
                     }
-                    className="glass-btn-primary flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-slate-950 text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
-                    title="Download A4 PDF Report (1. Overview & Native Profile -> 2. D1 & D9 Charts -> 3. 11-Body Placements)"
+                    className="glass-btn-primary w-9 h-9 rounded-xl flex items-center justify-center text-slate-950 transition cursor-pointer shrink-0"
+                    title="Download A4 PDF Report"
+                    aria-label="Download PDF"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download PDF</span>
+                    <Download className="w-4 h-4" />
                   </button>
                 </div>
               </div>

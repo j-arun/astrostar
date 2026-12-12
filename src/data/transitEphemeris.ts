@@ -120,6 +120,87 @@ export function getNakshatraAndPadaFromLongitude(totalSiderealLongitude: number)
   };
 }
 
+const NAKSHATRA_ALIASES: Record<string, string> = {
+  aswini: 'Ashwini',
+  ashwini: 'Ashwini',
+  bharani: 'Bharani',
+  krittika: 'Krittika',
+  karthigai: 'Krittika',
+  rohini: 'Rohini',
+  mrigashira: 'Mrigashira',
+  mrigasira: 'Mrigashira',
+  mrigashirsha: 'Mrigashira',
+  ardra: 'Ardra',
+  thiruvathirai: 'Ardra',
+  punarvasu: 'Punarvasu',
+  punarpusam: 'Punarvasu',
+  pushya: 'Pushya',
+  poosam: 'Pushya',
+  ashlesha: 'Ashlesha',
+  ayilyam: 'Ashlesha',
+  magha: 'Magha',
+  makam: 'Magha',
+  purvaphalguni: 'Purva Phalguni',
+  pooram: 'Purva Phalguni',
+  uttaraphalguni: 'Uttara Phalguni',
+  uthiram: 'Uttara Phalguni',
+  hasta: 'Hasta',
+  hastham: 'Hasta',
+  chitra: 'Chitra',
+  chithirai: 'Chitra',
+  swati: 'Swati',
+  swathi: 'Swati',
+  vishakha: 'Vishakha',
+  visakham: 'Vishakha',
+  anuradha: 'Anuradha',
+  anusham: 'Anuradha',
+  jyeshtha: 'Jyeshtha',
+  jyeshta: 'Jyeshtha',
+  kettai: 'Jyeshtha',
+  mula: 'Mula',
+  moola: 'Mula',
+  moolam: 'Mula',
+  purvaashadha: 'Purva Ashadha',
+  pooradam: 'Purva Ashadha',
+  uttaraashadha: 'Uttara Ashadha',
+  uthiradam: 'Uttara Ashadha',
+  shravana: 'Shravana',
+  thiruvonam: 'Shravana',
+  dhanishta: 'Dhanishta',
+  dhanishtha: 'Dhanishta',
+  avittam: 'Dhanishta',
+  shatabhisha: 'Shatabhisha',
+  sadayam: 'Shatabhisha',
+  purvabhadrapada: 'Purva Bhadrapada',
+  poorattadhi: 'Purva Bhadrapada',
+  uttarabhadrapada: 'Uttara Bhadrapada',
+  uthirattadhi: 'Uttara Bhadrapada',
+  revati: 'Revati',
+  revathi: 'Revati'
+};
+
+/**
+ * Normalizes English/Tamil/variant Nakshatra strings into the canonical NAKSHATRAS entry.
+ */
+export function toCanonicalNakshatraName(rawName?: string): string {
+  if (!rawName) return '';
+  const cleaned = rawName.toLowerCase();
+  // Check exact canonical name substring first (longest first avoids Purva/Uttara or Ashadha ambiguity)
+  const ordered = [...NAKSHATRAS].sort((a, b) => b.length - a.length);
+  for (const canonical of ordered) {
+    if (cleaned.includes(canonical.toLowerCase())) {
+      return canonical;
+    }
+  }
+  const stripped = cleaned.replace(/\(.*?\)/g, '').replace(/[^a-z]/g, '');
+  if (NAKSHATRA_ALIASES[stripped]) return NAKSHATRA_ALIASES[stripped];
+  const allAlpha = cleaned.replace(/[^a-z]/g, '');
+  for (const [alias, canonical] of Object.entries(NAKSHATRA_ALIASES)) {
+    if (allAlpha.includes(alias)) return canonical;
+  }
+  return rawName.split(' (')[0].trim();
+}
+
 const HOUSE_TITLES: Record<number, string> = {
   1: "1st - Tanu (Self)",
   2: "2nd - Dhana (Wealth)",
@@ -754,4 +835,246 @@ export function calculateMultiYearMoonSpans(
 
   return spans;
 }
+
+export interface HouseNatalStarTarget {
+  bodyName: string;
+  canonicalStar: string;
+  rawStar: string;
+  pada?: number;
+  degreeSputa?: string;
+}
+
+export interface HouseGrahaStarCrossing {
+  natalBody: string;
+  natalStar: string;
+  startDateStr: string;
+  endDateStr: string;
+  isActiveOnSelectedDay: boolean;
+  moonPhase?: 'Waxing' | 'Waning';
+}
+
+export interface HouseGrahaVisitWindow {
+  visitNumber: number;
+  startDateStr: string;
+  endDateStr: string;
+  isActiveOnSelectedDay: boolean;
+  isInSelectedMonth: boolean;
+  motionSummary: string;
+  moonPhase?: 'Waxing' | 'Waning';
+  moonPhaseNote?: string;
+  starCrossings: HouseGrahaStarCrossing[];
+}
+
+export interface HouseGrahaTimelineSummary {
+  grahaKey: 'Sun' | 'Moon' | 'Mercury' | 'Venus' | 'Mars';
+  isCurrentlyInHouse: boolean;
+  currentHouseFromLagna: number;
+  currentSignName: string;
+  currentStar: string;
+  currentPada: number;
+  totalVisitsInPeriod: number;
+  visits: HouseGrahaVisitWindow[];
+  periodLabel: string;
+}
+
+/**
+ * Computes exact visit windows & natal-star crossings for the 5 key grahas
+ * (Sun, Moon, Mercury, Venus, Mars) in a specific house over the selected month
+ * and rolling 12-month period from activeDate.
+ */
+export function calculateHouseFiveGrahaTimeline(
+  signIndex: number,
+  activeDate: Date,
+  natalLagnaIdx: number,
+  natalRashiIdx: number,
+  natalTargets: HouseNatalStarTarget[],
+  lookaheadDays: number = 365
+): HouseGrahaTimelineSummary[] {
+  const focusGrahas: Array<'Sun' | 'Moon' | 'Mercury' | 'Venus' | 'Mars'> = [
+    'Sun',
+    'Moon',
+    'Mercury',
+    'Venus',
+    'Mars'
+  ];
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const activeIso = activeDate.toISOString().slice(0, 10);
+  const selYear = activeDate.getUTCFullYear();
+  const selMonth = activeDate.getUTCMonth();
+  const daysInSelMonth = new Date(Date.UTC(selYear, selMonth + 1, 0)).getUTCDate();
+  const selMonthStartIso = `${selYear}-${String(selMonth + 1).padStart(2, '0')}-01`;
+  const selMonthEndIso = `${selYear}-${String(selMonth + 1).padStart(2, '0')}-${String(daysInSelMonth).padStart(2, '0')}`;
+
+  const monthDay1Ms = Date.UTC(selYear, selMonth, 1, 12, 0, 0);
+  const scanStartMs = Math.min(monthDay1Ms, activeDate.getTime());
+  const scanEndMs = activeDate.getTime() + lookaheadDays * DAY_MS;
+
+  const periodLabel = `${selMonthStartIso} to ${new Date(scanEndMs).toISOString().slice(0, 10)}`;
+
+  // Precompute active-day natal star matches for exact Day check
+  const normalizedTargets = natalTargets
+    .filter(nt => nt.canonicalStar)
+    .map(nt => ({
+      ...nt,
+      canonical: toCanonicalNakshatraName(nt.canonicalStar)
+    }));
+
+  return focusGrahas.map(grahaKey => {
+    const activePos = getGrahaTransitPosition(grahaKey, activeDate, natalLagnaIdx, natalRashiIdx);
+    const activeStarCanonical = toCanonicalNakshatraName(activePos.graha_pada_chara.nakshatra_name);
+
+    interface DaySample {
+      dateStr: string;
+      ms: number;
+      isRetro: boolean;
+      starsOnDay: string[];
+      moonPhase?: 'Waxing' | 'Waning';
+    }
+
+    const visitsRaw: DaySample[][] = [];
+    let currentVisit: DaySample[] = [];
+
+    for (let ms = scanStartMs; ms <= scanEndMs; ms += DAY_MS) {
+      const dt = new Date(ms);
+      const pos = getGrahaTransitPosition(grahaKey, dt, natalLagnaIdx, natalRashiIdx);
+      const dateStr = dt.toISOString().slice(0, 10);
+
+      if (pos.transit_rashi_index === signIndex) {
+        let starsOnDay = [toCanonicalNakshatraName(pos.graha_pada_chara.nakshatra_name)];
+        let moonPhase: 'Waxing' | 'Waning' | undefined;
+
+        if (grahaKey === 'Moon') {
+          moonPhase = getMoonPhaseForDate(dt).phase;
+          // Sub-day check (04:00Z, 12:00Z, 20:00Z) so ~24h lunar star crossings are never missed
+          const morningPos = getGrahaTransitPosition('Moon', new Date(ms - 8 * 3600 * 1000), natalLagnaIdx, natalRashiIdx);
+          const eveningPos = getGrahaTransitPosition('Moon', new Date(ms + 8 * 3600 * 1000), natalLagnaIdx, natalRashiIdx);
+          const subStars: string[] = [];
+          if (morningPos.transit_rashi_index === signIndex) {
+            subStars.push(toCanonicalNakshatraName(morningPos.graha_pada_chara.nakshatra_name));
+          }
+          subStars.push(toCanonicalNakshatraName(pos.graha_pada_chara.nakshatra_name));
+          if (eveningPos.transit_rashi_index === signIndex) {
+            subStars.push(toCanonicalNakshatraName(eveningPos.graha_pada_chara.nakshatra_name));
+          }
+          starsOnDay = Array.from(new Set(subStars));
+        }
+
+        currentVisit.push({
+          dateStr,
+          ms,
+          isRetro: pos.is_retrograde,
+          starsOnDay,
+          moonPhase
+        });
+      } else if (currentVisit.length > 0) {
+        visitsRaw.push(currentVisit);
+        currentVisit = [];
+      }
+    }
+    if (currentVisit.length > 0) {
+      visitsRaw.push(currentVisit);
+    }
+
+    const visits: HouseGrahaVisitWindow[] = visitsRaw.map((samples, idx) => {
+      const startDateStr = samples[0].dateStr;
+      const endDateStr = samples[samples.length - 1].dateStr;
+      const isActiveOnSelectedDay = activeIso >= startDateStr && activeIso <= endDateStr;
+      const isInSelectedMonth = startDateStr <= selMonthEndIso && endDateStr >= selMonthStartIso;
+
+      const hasRetro = samples.some(s => s.isRetro);
+      const hasDirect = samples.some(s => !s.isRetro);
+      const motionSummary =
+        hasRetro && hasDirect ? 'Direct + Retro' : hasRetro ? 'Retro (R)' : 'Direct';
+
+      let moonPhase: 'Waxing' | 'Waning' | undefined;
+      let moonPhaseNote: string | undefined;
+      if (grahaKey === 'Moon') {
+        const firstP = samples[0].moonPhase;
+        const midP = samples[Math.floor(samples.length / 2)].moonPhase;
+        const lastP = samples[samples.length - 1].moonPhase;
+        moonPhase = midP;
+        if (firstP && lastP && firstP !== lastP) {
+          moonPhaseNote = firstP === 'Waxing' ? 'Waxing → Waning' : 'Waning → Waxing';
+        }
+      }
+
+      // Compute natal star crossing intervals inside this visit
+      const starCrossings: HouseGrahaStarCrossing[] = [];
+      for (const target of normalizedTargets) {
+        let spanStart: string | null = null;
+        let spanEnd: string | null = null;
+        let spanPhase: 'Waxing' | 'Waning' | undefined;
+
+        for (const s of samples) {
+          const hitsToday = s.starsOnDay.includes(target.canonical);
+          if (hitsToday) {
+            if (!spanStart) {
+              spanStart = s.dateStr;
+              spanPhase = s.moonPhase;
+            }
+            spanEnd = s.dateStr;
+          } else if (spanStart && spanEnd) {
+            const activeMatchNow =
+              isActiveOnSelectedDay &&
+              activePos.transit_rashi_index === signIndex &&
+              activeStarCanonical === target.canonical &&
+              activeIso >= spanStart &&
+              activeIso <= spanEnd;
+            starCrossings.push({
+              natalBody: target.bodyName,
+              natalStar: target.canonical,
+              startDateStr: spanStart,
+              endDateStr: spanEnd,
+              isActiveOnSelectedDay: activeMatchNow,
+              moonPhase: spanPhase
+            });
+            spanStart = null;
+            spanEnd = null;
+          }
+        }
+        if (spanStart && spanEnd) {
+          const activeMatchNow =
+            isActiveOnSelectedDay &&
+            activePos.transit_rashi_index === signIndex &&
+            activeStarCanonical === target.canonical &&
+            activeIso >= spanStart &&
+            activeIso <= spanEnd;
+          starCrossings.push({
+            natalBody: target.bodyName,
+            natalStar: target.canonical,
+            startDateStr: spanStart,
+            endDateStr: spanEnd,
+            isActiveOnSelectedDay: activeMatchNow,
+            moonPhase: spanPhase
+          });
+        }
+      }
+
+      return {
+        visitNumber: idx + 1,
+        startDateStr,
+        endDateStr,
+        isActiveOnSelectedDay,
+        isInSelectedMonth,
+        motionSummary,
+        moonPhase,
+        moonPhaseNote,
+        starCrossings
+      };
+    });
+
+    return {
+      grahaKey,
+      isCurrentlyInHouse: activePos.transit_rashi_index === signIndex,
+      currentHouseFromLagna: activePos.relative_to_natal_lagna.house_number,
+      currentSignName: activePos.transit_rashi_name.split(' ')[0],
+      currentStar: activeStarCanonical,
+      currentPada: activePos.graha_pada_chara.pada,
+      totalVisitsInPeriod: visits.length,
+      visits,
+      periodLabel
+    };
+  });
+}
+
 

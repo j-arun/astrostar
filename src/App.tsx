@@ -27,7 +27,8 @@ import {
   Download,
   Sun,
   Moon,
-  Heart
+  Heart,
+  Briefcase
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -78,6 +79,13 @@ import {
   RomanceReportsByProvider,
   saveProfileRomanceReport
 } from './services/romanceCompatibilityService';
+import { ChartCareerIntelligenceSection } from './components/ChartCareerIntelligenceSection';
+import {
+  CareerReportsByProvider,
+  loadCachedCareerReportsMap,
+  loadProfileCareerReports,
+  saveProfileCareerReport
+} from './services/careerIntelligenceService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
 
 // Standard 12 South Indian chart cell coordinate mappings (row, col)
@@ -181,6 +189,7 @@ export default function App() {
   const [expandOverviewHighlights, setExpandOverviewHighlights] = useState<boolean>(true);
   const [expandLifeHistory, setExpandLifeHistory] = useState<boolean>(true);
   const [expandRomanceCompatibility, setExpandRomanceCompatibility] = useState<boolean>(true);
+  const [expandCareerIntelligence, setExpandCareerIntelligence] = useState<boolean>(true);
 
   // Per-person Complete Life History LLM reports (Gemini & Fable stored separately & persisted per profile)
   const [lifeHistoryReportsByPerson, setLifeHistoryReportsByPerson] = useState<
@@ -195,6 +204,13 @@ export default function App() {
   >(() => loadCachedRomanceReportsMap());
   const [loadingRomancePersonId, setLoadingRomancePersonId] = useState<string | null>(null);
   const [romanceRunTriggerCounter, setRomanceRunTriggerCounter] = useState<number>(0);
+
+  // Per-person Career Intelligence reports
+  const [careerReportsByPerson, setCareerReportsByPerson] = useState<
+    Record<string, CareerReportsByProvider>
+  >(() => loadCachedCareerReportsMap());
+  const [loadingCareerPersonId, setLoadingCareerPersonId] = useState<string | null>(null);
+  const [careerRunTriggerCounter, setCareerRunTriggerCounter] = useState<number>(0);
 
   // Mobile sidebar drawer state
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
@@ -379,6 +395,26 @@ export default function App() {
         }
       });
 
+    setLoadingCareerPersonId(activePersonId);
+    loadProfileCareerReports(activePersonId)
+      .then(loadedCareer => {
+        if (cancelled) return;
+        if (loadedCareer && Object.keys(loadedCareer).length > 0) {
+          setCareerReportsByPerson(prev => ({
+            ...prev,
+            [activePersonId]: {
+              ...(prev[activePersonId] || {}),
+              ...loadedCareer
+            }
+          }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingCareerPersonId(prev => (prev === activePersonId ? null : prev));
+        }
+      });
+
     return () => {
       cancelled = true;
     };
@@ -430,6 +466,7 @@ export default function App() {
 
   const activeLifeHistoryReports = lifeHistoryReportsByPerson[activePersonId] || {};
   const activeRomanceReports = romanceReportsByPerson[activePersonId] || {};
+  const activeCareerReports = careerReportsByPerson[activePersonId] || {};
 
   const resolvedLifeHistoryContext = useMemo(() => {
     if (lifeHistoryContext && lifeHistoryContext.personId === activePersonId) {
@@ -875,6 +912,25 @@ export default function App() {
                     aria-label="Romance Compatibility"
                   >
                     <Heart className="w-4 h-4" />
+                  </button>
+
+                  {/* Career, Earning & Network Intelligence Runner Button (Icon Only) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandCareerIntelligence(true);
+                      setCareerRunTriggerCounter(c => c + 1);
+                      setTimeout(() => {
+                        document
+                          .getElementById('career-intelligence-section')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 80);
+                    }}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center bg-indigo-600 hover:bg-indigo-500 text-white shadow border-t border-indigo-300/40 transition cursor-pointer shrink-0"
+                    title="Run Career, Earning Peak & Network Intelligence"
+                    aria-label="Career Intelligence"
+                  >
+                    <Briefcase className="w-4 h-4" />
                   </button>
 
                   {/* Download PDF Report Button (Icon Only) */}
@@ -1395,6 +1451,41 @@ export default function App() {
             if (result.success) {
               saveProfileRomanceReport(activePersonId, providerId, result).then(savedReports => {
                 setRomanceReportsByPerson(prev => ({
+                  ...prev,
+                  [activePersonId]: {
+                    ...(prev[activePersonId] || {}),
+                    ...savedReports
+                  }
+                }));
+              });
+            }
+          }}
+        />
+
+        {/* SECTION 7: Career, Earning Peak & Network Intelligence (Single Adapter Run + Copy Prompt) */}
+        <ChartCareerIntelligenceSection
+          personId={activePersonId}
+          profile={activeProfile}
+          symbolicLabel={activeSymbolicLabel}
+          placements={activeRecord.placements || sampleNatalPlacements}
+          enrichment={(activeRecord as any).enrichment}
+          expanded={expandCareerIntelligence}
+          onToggleExpand={() => setExpandCareerIntelligence(!expandCareerIntelligence)}
+          reports={activeCareerReports}
+          isLoadingSavedReports={loadingCareerPersonId === activePersonId}
+          defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
+          runTriggerCounter={careerRunTriggerCounter}
+          onReportGenerated={(providerId, result) => {
+            setCareerReportsByPerson(prev => ({
+              ...prev,
+              [activePersonId]: {
+                ...(prev[activePersonId] || {}),
+                [providerId]: result
+              }
+            }));
+            if (result.success) {
+              saveProfileCareerReport(activePersonId, providerId, result).then(savedReports => {
+                setCareerReportsByPerson(prev => ({
                   ...prev,
                   [activePersonId]: {
                     ...(prev[activePersonId] || {}),

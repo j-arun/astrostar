@@ -84,6 +84,7 @@ import {
   CareerReportsByProvider,
   loadCachedCareerReportsMap,
   loadProfileCareerReports,
+  saveProfileCareerFollowUp,
   saveProfileCareerReport
 } from './services/careerIntelligenceService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
@@ -1494,6 +1495,33 @@ export default function App() {
                 }));
               });
             }
+          }}
+          onFollowUpGenerated={(providerId, turn) => {
+            setCareerReportsByPerson(prev => {
+              const personReports = prev[activePersonId] || {};
+              const existingReport = personReports[providerId];
+              if (!existingReport) return prev;
+              const currentFollowUps = Array.isArray(existingReport.followUps) ? existingReport.followUps : [];
+              return {
+                ...prev,
+                [activePersonId]: {
+                  ...personReports,
+                  [providerId]: {
+                    ...existingReport,
+                    followUps: [...currentFollowUps, turn]
+                  }
+                }
+              };
+            });
+            saveProfileCareerFollowUp(activePersonId, providerId, turn).then(savedReports => {
+              setCareerReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: {
+                  ...(prev[activePersonId] || {}),
+                  ...savedReports
+                }
+              }));
+            });
           }}
         />
       </div>

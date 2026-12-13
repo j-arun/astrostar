@@ -1,5 +1,10 @@
 import { DashaIntervalItem } from '../data/apiService';
 import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
+import {
+  generateClientTransitTimeline,
+  getGrahaTransitPosition,
+  toCanonicalNakshatraName
+} from '../data/transitEphemeris';
 import { CALIBRATED_ASHTAKAVARGA_001ME, SHADBALA_STRENGTHS_001ME, isChartSignature001ME } from '../data/vargaAndStrengthData';
 import {
   cleanNatalPlanetName,
@@ -22,10 +27,29 @@ import {
 
 export type CareerProviderId = 'gemini_pro' | 'claude_fable';
 
+export const MAX_CAREER_FOLLOW_UPS = 5;
+
+export interface CareerFollowUpTurn {
+  id: string;
+  question: string;
+  answerMarkdown: string;
+  modelUsed: string;
+  executionTimeMs: number;
+  createdAt: string;
+  promptUsed?: string;
+  systemInstructionUsed?: string;
+  tokenTelemetry?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+}
+
 export interface StoredCareerIntelligenceReport extends NatalDashaAiSynthesisResult {
   savedAt?: string;
   promptUsed?: string;
   systemInstructionUsed?: string;
+  followUps?: CareerFollowUpTurn[];
 }
 
 export type CareerReportsByProvider = Partial<
@@ -42,9 +66,13 @@ export interface CareerBirthOverrideInput {
 export interface CareerKeyAnchors {
   tenthSign: string;
   tenthLord: string;
+  tenthLordRuledHouses: number[];
   tenthLordSummary: PlanetD1Summary | undefined;
+  sixthLord: string;
+  sixthLordRuledHouses: number[];
   eleventhSign: string;
   eleventhLord: string;
+  eleventhLordRuledHouses: number[];
   eleventhLordSummary: PlanetD1Summary | undefined;
   secondSign: string;
   secondLord: string;
@@ -56,7 +84,10 @@ export interface CareerKeyAnchors {
   a11Sign: string;
   a11HouseL: number;
   d10LagnaSign: string;
+  d10TenthLord: string;
   vargottamaPlanets: string[];
+  careerSignificatorsLine: string;
+  upcomingGocharaHeadline: string;
   birthLine: string;
   missingBirthFields: string[];
 }
@@ -160,9 +191,11 @@ export async function saveProfileCareerReport(
   report: StoredCareerIntelligenceReport
 ): Promise<CareerReportsByProvider> {
   const cached = loadCachedCareerReportsMap()[personId] || {};
+  const existingFollowUps = Array.isArray(cached[providerId]?.followUps) ? cached[providerId]!.followUps : [];
   const enrichedReport: StoredCareerIntelligenceReport = {
     ...report,
-    savedAt: report.savedAt || new Date().toISOString()
+    savedAt: report.savedAt || new Date().toISOString(),
+    followUps: Array.isArray(report.followUps) ? report.followUps : existingFollowUps
   };
   const optimistic: CareerReportsByProvider = {
     ...cached,
@@ -178,6 +211,54 @@ export async function saveProfileCareerReport(
         person_id: personId,
         provider_id: providerId,
         report: enrichedReport
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        writeCachedCareerEntry(personId, data.reports);
+        return data.reports;
+      }
+    }
+  } catch {
+    // Keep browser cache intact
+  }
+  return optimistic;
+}
+
+export async function saveProfileCareerFollowUp(
+  personId: string,
+  providerId: CareerProviderId,
+  followUpTurn: CareerFollowUpTurn
+): Promise<CareerReportsByProvider> {
+  const cached = loadCachedCareerReportsMap()[personId] || {};
+  const currentReport = cached[providerId];
+  const existingFollowUps = Array.isArray(currentReport?.followUps) ? currentReport.followUps : [];
+  const nextFollowUps = [...existingFollowUps, followUpTurn].slice(0, MAX_CAREER_FOLLOW_UPS);
+
+  const optimistic: CareerReportsByProvider = currentReport
+    ? {
+        ...cached,
+        [providerId]: {
+          ...currentReport,
+          followUps: nextFollowUps
+        }
+      }
+    : cached;
+
+  if (currentReport) {
+    writeCachedCareerEntry(personId, optimistic);
+  }
+
+  try {
+    const res = await fetch('/api/career-intelligence', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        person_id: personId,
+        provider_id: providerId,
+        action: 'append_follow_up',
+        follow_up: followUpTurn
       })
     });
     if (res.ok) {
@@ -212,6 +293,327 @@ function formatPlanetAnchor(label: string, summary: PlanetD1Summary | undefined)
   return `${label}: ${summary.planet} | D1 ${summary.signName} L${summary.hLagna}/M${summary.hMoon} ${summary.degStr} | ${summary.nakshatra} P${summary.pada} | D9 ${summary.d9Sign} H${summary.d9House}${flags.length ? ` | ${flags.join(', ')}` : ''}`;
 }
 
+function getHousesRuledByPlanet(lagnaIdx: number, planetName: string): number[] {
+  const ruled: number[] = [];
+  for (let h = 1; h <= 12; h++) {
+    const signIdx = ((lagnaIdx + h - 2) % 12) + 1;
+    if (SIGN_PRIMARY_LORD[signIdx] === planetName) {
+      ruled.push(h);
+    }
+  }
+  return ruled;
+}
+
+function getParasharaAspectOffsets(planetName: string): number[] {
+  switch (planetName) {
+    case 'Saturn':
+      return [3, 7, 10];
+    case 'Jupiter':
+    case 'Rahu':
+    case 'Ketu':
+      return [5, 7, 9];
+    case 'Mars':
+      return [4, 7, 8];
+    default:
+      return [7];
+  }
+}
+
+function getTouchedHousesFromSign(planetName: string, transitSignIdx: number, lagnaIdx: number): {
+  occupiedHouseL: number;
+  aspectedHousesL: number[];
+  allTouchedHousesL: number[];
+} {
+  const occupiedHouseL = ((transitSignIdx - lagnaIdx + 12) % 12) + 1;
+  const aspectedHousesL = getParasharaAspectOffsets(planetName).map(
+    offset => ((occupiedHouseL + offset - 2) % 12) + 1
+  );
+  const allTouchedHousesL = Array.from(new Set([occupiedHouseL, ...aspectedHousesL]));
+  return { occupiedHouseL, aspectedHousesL, allTouchedHousesL };
+}
+
+function addMonthsIso(baseIso: string, months: number): string {
+  const d = new Date(`${baseIso}T12:00:00Z`);
+  if (isNaN(d.getTime())) return baseIso;
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+interface GocharaCareerAnalysisResult {
+  blockBody: string;
+  headline: string;
+}
+
+function buildGocharaCareerTriggersBlock(params: {
+  todayIso: string;
+  lagnaIdx: number;
+  moonIdx: number;
+  evaluation: NatalDashaPromiseEvaluation;
+  tenthLord: string;
+  tenthLordRuledHouses: number[];
+  sixthLord: string;
+  eleventhLord: string;
+  amkPlanet: string;
+}): GocharaCareerAnalysisResult {
+  const {
+    todayIso,
+    lagnaIdx,
+    moonIdx,
+    evaluation,
+    tenthLord,
+    tenthLordRuledHouses,
+    sixthLord,
+    eleventhLord,
+    amkPlanet
+  } = params;
+
+  const tenthLordSummary = evaluation.planetsD1[tenthLord];
+  const sixthLordSummary = evaluation.planetsD1[sixthLord];
+  const eleventhLordSummary = evaluation.planetsD1[eleventhLord];
+  const amkSummary = evaluation.planetsD1[amkPlanet];
+  const saturnSummary = evaluation.planetsD1['Saturn'];
+  const sunSummary = evaluation.planetsD1['Sun'];
+  const lagnaLord = SIGN_PRIMARY_LORD[lagnaIdx];
+  const lagnaLordSummary = evaluation.planetsD1[lagnaLord];
+
+  // Key sensitivity houses from Natal Lagna for Career Moves
+  const corePivotHouses = new Set<number>([10, 6, 11]);
+  for (const rh of tenthLordRuledHouses) corePivotHouses.add(rh); // e.g., L7 & L10 if Mercury!
+  if (tenthLordSummary?.hLagna) corePivotHouses.add(tenthLordSummary.hLagna);
+  if (amkSummary?.hLagna) corePivotHouses.add(amkSummary.hLagna);
+
+  const labelPivotHouse = (h: number): string => {
+    const tags: string[] = [];
+    if (h === 10) tags.push('10th Karma');
+    if (h === 6) tags.push('6th Service/Switch');
+    if (h === 11) tags.push('11th Gains/Promotion');
+    if (tenthLordRuledHouses.includes(h) && h !== 10) {
+      tags.push(`${h}th (${tenthLord} Dual-Lordship)`);
+    }
+    if (tenthLordSummary?.hLagna === h) tags.push(`Natal 10L (${tenthLord}) Seat`);
+    if (amkSummary?.hLagna === h) tags.push(`Natal AmK (${amkPlanet}) Seat`);
+    if (h === 1) tags.push('Lagna/Self');
+    if (h === 4) tags.push('4th Seat/Relocation');
+    if (h === 9) tags.push('9th Fortune/Relocation');
+    if (h === 12) tags.push('12th Exit/Foreign');
+    return `L${h}${tags.length ? ` [${tags.join(' + ')}]` : ''}`;
+  };
+
+  // Natal Nakshatras tied to career
+  const natalCareerNakshatras = new Map<string, string[]>();
+  const addStarAnchor = (planetName: string, s: PlanetD1Summary | undefined) => {
+    if (!s?.nakshatra) return;
+    const canon = toCanonicalNakshatraName(s.nakshatra);
+    if (!canon) return;
+    const list = natalCareerNakshatras.get(canon) || [];
+    list.push(`${planetName}(L${s.hLagna})`);
+    natalCareerNakshatras.set(canon, list);
+  };
+  addStarAnchor(`10L ${tenthLord}`, tenthLordSummary);
+  if (amkSummary && amkPlanet !== tenthLord) addStarAnchor(`AmK ${amkPlanet}`, amkSummary);
+  if (sixthLordSummary && sixthLord !== tenthLord) addStarAnchor(`6L ${sixthLord}`, sixthLordSummary);
+  if (eleventhLordSummary && eleventhLord !== tenthLord) addStarAnchor(`11L ${eleventhLord}`, eleventhLordSummary);
+  if (lagnaLordSummary && lagnaLord !== tenthLord) addStarAnchor(`L1 ${lagnaLord}`, lagnaLordSummary);
+  if (saturnSummary && saturnSummary.planet !== tenthLord) addStarAnchor('KarmaKaraka Saturn', saturnSummary);
+  if (sunSummary && sunSummary.planet !== tenthLord) addStarAnchor('Authority Sun', sunSummary);
+
+  const horizon36Iso = addMonthsIso(todayIso, 36);
+  const horizon18Iso = addMonthsIso(todayIso, 18);
+  const timelinePayload = generateClientTransitTimeline(todayIso, horizon36Iso, lagnaIdx, moonIdx);
+
+  // 1. Current snapshot lines
+  const todayDate = new Date(`${todayIso}T12:00:00Z`);
+  const focusGrahas = Array.from(new Set(['Jupiter', 'Saturn', 'Rahu', 'Ketu', tenthLord, 'Sun', 'Mars', 'Venus']));
+  const snapshotLines: string[] = [];
+  for (const g of focusGrahas) {
+    const pos = getGrahaTransitPosition(g, todayDate, lagnaIdx, moonIdx);
+    const { occupiedHouseL, aspectedHousesL } = getTouchedHousesFromSign(g, pos.transit_rashi_index, lagnaIdx);
+    const touchedPivot = [occupiedHouseL, ...aspectedHousesL].filter(h => corePivotHouses.has(h));
+    const starCanon = toCanonicalNakshatraName(pos.graha_pada_chara.nakshatra_name);
+    const starMatches = natalCareerNakshatras.get(starCanon);
+    const notes: string[] = [];
+    if (g === tenthLord) {
+      notes.push(`TRANSITING 10th LORD (rules ${tenthLordRuledHouses.map(h => `L${h}`).join(' & ')})`);
+    }
+    if (touchedPivot.length > 0) {
+      notes.push(`Triggers ${touchedPivot.map(h => `L${h}`).join('/')}`);
+    }
+    if (starMatches?.length) {
+      notes.push(`Transiting Natal Star of ${starMatches.join(', ')} (${starCanon})`);
+    }
+    snapshotLines.push(
+      `- ${g}: ${pos.transit_rashi_name.split(' ')[0]} (L${occupiedHouseL}/M${pos.relative_to_natal_rashi.house_number}) ${pos.degree_sputa} | ${pos.graha_pada_chara.nakshatra_name} P${pos.graha_pada_chara.pada} | ${pos.motion_type}${pos.is_retrograde ? '(R)' : ''} | Aspects: ${aspectedHousesL.map(h => `L${h}`).join(',')}${notes.length ? ` => ${notes.join(' ; ')}` : ''}`
+    );
+  }
+
+  // 2. Slow planet (Jupiter, Saturn, Rahu, Ketu) career-pivot timeline windows over next 36 months
+  const slowSet = new Set(['Jupiter', 'Saturn', 'Rahu', 'Ketu']);
+  const slowCareerEvents: string[] = [];
+  for (const ev of timelinePayload.major_transits_timeline) {
+    const gKey = cleanNatalPlanetName(ev.graha_name);
+    if (!slowSet.has(gKey)) continue;
+    const signIdx = SIGN_NAMES_EN.findIndex(s => ev.transit_rashi_name.toLowerCase().includes(s.toLowerCase())) + 1;
+    if (signIdx < 1) continue;
+    const { occupiedHouseL, allTouchedHousesL } = getTouchedHousesFromSign(gKey, signIdx, lagnaIdx);
+    const touchedCore = allTouchedHousesL.filter(h => corePivotHouses.has(h) || h === 1 || h === 4 || h === 9 || h === 12);
+    if (touchedCore.length === 0) continue;
+
+    const directHit = corePivotHouses.has(occupiedHouseL)
+      ? `IN ${labelPivotHouse(occupiedHouseL)}`
+      : `In L${occupiedHouseL}`;
+    const aspCore = touchedCore.filter(h => h !== occupiedHouseL && corePivotHouses.has(h));
+    slowCareerEvents.push(
+      `- ${gKey}${ev.is_retrograde ? ' (Vakra/R)' : ''} | ${ev.start_date}..${ev.end_date} | ${ev.transit_rashi_name.split(' ')[0]} (${directHit}, M${ev.house_from_natal_rashi})${aspCore.length ? ` | Aspects ${aspCore.map(h => `L${h}`).join(', ')}` : ''}`
+    );
+  }
+
+  // 3. Double Transit (Jupiter + Saturn) convergence scan across next 36 months (5-day resolution)
+  interface DoubleTransitWindow {
+    houseL: number;
+    startIso: string;
+    endIso: string;
+    jupState: string;
+    satState: string;
+  }
+  const trackedDoubleHouses = Array.from(new Set([10, ...tenthLordRuledHouses, tenthLordSummary?.hLagna || 10, 11, 6, 1]))
+    .filter(h => h >= 1 && h <= 12);
+
+  const activeByHouse = new Map<number, DoubleTransitWindow | null>();
+  for (const h of trackedDoubleHouses) activeByHouse.set(h, null);
+  const completedDoubleWindows: DoubleTransitWindow[] = [];
+
+  const startMs = todayDate.getTime();
+  const endMs = new Date(`${horizon36Iso}T12:00:00Z`).getTime();
+  const STEP_MS = 5 * 24 * 60 * 60 * 1000;
+
+  for (let ms = startMs; ms <= endMs; ms += STEP_MS) {
+    const dt = new Date(ms);
+    const dIso = dt.toISOString().slice(0, 10);
+    const jPos = getGrahaTransitPosition('Jupiter', dt, lagnaIdx, moonIdx);
+    const sPos = getGrahaTransitPosition('Saturn', dt, lagnaIdx, moonIdx);
+    const jTouch = getTouchedHousesFromSign('Jupiter', jPos.transit_rashi_index, lagnaIdx);
+    const sTouch = getTouchedHousesFromSign('Saturn', sPos.transit_rashi_index, lagnaIdx);
+
+    for (const h of trackedDoubleHouses) {
+      const jHits = jTouch.allTouchedHousesL.includes(h);
+      const sHits = sTouch.allTouchedHousesL.includes(h);
+      const open = activeByHouse.get(h);
+      if (jHits && sHits) {
+        const jHow = jTouch.occupiedHouseL === h ? `in L${h}` : `from L${jTouch.occupiedHouseL} aspects L${h}`;
+        const sHow = sTouch.occupiedHouseL === h ? `in L${h}` : `from L${sTouch.occupiedHouseL} aspects L${h}`;
+        if (!open) {
+          activeByHouse.set(h, {
+            houseL: h,
+            startIso: dIso,
+            endIso: dIso,
+            jupState: `Jup(${jPos.transit_rashi_name.split(' ')[0]} ${jHow})`,
+            satState: `Sat(${sPos.transit_rashi_name.split(' ')[0]} ${sHow})`
+          });
+        } else {
+          open.endIso = dIso;
+          open.jupState = `Jup(${jPos.transit_rashi_name.split(' ')[0]} ${jHow})`;
+          open.satState = `Sat(${sPos.transit_rashi_name.split(' ')[0]} ${sHow})`;
+        }
+      } else if (open) {
+        completedDoubleWindows.push(open);
+        activeByHouse.set(h, null);
+      }
+    }
+  }
+  for (const h of trackedDoubleHouses) {
+    const open = activeByHouse.get(h);
+    if (open) completedDoubleWindows.push(open);
+  }
+
+  completedDoubleWindows.sort((a, b) => a.startIso.localeCompare(b.startIso) || a.houseL - b.houseL);
+  const doubleTransitLines = completedDoubleWindows.map(
+    w => `- ${w.startIso}..${w.endIso} | DOUBLE TRANSIT on ${labelPivotHouse(w.houseL)} => ${w.jupState} + ${w.satState}`
+  );
+
+  // 4. Transiting 10th-Lord (e.g. Mercury ruling 7th & 10th) + Sun/Mars Fast Career Triggers (next 18 months)
+  const fastCareerTriggers: string[] = [];
+  for (const ev of timelinePayload.major_transits_timeline) {
+    if (ev.start_date > horizon18Iso) continue;
+    const gKey = cleanNatalPlanetName(ev.graha_name);
+    const isTenthLordTransit = gKey === tenthLord;
+    const isSunOrMars = gKey === 'Sun' || gKey === 'Mars';
+    if (!isTenthLordTransit && !isSunOrMars) continue;
+
+    const signIdx = SIGN_NAMES_EN.findIndex(s => ev.transit_rashi_name.toLowerCase().includes(s.toLowerCase())) + 1;
+    if (signIdx < 1) continue;
+    const { occupiedHouseL, aspectedHousesL } = getTouchedHousesFromSign(gKey, signIdx, lagnaIdx);
+
+    const hitsPivotHouse =
+      corePivotHouses.has(occupiedHouseL) ||
+      occupiedHouseL === 1 ||
+      occupiedHouseL === 9 ||
+      occupiedHouseL === 12 ||
+      aspectedHousesL.includes(10) ||
+      (tenthLordSummary?.hLagna ? aspectedHousesL.includes(tenthLordSummary.hLagna) : false);
+
+    if (isTenthLordTransit && (hitsPivotHouse || ev.is_retrograde)) {
+      const dualNote =
+        tenthLordRuledHouses.length > 1
+          ? ` [10L+Dual ${tenthLordRuledHouses.map(h => `L${h}`).join('/')}]`
+          : ' [10L]';
+      fastCareerTriggers.push(
+        `- ${gKey}${dualNote}${ev.is_retrograde ? ' [VAKRA/RETROGRADE RE-NEGOTIATION]' : ''} | ${ev.start_date}..${ev.end_date} | ${ev.transit_rashi_name.split(' ')[0]} (${labelPivotHouse(occupiedHouseL)}, M${ev.house_from_natal_rashi})`
+      );
+    } else if (isSunOrMars && (occupiedHouseL === 10 || occupiedHouseL === tenthLordSummary?.hLagna || occupiedHouseL === 11 || occupiedHouseL === 6)) {
+      fastCareerTriggers.push(
+        `- ${gKey} Transit${ev.is_retrograde ? ' (R)' : ''} | ${ev.start_date}..${ev.end_date} | ${ev.transit_rashi_name.split(' ')[0]} (${labelPivotHouse(occupiedHouseL)})`
+      );
+    }
+  }
+
+  // Headline for UI anchor card
+  const firstDouble = completedDoubleWindows[0];
+  const jNow = getGrahaTransitPosition('Jupiter', todayDate, lagnaIdx, moonIdx);
+  const sNow = getGrahaTransitPosition('Saturn', todayDate, lagnaIdx, moonIdx);
+  const headline = firstDouble
+    ? `Double Transit L${firstDouble.houseL} (${firstDouble.startIso.slice(0, 7)}..${firstDouble.endIso.slice(0, 7)}) · Jup L${jNow.relative_to_natal_lagna.house_number} / Sat L${sNow.relative_to_natal_lagna.house_number}`
+    : `Jup L${jNow.relative_to_natal_lagna.house_number} (${jNow.transit_rashi_name.split(' ')[0]}) · Sat L${sNow.relative_to_natal_lagna.house_number} (${sNow.transit_rashi_name.split(' ')[0]})`;
+
+  const d10HouseForPlanet = (pl: string): string | null => {
+    const h = evaluation.vargas['D10']?.houses.find(hr =>
+      hr.planets.some(p => cleanNatalPlanetName(p) === pl)
+    );
+    return h ? `${h.sign} (H${h.house})` : null;
+  };
+  const tenthLordD10 = d10HouseForPlanet(tenthLord);
+
+  const natalTriggerLines = [
+    `Natal Career-Move Sensitivity Points (Houses & Stars that Transits Must Strike to Pull a Move):`,
+    `- 10th House (Karma): ${SIGN_NAMES_EN[((lagnaIdx + 9 - 1) % 12)]} (L10) | SAV:${evaluation.ashtakavarga.allHousesOverview.find(h => h.houseNumber === 10)?.points ?? '?'}`,
+    `- 10th Lord (${tenthLord} — rules ${tenthLordRuledHouses.map(h => `L${h}`).join(' & ')}): Seated in ${tenthLordSummary?.signName || '-'} L${tenthLordSummary?.hLagna ?? '?'} (${tenthLordSummary?.degStr || '-'}) in ${tenthLordSummary?.nakshatra || '-'} P${tenthLordSummary?.pada || 1}${tenthLordD10 ? ` | D10 ${tenthLordD10}` : ''}`,
+    `- 6th House (Service/Change, L6 lord ${sixthLord}) & 11th House (Gains/Promotion, L11 lord ${eleventhLord})`,
+    `- Amatyakaraka (${amkPlanet}): Seated in ${amkSummary?.signName || '-'} L${amkSummary?.hLagna ?? '?'} in ${amkSummary?.nakshatra || '-'} P${amkSummary?.pada || 1}`,
+    `- Career Natal Nakshatras (Transits over these stars trigger immediate career events): ${Array.from(natalCareerNakshatras.entries()).map(([star, owners]) => `${star} [${owners.join(', ')}]`).join(' ; ')}`
+  ];
+
+  const blockBody = [
+    `Gochara Horizon Analyzed: ${todayIso} to ${horizon36Iso} (36 months; fast 10th-lord & Sun/Mars triggers across next 18 months to ${horizon18Iso}).`,
+    '',
+    ...natalTriggerLines,
+    '',
+    `Current Gochara Snapshot (${todayIso}):`,
+    ...snapshotLines,
+    '',
+    'Double Transit (Guru-Shani) Career-Move Convergence Windows (Next 36 Months):',
+    ...(doubleTransitLines.length > 0
+      ? doubleTransitLines.slice(0, 24)
+      : ['- No exact Guru-Shani convergence on L10/10L/L6/L11 in this 36m span; check slow transit windows below.']),
+    '',
+    'Slow-Planet Gochara Drivers (Jupiter, Saturn, Rahu, Ketu touching L10 / 10L Seat / Dual-Lordship / L6 / L11 — Next 36 Months):',
+    ...(slowCareerEvents.length > 0 ? slowCareerEvents.slice(0, 28) : ['- Evaluate from snapshot above.']),
+    '',
+    `Fast Execution Triggers — Transiting 10th Lord (${tenthLord}, rules ${tenthLordRuledHouses.map(h => `L${h}`).join(' & ')}) & Sun/Mars (Next 18 Months):`,
+    ...(fastCareerTriggers.length > 0 ? fastCareerTriggers.slice(0, 32) : ['- Evaluate from snapshot above.'])
+  ].join('\n');
+
+  return { blockBody, headline };
+}
+
 export function buildCareerIntelligenceContext(params: {
   personId: string;
   profile: Partial<PersonMaster> & { person_id: string };
@@ -219,8 +621,9 @@ export function buildCareerIntelligenceContext(params: {
   apiIntervals?: DashaIntervalItem[];
   enrichment?: NatalV1EnrichmentInput;
   birthOverride?: CareerBirthOverrideInput;
+  customQuestion?: string;
 }): CareerIntelligenceComputedContext {
-  const { personId, profile, placements, apiIntervals, enrichment, birthOverride } = params;
+  const { personId, profile, placements, apiIntervals, enrichment, birthOverride, customQuestion } = params;
 
   const { dashaTree, evaluation } = evaluateNatalDashaPromise({
     personId,
@@ -350,29 +753,50 @@ export function buildCareerIntelligenceContext(params: {
           return `${g} | D1:${p.dignity}${p.hasNeechaBhanga ? '+NB' : ''}${p.isCombust ? '+Comb' : ''}${p.isRetro ? '+Vakra' : ''} | D9:H${p.d9House}${p.isVargottama ? '(Vargottama)' : p.d9Dignity ? `(${p.d9Dignity})` : ''} | Nat:${p.functionalNature}`;
         });
 
-  // [JAIMINI] & Key Career / Network / Wealth Anchors
+  // [CAREER SIGNIFICATORS, DUAL-LORDSHIP ARCHITECTURE & JAIMINI ANCHORS]
   const signAtHouse = (hNum: number) => ((lagnaIdx + hNum - 2) % 12) + 1;
+  const planetsInHouseL = (hNum: number) =>
+    ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'].filter(
+      g => evaluation.planetsD1[g]?.hLagna === hNum
+    );
+
   const tenthSignIdx = signAtHouse(10);
   const tenthSign = SIGN_NAMES_EN[tenthSignIdx - 1];
   const tenthLord = SIGN_PRIMARY_LORD[tenthSignIdx];
+  const tenthLordRuledHouses = getHousesRuledByPlanet(lagnaIdx, tenthLord);
   const tenthLordSummary = evaluation.planetsD1[tenthLord];
 
   const eleventhSignIdx = signAtHouse(11);
   const eleventhSign = SIGN_NAMES_EN[eleventhSignIdx - 1];
   const eleventhLord = SIGN_PRIMARY_LORD[eleventhSignIdx];
+  const eleventhLordRuledHouses = getHousesRuledByPlanet(lagnaIdx, eleventhLord);
   const eleventhLordSummary = evaluation.planetsD1[eleventhLord];
 
   const secondSignIdx = signAtHouse(2);
   const secondSign = SIGN_NAMES_EN[secondSignIdx - 1];
   const secondLord = SIGN_PRIMARY_LORD[secondSignIdx];
+  const secondLordRuledHouses = getHousesRuledByPlanet(lagnaIdx, secondLord);
   const secondLordSummary = evaluation.planetsD1[secondLord];
 
   const sixthSignIdx = signAtHouse(6);
+  const sixthSign = SIGN_NAMES_EN[sixthSignIdx - 1];
   const sixthLord = SIGN_PRIMARY_LORD[sixthSignIdx];
+  const sixthLordRuledHouses = getHousesRuledByPlanet(lagnaIdx, sixthLord);
+
+  const seventhSignIdx = signAtHouse(7);
+  const seventhSign = SIGN_NAMES_EN[seventhSignIdx - 1];
+  const seventhLord = SIGN_PRIMARY_LORD[seventhSignIdx];
+
   const ninthSignIdx = signAtHouse(9);
   const ninthLord = SIGN_PRIMARY_LORD[ninthSignIdx];
   const twelfthSignIdx = signAtHouse(12);
   const twelfthLord = SIGN_PRIMARY_LORD[twelfthSignIdx];
+  const lagnaLord = SIGN_PRIMARY_LORD[lagnaIdx];
+
+  // 10th from Moon (Dasama from Chandra)
+  const moonTenthSignIdx = ((moonIdx + 10 - 2) % 12) + 1;
+  const moonTenthSign = SIGN_NAMES_EN[moonTenthSignIdx - 1];
+  const moonTenthLord = SIGN_PRIMARY_LORD[moonTenthSignIdx];
 
   const amkEntry = evaluation.jaiminiKarakas.find(k => k.rank === 'AmK');
   const amkPlanet = amkEntry?.planet || 'Unknown';
@@ -383,20 +807,44 @@ export function buildCareerIntelligenceContext(params: {
   const a11Arudha = evaluation.arudhas.find(a => a.label.startsWith('A11'));
   const alArudha = evaluation.arudhas.find(a => a.label.startsWith('AL'));
   const d10Varga = evaluation.vargas['D10'];
+  const d10LagnaSignIdx = d10Varga ? SIGN_NAMES_EN.findIndex(s => d10Varga.lagnaSign.includes(s)) + 1 : 0;
+  const d10TenthSignIdx = d10LagnaSignIdx > 0 ? ((d10LagnaSignIdx + 10 - 2) % 12) + 1 : 0;
+  const d10TenthLord = d10TenthSignIdx > 0 ? SIGN_PRIMARY_LORD[d10TenthSignIdx] : 'N/A';
 
-  const jaiminiLines = [
+  const lordshipOverviewLines = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'].map(g => {
+    const hs = getHousesRuledByPlanet(lagnaIdx, g);
+    const p = evaluation.planetsD1[g];
+    const d10H = d10Varga?.houses.find(hr => hr.planets.some(pl => cleanNatalPlanetName(pl) === g));
+    return `${g} rules ${hs.map(h => `L${h}`).join(' & ')} -> Seated D1 ${p?.signName || '-'} L${p?.hLagna ?? '?'}/M${p?.hMoon ?? '?'} (${p?.nakshatra || '-'}) | D9 ${p?.d9Sign || '-'}${d10H ? ` | D10 ${d10H.sign} H${d10H.house}` : ''}`;
+  });
+
+  const tenthOccupants = planetsInHouseL(10);
+  const sixthOccupants = planetsInHouseL(6);
+  const eleventhOccupants = planetsInHouseL(11);
+
+  const careerSignificatorsLine = `L10 ${tenthLord}(${tenthLordRuledHouses.map(h => `H${h}`).join('/')}) · L6 ${sixthLord}(${sixthLordRuledHouses.map(h => `H${h}`).join('/')}) · L11 ${eleventhLord}(${eleventhLordRuledHouses.map(h => `H${h}`).join('/')}) · AmK ${amkPlanet} · D10-10L ${d10TenthLord} · Karakas Sat/Sun/Mer`;
+
+  const jaiminiAndSignificatorsLines = [
     `7-Karaka: ${evaluation.jaiminiKarakas.map(k => `${k.rank}:${k.planet}(${k.degStr} L${k.hL}/M${k.hM})`).join(' | ')}`,
     `${evaluation.karakamsa ? `KK:${evaluation.karakamsa.signName}(D1 L${evaluation.karakamsa.hL}/M${evaluation.karakamsa.hM}, D9 H${evaluation.karakamsa.hD9})` : 'KK:N/A'} | ${evaluation.arudhas.map(a => `${a.label}:${a.signName}(L${a.hL}/M${a.hM})`).join(', ')}`,
     '',
-    'Key Career, Earning, Network & Travel Anchors:',
-    `- 10th House (Karma/Vocation): ${tenthSign} (L10) | ${formatPlanetAnchor('10th Lord', tenthLordSummary)}`,
-    `- Amatyakaraka (AmK / Career Driver): ${formatPlanetAnchor('AmK Planet', amkSummary)}`,
+    'Complete Functional Lordship & Dual-Lordship Map (Notice dual-ruled pivots such as 7th+10th or 6th+11th):',
+    ...lordshipOverviewLines.map(l => `- ${l}`),
+    '',
+    'Explicit Natal Career Significators Roster:',
+    `- Primary 10th House (Karma): ${tenthSign} (L10) | Occupants: ${tenthOccupants.length ? tenthOccupants.join(', ') : 'None (Empty)'} | ${formatPlanetAnchor(`10th Lord (rules ${tenthLordRuledHouses.map(h => `L${h}`).join(' & ')})`, tenthLordSummary)}`,
+    `- 10th from Moon (M10): ${moonTenthSign} | Lord: ${moonTenthLord} -> ${formatPlanetAnchor('M10 Lord', evaluation.planetsD1[moonTenthLord])}`,
+    `- Secondary House of 10th Lord (Dual-Lordship Bridge): ${tenthLordRuledHouses.length > 1 ? `${tenthLord} rules ${tenthLordRuledHouses.map(h => `L${h}`).join(' & ')} (e.g., 7th=${seventhSign}/contracts/partnerships/client transitions directly wired into 10th=${tenthSign}/career status)` : `Single Lagna lordship of L10 (${seventhLord} rules L7 ${seventhSign})`}`,
+    `- 6th House (Daily Service, Job Switches & Competition): ${sixthSign} (L6) | Occupants: ${sixthOccupants.length ? sixthOccupants.join(', ') : 'None'} | ${formatPlanetAnchor(`6th Lord (rules ${sixthLordRuledHouses.map(h => `L${h}`).join(' & ')})`, evaluation.planetsD1[sixthLord])}`,
+    `- 11th House (Income, Promotions & Networks): ${eleventhSign} (L11) | Occupants: ${eleventhOccupants.length ? eleventhOccupants.join(', ') : 'None'} | ${formatPlanetAnchor(`11th Lord (rules ${eleventhLordRuledHouses.map(h => `L${h}`).join(' & ')})`, eleventhLordSummary)}`,
+    `- 2nd House (Earned Savings): ${secondSign} (L2) | ${formatPlanetAnchor(`2nd Lord (rules ${secondLordRuledHouses.map(h => `L${h}`).join(' & ')})`, secondLordSummary)}`,
+    `- Lagna (Self-Agency & Execution): ${evaluation.lagnaSign} (L1) | ${formatPlanetAnchor('Lagna Lord', evaluation.planetsD1[lagnaLord])}`,
+    `- Amatyakaraka (AmK / Jaimini Career Minister): ${formatPlanetAnchor('AmK Planet', amkSummary)}`,
     `- Atmakaraka (AK / Core Capability & Purpose): ${formatPlanetAnchor('AK Planet', akEntry ? evaluation.planetsD1[akEntry.planet] : undefined)}`,
-    `- 11th House (Gains & Networks): ${eleventhSign} (L11) | ${formatPlanetAnchor('11th Lord', eleventhLordSummary)}`,
-    `- 2nd House (Wealth & Earned Assets): ${secondSign} (L2) | ${formatPlanetAnchor('2nd Lord', secondLordSummary)}`,
-    `- 6th House (Service & Daily Grit): ${SIGN_NAMES_EN[sixthSignIdx - 1]} (L6) | ${formatPlanetAnchor('6th Lord', evaluation.planetsD1[sixthLord])}`,
-    `- 9th & 12th Houses (Dharma / Foreign / Travel): ${formatPlanetAnchor('9th Lord', evaluation.planetsD1[ninthLord])} || ${formatPlanetAnchor('12th Lord', evaluation.planetsD1[twelfthLord])}`,
-    `- D10 Lagna: ${d10Varga ? `${d10Varga.lagnaSign} ${d10Varga.lagnaDeg}` : 'N/A'} | Arudhas: AL=${alArudha?.signName || 'N/A'}(L${alArudha?.hL ?? '?'}), A10=${a10Arudha?.signName || 'N/A'}(L${a10Arudha?.hL ?? '?'}), A11=${a11Arudha?.signName || 'N/A'}(L${a11Arudha?.hL ?? '?'})`
+    `- 9th & 12th Houses (Dharma / Bosses / Foreign / Travel): ${formatPlanetAnchor('9th Lord', evaluation.planetsD1[ninthLord])} || ${formatPlanetAnchor('12th Lord', evaluation.planetsD1[twelfthLord])}`,
+    `- D10 Dasamsa Key Anchors: D10 Lagna=${d10Varga ? `${d10Varga.lagnaSign} ${d10Varga.lagnaDeg}` : 'N/A'} | D10 10th Sign=${d10TenthSignIdx > 0 ? SIGN_NAMES_EN[d10TenthSignIdx - 1] : 'N/A'} | D10 10th Lord=${d10TenthLord}`,
+    `- Arudha Career Anchors: AL=${alArudha?.signName || 'N/A'}(L${alArudha?.hL ?? '?'}), A10(Rajyapada)=${a10Arudha?.signName || 'N/A'}(L${a10Arudha?.hL ?? '?'}), A11(Labhapada)=${a11Arudha?.signName || 'N/A'}(L${a11Arudha?.hL ?? '?'})`,
+    `- Natural Career Karakas: Saturn (Karma/Service)=${evaluation.planetsD1['Saturn']?.signName} L${evaluation.planetsD1['Saturn']?.hLagna} | Sun (Authority)=${evaluation.planetsD1['Sun']?.signName} L${evaluation.planetsD1['Sun']?.hLagna} | Mercury (Commerce/Systems)=${evaluation.planetsD1['Mercury']?.signName} L${evaluation.planetsD1['Mercury']?.hLagna} | Jupiter (Advisory/Scale)=${evaluation.planetsD1['Jupiter']?.signName} L${evaluation.planetsD1['Jupiter']?.hLagna}`
   ];
 
   // [YOGAS & DOSHAS]
@@ -407,7 +855,7 @@ export function buildCareerIntelligenceContext(params: {
     ...(yd?.doshas || []).map(d => `- [DOSHA: ${d.status}] ${d.name}: ${(d.reasons || []).join('; ')}`)
   ];
 
-  // [VIMSHOTTARI DASHA PROMISE — CAREER, EARNING PEAK & WATCH-OUT WINDOWS]
+  // [VIMSHOTTARI DASHA PROMISE — CAREER, EARNING PEAK, JOB CHANGE & WATCH-OUT WINDOWS]
   const isPiiStripped = Boolean(evaluation.profile.is_pii_stripped || String(personId).startsWith('NV1-'));
   const redactBirthBoundary = isPiiStripped && evaluation.profile.redact_birth_boundary !== false;
 
@@ -438,6 +886,27 @@ export function buildCareerIntelligenceContext(params: {
     );
   }
 
+  // Career-Change / Job-Switch Candidate Periods (MD/AD involving L10, L6, L3, L4, L8, L12, Rahu/Ketu, AmK, or dual-lordships)
+  const careerSwitchLords = new Set<string>([tenthLord, sixthLord, eleventhLord, seventhLord, twelfthLord, 'Rahu', 'Ketu', amkPlanet]);
+  const careerChangeCandidateLines = lifetimeEval.chronologicalAds
+    .filter((c, idx, arr) => {
+      const involvesSwitchLord = careerSwitchLords.has(c.mdLord) || careerSwitchLords.has(c.adLord);
+      const isMdTransition = idx > 0 && arr[idx - 1].mdLord !== c.mdLord;
+      const highDelta = idx > 0 && Math.abs(c.careerScore - arr[idx - 1].careerScore) >= 12;
+      return involvesSwitchLord || isMdTransition || highDelta;
+    })
+    .map(c => {
+      const reasons: string[] = [];
+      if (c.mdLord === tenthLord || c.adLord === tenthLord) reasons.push(`10L ${tenthLord}(${tenthLordRuledHouses.map(h => `L${h}`).join('/')})`);
+      if (c.mdLord === sixthLord || c.adLord === sixthLord) reasons.push(`6L ${sixthLord}`);
+      if (c.mdLord === eleventhLord || c.adLord === eleventhLord) reasons.push(`11L ${eleventhLord}`);
+      if (c.mdLord === twelfthLord || c.adLord === twelfthLord) reasons.push(`12L ${twelfthLord}`);
+      if (c.mdLord === 'Rahu' || c.adLord === 'Rahu' || c.mdLord === 'Ketu' || c.adLord === 'Ketu') reasons.push('Nodal Pivot');
+      if (c.mdLord === amkPlanet || c.adLord === amkPlanet) reasons.push(`AmK ${amkPlanet}`);
+      const topCarPds = careerPdsByAdKey.get(`${c.mdIndex}-${c.adIndex}`) || '-';
+      return `- [${c.horizon.toUpperCase()}] ${c.mdLord} > ${c.adLord} (${c.startDate}..${c.endDate}) | Switch Drivers: ${reasons.join(' + ') || 'Lordship Transition'} | Car:${c.careerScore}% Risk:${c.watchOutScore}% | ${c.sambandhaLabel} | Key PDs: ${topCarPds}`;
+    });
+
   const watchOutCareerWindows = [...lifetimeEval.rankedByCategory.watchout]
     .sort((a, b) => b.score - a.score)
     .slice(0, 10)
@@ -453,6 +922,19 @@ export function buildCareerIntelligenceContext(params: {
     const topCarPds = careerPdsByAdKey.get(`${c.mdIndex}-${c.adIndex}`) || '-';
     const riskPds = (c.topWatchOutPds || []).map(p => `${p.pdLord}(${p.startDate}..${p.endDate}:Risk ${p.score}%)`).join(', ');
     return `- [${c.horizon.toUpperCase()}] ${c.mdLord} > ${c.adLord} (${c.startDate}..${c.endDate}) | Car:${c.careerScore}% Fin:${c.financeScore}% Risk:${c.watchOutScore}% | ${c.sambandhaLabel} | TopCarPDs:${topCarPds}${riskPds ? ` | WatchPDs:${riskPds}` : ''}`;
+  });
+
+  // Gochara Career-Move Triggers Block (Natal x Transit)
+  const gocharaCareerResult = buildGocharaCareerTriggersBlock({
+    todayIso,
+    lagnaIdx,
+    moonIdx,
+    evaluation,
+    tenthLord,
+    tenthLordRuledHouses,
+    sixthLord,
+    eleventhLord,
+    amkPlanet
   });
 
   // Birth metadata line
@@ -542,9 +1024,9 @@ export function buildCareerIntelligenceContext(params: {
       body: shadbalaLines.join('\n')
     },
     {
-      tag: '[JAIMINI]',
-      label: 'Jaimini Karakas & Career Arudhas',
-      body: jaiminiLines.join('\n')
+      tag: '[CAREER SIGNIFICATORS, DUAL-LORDSHIPS & JAIMINI ANCHORS]',
+      label: 'Complete Career Significators & Dual-Lordship Map',
+      body: jaiminiAndSignificatorsLines.join('\n')
     },
     {
       tag: '[YOGAS & DOSHAS]',
@@ -552,14 +1034,17 @@ export function buildCareerIntelligenceContext(params: {
       body: yogaLines.length > 0 ? yogaLines.join('\n') : 'Standard planetary combinations evaluated directly from D1/D9/D10 above.'
     },
     {
-      tag: '[VIMSHOTTARI DASHA PROMISE — CAREER, EARNING PEAK & WATCH-OUT WINDOWS]',
-      label: 'Vimshottari Career & Earning Timelines',
+      tag: '[VIMSHOTTARI DASHA PROMISE — CAREER, CAREER-CHANGE, EARNING PEAK & WATCH-OUT WINDOWS]',
+      label: 'Vimshottari Career, Switch & Earning Timelines',
       body: [
         `Reference Date (Current Anchor): ${todayIso}`,
         `Full Mahadasha Timeline: ${mdOverviewLines.join(' | ')}`,
         '',
         'Top Career Advancement & Authority Windows (Ranked Across Life):',
         ...(bestCareerWindows.length > 0 ? bestCareerWindows : ['- Evaluate from MD > AD timeline.']),
+        '',
+        'Chronological Career-Change & Job-Switch Dasha Windows (MD > AD involving 10L / Dual-Lordship / 6L / 11L / 12L / Rahu-Ketu / AmK):',
+        ...(careerChangeCandidateLines.length > 0 ? careerChangeCandidateLines : ['- Evaluate from chronological MD > AD timeline.']),
         '',
         'Top Earning & Wealth-Accumulation Windows (Ranked Across Life):',
         ...(bestEarningWindows.length > 0 ? bestEarningWindows : ['- Evaluate from MD > AD timeline.']),
@@ -570,57 +1055,107 @@ export function buildCareerIntelligenceContext(params: {
         'Complete Chronological MD > AD Career & Finance Sequence:',
         ...(chronologicalTimelineLines.length > 0 ? chronologicalTimelineLines : ['- See Mahadasha timeline above.'])
       ].join('\n')
+    },
+    {
+      tag: '[GOCHARA TRANSIT TRIGGERS FOR CAREER MOVE (NATAL × TRANSIT)]',
+      label: 'Gochara Indications & Natal × Transit Career-Move Trigger Points',
+      body: gocharaCareerResult.blockBody
     }
   ];
 
+  const cleanCustomQ = (customQuestion || '').trim();
+  if (cleanCustomQ) {
+    blocks.push({
+      tag: '[USER CAREER QUESTION]',
+      label: 'User Specific Career Question',
+      body: cleanCustomQ
+    });
+  }
+
+  const dualLordshipHighlight =
+    tenthLordRuledHouses.length > 1
+      ? `Notice explicitly that ${tenthLord} rules BOTH ${tenthLordRuledHouses.map(h => `${h}th house`).join(' AND ')} — explain how transits over natal ${tenthLord} and ${tenthLord}'s own Gochara trigger career moves across BOTH houses simultaneously!`
+      : `Trace ${tenthLord} (L10) and its natal seat & Nakshatra in Gochara.`;
+
   const taskBlock = [
-    `Task: Using strictly the natal chart promise (D1, D9, D10, D2, D11, D4, D6, D30, SAV/BAV, Shadbala, Jaimini AmK/AK/KK/AL/A10/A11, Yogas/Doshas, and Vimshottari MD > AD > PD timelines), deliver a complete Career, Earning & Network Intelligence reading answering EVERY question below:`,
-    `1. What kind of job / profession the native is built to serve (service vs authority vs entrepreneurship/consulting, exact domains, industries, and role archetypes).`,
-    `2. Core professional capabilities, strengths, and how the career reinforces wealth, stature, skills, and growth.`,
-    `3. How earnings will come (salary, bonuses, equity, consulting, multi-stream, distant/foreign, assets) and the BEST PERIODS OF EARNING (exact MD > AD > PD windows).`,
-    `4. The network side of career (11th house/lord, A11, allies, mentors, institutional peers vs unreliable contacts).`,
-    `5. Travel connected to the job (explicit verdict whether job-related travel/relocation is indicated or not) AND career side effects / trade-offs (stress, health, burnout, family balance, workplace friction).`,
-    `6. The single PEAK of career in life (exact MD > AD > PD window, title/ceiling, and astrological proof).`,
-    `7. Watch-out periods in career AND the WORST POSSIBLE TIME in career (exact MD > AD > PD dates, risk drivers, and how to navigate them).`,
-    `Rules: Cite the exact classical rule and chart placement used for EVERY claim. Mark EVERY claim explicitly as [Strong], [Medium], or [Weak]. Zero external transits; evaluate strictly natal promise & Dasha-Bhukti delivery.`
+    `Task: Using the complete natal chart promise (D1, D9, D10, D2, D11, D4, D6, D30, SAV/BAV, Shadbala, Career Significators & Dual-Lordships, Jaimini AmK/AK/KK/AL/A10/A11, Yogas/Doshas), Vimshottari MD > AD > PD windows, AND the computed [GOCHARA TRANSIT TRIGGERS FOR CAREER MOVE] block (${todayIso} onward), deliver an authoritative Career, Career-Change & Gochara Intelligence reading answering EVERY item below:`,
+    ...(cleanCustomQ
+      ? [`0. PRIORITY — DIRECTLY ANSWER [USER CAREER QUESTION]: "${cleanCustomQ}" right at the very top with exact rules, MD > AD > PD dates, and Gochara dates before presenting the structured sections.`]
+      : []),
+    `1. Complete Career Significators & Dual-Lordship Architecture: Enumerate EVERY natal career significator (10th house/lord + all ruled houses like ${tenthLord} ruling ${tenthLordRuledHouses.map(h => `L${h}`).join(' & ')}, 6th house/lord, 11th house/lord, 2nd & 9th lords, Lagna lord, AmK, AK, D10 Lagna & D10 10th lord, A10/A11/AL, and natural karakas Saturn/Sun/Mercury/Jupiter). ${dualLordshipHighlight}`,
+    `2. What kind of job / profession the native is built to serve (service vs authority vs entrepreneurship/consulting, exact domains, industries, and role archetypes).`,
+    `3. Core professional capabilities, strengths, and how career reinforces wealth, stature, skills, and growth.`,
+    `4. How earnings will come (salary, bonuses, equity, consulting, multi-stream, distant/foreign, assets) and the BEST PERIODS OF EARNING (exact MD > AD > PD windows).`,
+    `5. Periods When Career Change / Job Switch Will Happen (Past, Active & Upcoming MD > AD > PD exact windows), classifying Promotion/Upgrade vs Company/Domain Switch vs Location Shift vs Forced Exit.`,
+    `6. Gochara (Transit) Indications & Natal × Transit Triggering Points for a Career Move (${todayIso} → next 36 months): Map the exact 3-layer lock — (a) Natal Sensitivity Points (signs, houses, Nakshatras of L10, ${tenthLord}, AmK, L6, L11), (b) Active/Upcoming Dasha MD > AD > PD, and (c) Slow Gochara (Guru-Shani Double Transit + Rahu/Ketu) + Fast ${tenthLord} (10th lord / dual-lord) + Sun/Mars ingress & Vakra/Retrograde trigger dates that actually pull a career move.`,
+    `7. The network side of career (11th house/lord, A11, allies, mentors, institutional peers vs unreliable contacts).`,
+    `8. Travel connected to the job (explicit verdict whether job-related travel/relocation is indicated or not) AND career side effects / trade-offs.`,
+    `9. The single PEAK of career in life (exact MD > AD > PD window, title/ceiling, and astrological proof).`,
+    `10. Watch-out periods in career AND the WORST POSSIBLE TIME in career (exact MD > AD > PD dates, risk drivers, and how to navigate them).`,
+    `Rules: Cite the exact classical rule, natal chart placement, Dasha period, AND Gochara window used for EVERY claim. Mark EVERY claim explicitly as [Strong], [Medium], or [Weak]. Strictly use ONLY the supplied natal data, Vimshottari Dashas, and computed Gochara windows — never invent unprovided degrees or dates.`
   ].join('\n');
 
   const outputContractBlock = [
     'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON code fences, NO raw HTML tags like <br> or <b>). Leave blank lines around headings, lists, and tables.',
-    'Address EVERY numbered section below in order, citing the exact Parashara/Jaimini/Varga/SAV/Shadbala rule + chart placement and tagging `[Strong]`, `[Medium]`, or `[Weak]` on every claim:',
+    'Address EVERY numbered section below in order, citing the exact Parashara/Jaimini/Gochara/Varga/SAV/Shadbala rule + chart placement and tagging `[Strong]`, `[Medium]`, or `[Weak]` on every claim:',
     '',
-    '### 1. Recommended Job, Profession & Role Fit (What the Native Will Serve)',
-    '- Synthesize 10th house/lord (D1 & D10), Amatyakaraka (`AmK`), 10th from Moon & Karakamsa, Saturn/Mercury/Sun/Mars/Jupiter links, and Nakshatras (`' +
+    ...(cleanCustomQ
+      ? [
+          '### 0. Direct Answer to Your Specific Career Question',
+          `- Directly answer: "${cleanCustomQ}" with exact natal rules, MD > AD > PD dates, and Gochara dates.`,
+          ''
+        ]
+      : []),
+    '### 1. Complete Career Significators & Dual-Lordship Architecture',
+    '- Enumerate every career significator cleanly: `L10` (`' +
+      `${tenthSign} — ${tenthLord}` +
+      '`, ruling houses `' +
+      `${tenthLordRuledHouses.map(h => `${h}th`).join(' & ')}` +
+      '`), `L6`, `L11`, `L2`, `L9`, `L1`, `M10`, `AmK` (`' +
+      amkPlanet +
+      '`), `AK`, `D10 Lagna & D10 10th Lord` (`' +
+      d10TenthLord +
+      '`), `AL/A10/A11`, and natural karakas (`Saturn`, `Sun`, `Mercury`, `Jupiter`).',
+    `- Explain specifically how dual-lordship (for example, ${tenthLord} ruling ${tenthLordRuledHouses.map(h => `L${h}`).join(' & ')}) binds career moves directly to contracts/client partnerships/agreements or secondary house themes.`,
+    '',
+    '### 2. Recommended Job, Profession & Role Fit (What the Native Will Serve)',
+    '- Synthesize D1, D10, `AmK`, `M10`, and key Nakshatras (`' +
       `${tenthLord} — ${tenthLordSummary?.nakshatra || '-'} P${tenthLordSummary?.pada || 1}` +
       '`, AmK `' +
       `${amkPlanet} — ${amkSummary?.nakshatra || '-'} P${amkSummary?.pada || 1}` +
-      '`).',
-    '- State clearly whether salaried institutional service, technical/analytical specialist leadership, advisory/mentoring, or independent enterprise fits best, and list top concrete career domains/roles.',
+      '`). List concrete domains and role archetypes.',
     '',
-    '### 2. Core Capabilities, Strengths & Career Self-Reinforcement',
-    '- Detail innate execution capabilities (`AK`, `AmK`, Lagna lord, Shadbala strengths/Digbala, Vargottama) and explain how the 10th, 11th, 2nd, 9th, and 5th houses reinforce one another.',
+    '### 3. Core Capabilities, Strengths & Career Self-Reinforcement',
+    '- Detail execution capabilities (`AK`, `AmK`, Lagna lord, Shadbala, Digbala, Vargottama) and house reinforcement across 10th/11th/2nd/9th/5th.',
     '',
-    '### 3. How Earnings Will Come & Best Periods of Earning',
-    '- Explain the native\'s wealth mechanics (D2 Hora, D11, 2nd & 11th houses/lords, Dhana Yogas, SAV/BAV of L2 & L11 — e.g., primary salary vs variable/commission, secondary income, asset/property gains, foreign currency).',
-    '- List the **Best Periods of Earning** chronologically with exact `MD > AD > PD` dates (`[Past | Active | Upcoming]` relative to `' + todayIso + '`), why money flows then, and confidence ratings.',
+    '### 4. How Earnings Will Come & Best Periods of Earning',
+    '- Explain wealth mechanics (D2, D11, L2/L11, Dhana Yogas, SAV/BAV) and list the **Best Periods of Earning** chronologically with exact `MD > AD > PD` dates (`[Past | Active | Upcoming]` relative to `' + todayIso + '`).',
     '',
-    '### 4. Network Side of Career (Allies, Mentors & Ecosystem)',
-    '- Analyze 11th house/lord, `A11` (Labhapada), 3rd/7th/9th houses, and Jupiter/Mercury/Rahu influence on professional networks, peer leverage, institutional patrons, and where caution is needed in alliances.',
+    '### 5. Periods When Career Change & Job Switches Will Happen',
+    '- Chronologically detail **Career Change / Job Switch Periods** (`MD > AD > PD` exact dates across Past, Active, and Upcoming life), classifying each as `Promotion / Role Upgrade`, `Company / Domain Switch`, `Location / Relocation Shift`, or `Forced Restructuring / Exit`.',
     '',
-    '### 5. Work-Related Travel / Relocation & Career Side Effects',
-    '- Start with an explicit verdict: **Is Travel for Job Indicated? (`Yes — Regular/Occasional` / `Conditional — Dasha-Triggered` / `Low / Mostly Stationary`)**, distinguishing short trips (`3rd`), client/partnership travel (`7th`), long-distance/international (`9th/12th`), and relocation (`4th/D4`).',
-    '- Detail **Career Side Effects & Trade-offs**: health/sleep/nervous strain, domestic-life balance, boss/authority clashes, workplace politics, or hidden rivals (`D6`, `D30`, 6th/8th/12th links).',
+    '### 6. Gochara Indications & Natal × Transit Triggering Points for Career Move (' + todayIso + ' → +36 Months)',
+    '- Present a crystal-clear **3-Layer Career-Move Trigger Blueprint**:',
+    '  1. **Natal Sensitivity Points:** Which exact signs, houses, and Nakshatras hold the switch wire (`L10`, natal `' + tenthLord + '` in `' + (tenthLordSummary?.signName || '-') + '` / `' + (tenthLordSummary?.nakshatra || '-') + '`, `AmK`, `L6`, `L11`).',
+    '  2. **Slow-Planet & Double Transit (Guru-Shani) Triggers:** Exact `start..end` windows when Jupiter + Saturn (plus Rahu/Ketu) converge on career pivots.',
+    '  3. **10th-Lord (' + tenthLord + ', ruling ' + tenthLordRuledHouses.map(h => `L${h}`).join(' & ') + ') & Sun/Mars Execution Pulls:** Exact dates when transiting ' + tenthLord + ' hits career houses, crosses natal career stars, or stations Retrograde (`Vakra`) / Direct alongside active `MD > AD > PD` to pull an actual offer/switch/re-contracting move.',
     '',
-    '### 6. Peak of Career (Highest Rise & Pinnacle Window)',
-    '- Pinpoint the **single highest Career Peak** (`MD > AD > PD` exact dates), explaining what elevates status/authority (`AL`, `A10`, `D10`, Raja Yogas, Shadbala, SAV) and what the native achieves at that peak.',
+    '### 7. Network Side of Career (Allies, Mentors & Ecosystem)',
+    '- Analyze 11th house/lord, `A11`, 3rd/7th/9th houses, allies, institutional patrons, and unreliable network risks.',
     '',
-    '### 7. Watch-Out Periods & Worst Possible Time in Career',
-    '- Chronologically list **Watch-Out Career Periods** (`MD > AD > PD` dates) where workplace politics, stagnation, restructuring, authority friction, or income dips occur.',
-    '- Explicitly highlight the **Worst Possible Time for Career** (`MD > AD > PD` exact dates), explain the exact classical trigger (e.g., 6/8 Shadashtaka or 2/12 Dwirdwadasha Sambandha, debilitated/low-Shadbala/low-SAV lord, D6/D10/D30 affliction), and provide concrete defensive strategy.',
+    '### 8. Work-Related Travel / Relocation & Career Side Effects',
+    '- Start with an explicit verdict: **Is Travel for Job Indicated? (`Yes — Regular/Occasional` / `Conditional — Dasha-Triggered` / `Low / Mostly Stationary`)**, then detail Career Side Effects (stress, sleep, domestic balance, workplace politics via D6/D30).',
     '',
-    '### 8. Career Timelines & Evidence Summary Tables',
-    '- Output **Table 1 — Career, Earning & Watch-Out Timeline Matrix**: `| Window (MD > AD > PD) | Horizon | Impact (Earning / Peak / Watch-Out) | Travel & Network Effect | Risk / Side Effect | Rule Cited | Confidence |`',
-    '- Output **Table 2 — Career Promise Evidence Summary**: `| Area | Key Insight | Rule & Chart Citation | Confidence |`'
+    '### 9. Peak of Career (Highest Rise & Pinnacle Window)',
+    '- Pinpoint the **single highest Career Peak** (`MD > AD > PD` exact dates), explaining what elevates status/authority (`AL`, `A10`, `D10`, Raja Yogas, Shadbala, SAV).',
+    '',
+    '### 10. Watch-Out Periods & Worst Possible Time in Career',
+    '- List **Watch-Out Career Periods** (`MD > AD > PD`) and explicitly highlight the **Worst Possible Time for Career** (`MD > AD > PD` exact dates), root classical triggers, and defensive strategy.',
+    '',
+    '### 11. Career, Career-Change & Gochara Trigger Summary Tables',
+    '- Output **Table 1 — Career Change, Earning Peak & Watch-Out Dasha Matrix**: `| Window (MD > AD > PD) | Horizon | Career Move / Impact | Travel & Network Effect | Risk / Side Effect | Rule Cited | Confidence |`',
+    '- Output **Table 2 — Gochara Natal × Transit Career-Move Trigger Schedule (`' + todayIso + '` Onward)**: `| Transit Window | Gochara Driver (Guru / Shani / Nodal / ' + tenthLord + ') | Natal Target Hit (House / Planet / Star) | Active Dasha Lock | Career-Move Action Triggered | Confidence |`',
+    '- Output **Table 3 — Career Significators & Promise Evidence Summary**: `| Significator / Area | Placement & Strength | Functional Role & Dual-Lordship | Confidence |`'
   ].join('\n');
 
   const fullBlocks = [
@@ -640,19 +1175,19 @@ export function buildCareerIntelligenceContext(params: {
   const prompt = fullBlocks.map(b => `${b.tag}\n${b.body}`).join('\n\n');
 
   const systemInstruction = [
-    'Role: Classical Parashara & Jaimini Vedic Career, Artha & Dasha Strategist.',
+    'Role: Classical Parashara, Jaimini & Gochara Vedic Career Strategist.',
     'Strict Accuracy & Epistemic Discipline:',
-    '1. Ground EVERY claim strictly in the provided natal chart dump (D1, D9, D10, D2, D11, D4, D6, D30, Vargottama, SAV, BAV, Shadbala, Jaimini, Yogas/Doshas, and Vimshottari Dashas). Do not fabricate planetary positions or unprovided data.',
-    '2. Cite the exact classical rule AND exact chart placement behind every claim.',
+    '1. Ground EVERY claim strictly in the provided natal chart dump (D1, D9, D10, D2, D11, D4, D6, D30, SAV, BAV, Shadbala, Career Significators/Dual-Lordships, Jaimini, Yogas/Doshas), Vimshottari Dashas, and computed [GOCHARA TRANSIT TRIGGERS FOR CAREER MOVE]. Do not fabricate planetary positions or unprovided dates.',
+    '2. Cite the exact classical rule AND exact natal/Gochara placement behind every claim.',
     '3. Mark EVERY claim explicitly as [Strong], [Medium], or [Weak].',
-    '4. Answer all 7 areas thoroughly: best job/role fit, capabilities & reinforcement, how earnings come + best earning periods, network side, travel-to-job verdict + career side effects, single career peak, and watch-out periods + worst possible career time.'
+    '4. Specifically explain ALL career significators (including dual-lordship effects like 10th lord simultaneously ruling another house such as 7th), exact periods of career change, and how Natal Sensitivity Points + Dasha + Gochara (Double Transit + 10th-lord transit/Vakra) converge to trigger a Career Move.'
   ].join('\n');
 
   const promptResult: NatalDashaPromptResult = {
     prompt,
     systemInstruction,
     scope: 'general_lifetime',
-    scopeLabel: 'Career, Earning Peak & Network Intelligence (D1, D9, D10, D2, D11, D4, D6, D30, SAV/BAV, Shadbala, Jaimini)',
+    scopeLabel: 'Career Significators, Change Periods, Gochara Triggers & Earning Peak (D1..D30 + Gochara)',
     sectionSummary: fullBlocks.map(b => ({
       tag: b.tag,
       label: b.label,
@@ -660,7 +1195,7 @@ export function buildCareerIntelligenceContext(params: {
     })),
     charCount: prompt.length,
     approxTokens: Math.round(prompt.length / 4),
-    zeroTransitsVerified: true
+    zeroTransitsVerified: false
   };
 
   return {
@@ -673,9 +1208,13 @@ export function buildCareerIntelligenceContext(params: {
     anchors: {
       tenthSign,
       tenthLord,
+      tenthLordRuledHouses,
       tenthLordSummary,
+      sixthLord,
+      sixthLordRuledHouses,
       eleventhSign,
       eleventhLord,
+      eleventhLordRuledHouses,
       eleventhLordSummary,
       secondSign,
       secondLord,
@@ -687,7 +1226,10 @@ export function buildCareerIntelligenceContext(params: {
       a11Sign: a11Arudha?.signName || 'Unavailable',
       a11HouseL: a11Arudha?.hL ?? 0,
       d10LagnaSign: d10Varga?.lagnaSign || 'N/A',
+      d10TenthLord,
       vargottamaPlanets,
+      careerSignificatorsLine,
+      upcomingGocharaHeadline: gocharaCareerResult.headline,
       birthLine,
       missingBirthFields
     },
@@ -711,5 +1253,123 @@ export async function runCareerIntelligenceAnalysis(params: {
     savedAt: res.success ? new Date().toISOString() : undefined,
     promptUsed: params.context.promptResult.prompt,
     systemInstructionUsed: params.context.promptResult.systemInstruction
+  };
+}
+
+export function buildCareerFollowUpPrompt(params: {
+  providerId: CareerProviderId;
+  context: CareerIntelligenceComputedContext;
+  priorReport: StoredCareerIntelligenceReport;
+  followUpQuestion: string;
+}): { prompt: string; systemInstruction: string } {
+  const { providerId, context, priorReport, followUpQuestion } = params;
+  const providerLabel = providerId === 'gemini_pro' ? 'Gemini' : 'Fable';
+
+  const basePrompt =
+    priorReport.promptUsed && priorReport.promptUsed.trim()
+      ? priorReport.promptUsed
+      : context.promptResult.prompt;
+  const systemInstruction =
+    priorReport.systemInstructionUsed && priorReport.systemInstructionUsed.trim()
+      ? priorReport.systemInstructionUsed
+      : context.promptResult.systemInstruction;
+
+  const outMarker = '\n\n[OUTPUT STRUCTURE]\n';
+  const outIdx = basePrompt.indexOf(outMarker);
+  const coreBasePrompt = outIdx >= 0 ? basePrompt.slice(0, outIdx) : basePrompt;
+
+  const extraBlocks: string[] = [
+    `[GENERATED CAREER INTELLIGENCE REPORT — ${providerLabel.toUpperCase()}]\n${(priorReport.answerMarkdown || '').trim()}`
+  ];
+
+  const priorFollowUps = Array.isArray(priorReport.followUps) ? priorReport.followUps : [];
+  if (priorFollowUps.length > 0) {
+    const historyBody = priorFollowUps
+      .map(
+        (turn, idx) =>
+          `Career Q${idx + 1}: ${turn.question.trim()}\nCareer A${idx + 1}:\n${turn.answerMarkdown.trim()}`
+      )
+      .join('\n\n---\n\n');
+    extraBlocks.push(`[PRIOR CAREER FOLLOW-UP QUESTIONS]\n${historyBody}`);
+  }
+
+  const followUpOutputStructure = [
+    'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Cite exact classical rules, natal chart placements, Dasha MD > AD > PD windows, and Gochara windows from the data above; tag claims `[Strong]`, `[Medium]`, or `[Weak]`.',
+    `The user is asking a targeted Career follow-up question building on the [GENERATED CAREER INTELLIGENCE REPORT — ${providerLabel.toUpperCase()}] above.`,
+    '### 1. Direct Answer to Career Question',
+    '- Answer the specific `[CAREER FOLLOW-UP QUESTION]` directly and practically upfront with exact date windows, career roles/decisions, or triggering points.',
+    '### 2. Career Significators, Dual-Lordships & Dasha Mechanics',
+    '- Cite all relevant natal career significators (`10th house/lord`, any dual-lordship such as `7th+10th` or `6th+11th`, `6th/11th/2nd/9th`, `AmK`, `D10`, `A10/A11`, Shadbala/SAV) and exact `MD > AD > PD` dates.',
+    '### 3. Gochara (Natal × Transit) Trigger Points & Action Plan',
+    '- Connect the answer to concrete slow/fast Gochara triggers (Jupiter/Saturn Double Transit, Rahu/Ketu, and 10th-lord transit/Vakra over natal stars/houses) from `[GOCHARA TRANSIT TRIGGERS FOR CAREER MOVE]` above.'
+  ].join('\n');
+
+  extraBlocks.push(
+    `[OUTPUT STRUCTURE]\n${followUpOutputStructure}`,
+    `[CAREER FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
+  );
+
+  return {
+    prompt: [coreBasePrompt, ...extraBlocks].join('\n\n'),
+    systemInstruction
+  };
+}
+
+export async function runCareerFollowUpQuestion(params: {
+  providerId: CareerProviderId;
+  context: CareerIntelligenceComputedContext;
+  priorReport: StoredCareerIntelligenceReport;
+  followUpQuestion: string;
+  abortSignal?: AbortSignal;
+}): Promise<{
+  success: boolean;
+  cancelled?: boolean;
+  error?: string;
+  turn?: CareerFollowUpTurn;
+  promptSent: string;
+  systemInstruction: string;
+}> {
+  const cleanQuestion = params.followUpQuestion.trim();
+  const { prompt, systemInstruction } = buildCareerFollowUpPrompt({
+    providerId: params.providerId,
+    context: params.context,
+    priorReport: params.priorReport,
+    followUpQuestion: cleanQuestion
+  });
+
+  const res = await runNatalDashaAISynthesis({
+    providerId: params.providerId,
+    prompt,
+    systemInstruction,
+    abortSignal: params.abortSignal
+  });
+
+  if (!res.success) {
+    return {
+      success: false,
+      cancelled: res.cancelled,
+      error: res.error || 'Career follow-up synthesis failed.',
+      promptSent: prompt,
+      systemInstruction
+    };
+  }
+
+  const turn: CareerFollowUpTurn = {
+    id: `carq-${Date.now()}-${params.providerId}-${Math.random().toString(36).slice(2, 6)}`,
+    question: cleanQuestion,
+    answerMarkdown: res.answerMarkdown,
+    modelUsed: res.modelUsed,
+    executionTimeMs: res.executionTimeMs,
+    createdAt: new Date().toISOString(),
+    promptUsed: prompt,
+    systemInstructionUsed: systemInstruction,
+    tokenTelemetry: res.tokenTelemetry
+  };
+
+  return {
+    success: true,
+    turn,
+    promptSent: prompt,
+    systemInstruction
   };
 }

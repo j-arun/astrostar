@@ -26,7 +26,7 @@ import {
   validateD1YogasAndDoshasAgainstD1
 } from '../data/vargaAndStrengthData';
 // === [ADDON: NATAL_V1_START] ===
-import type { SodhyaPindaEntryV1 } from '../natal_v1/types';
+import type { KpEphemerisSnapshotV1, SodhyaPindaEntryV1 } from '../natal_v1/types';
 // === [ADDON: NATAL_V1_END] ===
 import {
   computeSarvashtakavarga,
@@ -174,6 +174,7 @@ export interface NatalV1EnrichmentInput {
     }>;
   };
   yogasAndDoshas?: YogaDoshaData;
+  kpSnapshot?: KpEphemerisSnapshotV1;
 }
 // === [ADDON: NATAL_V1_END] ===
 

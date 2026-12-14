@@ -27,8 +27,18 @@ import {
 import {
   buildCelestialCareerStarTransitLines,
   buildKpChartModel,
+  buildKpChronologicalDbaSections,
+  buildKpHoraryChart,
+  computeKpRulingPlanets,
+  formatKpHoraryBlock,
   formatKpModelBlocks,
-  KpChartModel
+  formatKpRulingPlanetsBlock,
+  getKpConfidenceAndMissingRulesBlock,
+  getKpFollowUpDomainRoutingRules,
+  KpChartModel,
+  KpHoraryResult,
+  KpRulingPlanets,
+  selectFilteredKpSignificators
 } from './kpAstrologyEngine';
 
 export type CareerProviderId = 'gemini_pro' | 'claude_fable';
@@ -79,6 +89,8 @@ export interface CareerBirthOverrideInput {
   time?: string;
   place?: string;
   ayanamsa?: string;
+  horaryNumber?: number;
+  queryPlace?: string;
 }
 
 export interface CareerKeyAnchors {
@@ -110,6 +122,7 @@ export interface CareerKeyAnchors {
   kp6Csl: string;
   kp11Csl: string;
   kpPromiseHeadline: string;
+  rulingPlanetsSummary?: string;
   birthLine: string;
   missingBirthFields: string[];
 }
@@ -123,6 +136,8 @@ export interface CareerIntelligenceComputedContext {
   evaluation: NatalDashaPromiseEvaluation;
   lifetimeEval: LifetimeNatalEvaluation;
   kpModel: KpChartModel;
+  rulingPlanets?: KpRulingPlanets;
+  horaryResult?: KpHoraryResult | null;
   anchors: CareerKeyAnchors;
   promptResult: NatalDashaPromptResult;
 }
@@ -670,6 +685,10 @@ export function buildCareerIntelligenceContext(params: {
   enrichment?: NatalV1EnrichmentInput;
   birthOverride?: CareerBirthOverrideInput;
   customQuestion?: string;
+  horaryNumber?: number;
+  queryPlace?: string;
+  queryDateIso?: string;
+  queryTime24?: string;
 }): CareerIntelligenceComputedContext {
   const {
     personId,
@@ -679,7 +698,11 @@ export function buildCareerIntelligenceContext(params: {
     apiIntervals,
     enrichment,
     birthOverride,
-    customQuestion
+    customQuestion,
+    horaryNumber,
+    queryPlace,
+    queryDateIso,
+    queryTime24
   } = params;
 
   const { dashaTree, evaluation } = evaluateNatalDashaPromise({
@@ -981,8 +1004,27 @@ export function buildCareerIntelligenceContext(params: {
     return `- [${c.horizon.toUpperCase()}] ${c.mdLord} > ${c.adLord} (${c.startDate}..${c.endDate}) | Car:${c.careerScore}% Fin:${c.financeScore}% Risk:${c.watchOutScore}% | ${c.sambandhaLabel} | TopCarPDs:${topCarPds}${riskPds ? ` | WatchPDs:${riskPds}` : ''}`;
   });
 
-  // KP Chart Model (249 Sub-Lords & 4-Step ABCD House Significations)
-  const kpModel = buildKpChartModel(evaluation, rawPlacements);
+  // KP Chart Model (Placidus Cusps + KP New Ayanamsa when TOB/place or kpSnapshot present)
+  const kpModel = buildKpChartModel(evaluation, rawPlacements, {
+    kpSnapshot: enrichment?.kpSnapshot,
+    birthOverride,
+    profile: profile as any
+  });
+  const effectivePlace = (queryPlace || birthOverride?.queryPlace || birthOverride?.place || profile.place_of_birth || '').trim();
+  const effectiveHoraryNum = horaryNumber ?? birthOverride?.horaryNumber;
+  const rulingPlanets = computeKpRulingPlanets({
+    timestampIso: queryDateIso || todayIso,
+    queryTime24,
+    queryPlace: effectivePlace || undefined
+  });
+  const horaryResult = effectiveHoraryNum
+    ? buildKpHoraryChart({
+        horaryNumber: effectiveHoraryNum,
+        queryDateIso: queryDateIso || todayIso,
+        queryTime24,
+        queryPlace: effectivePlace || undefined
+      })
+    : null;
 
   // Gochara Career-Move Triggers Block (Natal x Transit + Celestial Nakshatra/Retrograde)
   const gocharaCareerResult = buildGocharaCareerTriggersBlock({
@@ -1236,18 +1278,34 @@ export function buildCareerIntelligenceContext(params: {
 
   // =========================================================================
   // KP SYSTEM (KRISHNAMURTI PADDHATI) ALTERNATE CAREER PROMPT BUILDER
+  // Strict Pure KP: Placidus CSLs, 4-Step ABCD, Filtered Significators, RP/Horary, Chronological AD/PDs
+  // ZERO Parashara/D10/Shadbala/SAV/Jaimini leakage
   // =========================================================================
   const kp10Csl = kpModel.cusps[9]?.subLord || 'Unknown';
   const kp6Csl = kpModel.cusps[5]?.subLord || 'Unknown';
   const kp11Csl = kpModel.cusps[10]?.subLord || 'Unknown';
   const kp2Csl = kpModel.cusps[1]?.subLord || 'Unknown';
-  const kpPromiseHeadline = `10th CSL=${kp10Csl} · 6th CSL=${kp6Csl} · 11th CSL=${kp11Csl}`;
+  const kpPromiseHeadline = `10th CSL=${kp10Csl} (${kpModel.careerPromiseVerdict.rating}) · 6th CSL=${kp6Csl} · 11th CSL=${kp11Csl}`;
 
-  const kpDbaLines = lifetimeEval.chronologicalAds.map(c => {
-    const mdSig = kpModel.planets[c.mdLord]?.allSignifiedHouses.join(',') || '-';
-    const adSig = kpModel.planets[c.adLord]?.allSignifiedHouses.join(',') || '-';
-    const topCarPds = careerPdsByAdKey.get(`${c.mdIndex}-${c.adIndex}`) || '-';
-    return `- [${c.horizon.toUpperCase()}] ${c.mdLord}[${mdSig}] > ${c.adLord}[${adSig}] (${c.startDate}..${c.endDate}) | Top PDs: ${topCarPds}`;
+  const filteredCareerSigs = selectFilteredKpSignificators({
+    kpModel,
+    primaryHouses: [10, 6],
+    supportiveHouses: [2, 11],
+    dominantAdverseHouses: [5, 8, 12]
+  });
+  const filteredSwitchSigs = selectFilteredKpSignificators({
+    kpModel,
+    primaryHouses: [3, 9, 10],
+    supportiveHouses: [5, 11, 12],
+    dominantAdverseHouses: [8]
+  });
+
+  const kpChronoDba = buildKpChronologicalDbaSections({
+    kpModel,
+    lifetimeEval,
+    dashaTree,
+    todayIso,
+    nearTermMonths: 24
   });
 
   const kpCelestial = buildCelestialCareerStarTransitLines({
@@ -1264,14 +1322,26 @@ export function buildCareerIntelligenceContext(params: {
     kpModel
   });
 
+  const primaryCareerSet = new Set([...filteredCareerSigs.primaryStrong, ...filteredSwitchSigs.primaryStrong]);
+  const kpFilteredCareerStarLines = kpCelestial.careerStarLines.filter(line =>
+    Array.from(primaryCareerSet).some(g => line.includes(`StarL: ${g}`))
+  );
+
   const kpBlocks: Array<{ tag: string; label: string; body: string }> = [
     {
-      tag: '[PERSON & BIRTH METADATA]',
-      label: 'Birth & KP Lagna Anchors',
+      tag: '[PERSON & KP EPHEMERIS BASIS]',
+      label: 'Birth, Cusp System & KP Ayanamsa Basis',
       body: [
         birthLine,
-        `Lagna: ${evaluation.lagnaSign} | Janma Rashi: ${evaluation.moonSign} | Janma Star: ${evaluation.janmaStar} | System: KP (Krishnamurti Paddhati Stellar Astrology)`
+        `Cusp Calculation Mode: ${kpModel.hasExactPlacidus ? 'Placidus Semi-Arc Cusps (1..12)' : 'Equal-House Fallback (Exact Birth Time/Place Missing)'}`,
+        `Ayanamsa: ${kpModel.ayanamsaLabel}`,
+        `KP Lagna: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL:${kpModel.lagnaInfo.starLord} / SubL:${kpModel.lagnaInfo.subLord}) | Janma Rashi: ${evaluation.moonSign} | Janma Star: ${evaluation.janmaStar} | Reference Date: ${todayIso}`
       ].join('\n')
+    },
+    {
+      tag: '[KP CONFIDENCE CALIBRATION & MISSING-DATA RULE]',
+      label: 'KP Calibration & Missing-Data Guardrail',
+      body: getKpConfidenceAndMissingRulesBlock(kpModel)
     },
     {
       tag: '[KP CUSPS, STAR/SUB-LORDS & 4-STEP ABCD SIGNIFICATORS]',
@@ -1279,43 +1349,59 @@ export function buildCareerIntelligenceContext(params: {
       body: [
         formatKpModelBlocks(kpModel),
         '',
-        'KP Career Promise & Switch Check:',
-        `- Career & Income Group [2, 6, 10, 11]: ${kpModel.careerPromiseNote}`,
-        `- Career Switch / Transfer Group [3, 5, 9, 10, 12]: ${kpModel.careerSwitchNote}`,
-        `- 2nd CSL Wealth Anchor: 2nd CSL=${kp2Csl} (Signifies [${kpModel.planets[kp2Csl]?.allSignifiedHouses.join(',') || '-'}])`
+        'KP Calibrated Career & Switch Promise:',
+        `- Career & Service [2, 6, 10, 11] vs [5, 8, 12]: ${kpModel.careerPromiseNote}`,
+        `- Career Switch / Transfer [3, 5, 9, 10, 12]: ${kpModel.careerSwitchNote}`,
+        `- Primary Strong Career [10, 6] Significators: ${filteredCareerSigs.primaryStrong.join(', ') || 'None'} | Secondary: ${filteredCareerSigs.secondaryAll.join(', ') || 'None'} | Excluded Risk-Heavy: ${filteredCareerSigs.excludedAsAdverse.join(', ') || 'None'}`,
+        `- Primary Strong Switch/Transfer [3, 9, 10] Significators: ${filteredSwitchSigs.primaryStrong.join(', ') || 'None'}`,
+        `- 2nd CSL (${kp2Csl}) Wealth Houses: [${kpModel.planets[kp2Csl]?.allSignifiedHouses.join(',') || '-'}]`
       ].join('\n')
     },
     {
-      tag: '[D1 & D10 REFERENCE]',
-      label: 'D1 & Dasamsa Reference',
-      body: `${d1Lines.join('\n')}\n\n${vargaBlocks.slice(0, 2).join('\n\n')}`
+      tag: '[KP RULING PLANETS (RP)]',
+      label: 'KP Ruling Planets at Query Moment',
+      body: formatKpRulingPlanetsBlock(rulingPlanets)
     },
+    ...(horaryResult
+      ? [
+          {
+            tag: `[KP HORARY #${horaryResult.horaryNumber} PRASNA CHART]`,
+            label: `KP Horary #${horaryResult.horaryNumber} Prasna Chart`,
+            body: formatKpHoraryBlock(horaryResult)
+          }
+        ]
+      : []),
     {
-      tag: '[KP VIMSHOTTARI DBA TIMELINE (DASHA > BHUKTI > ANTARA WITH HOUSE GROUPS)]',
-      label: 'Vimshottari DBA with KP House Significations',
+      tag: '[KP VIMSHOTTARI DBA TIMELINE — CURRENT/NEXT 24M PDs + COMPLETE CHRONOLOGICAL AD STREAM]',
+      label: 'Chronological ADs & Active/Upcoming PDs',
       body: [
         `Reference Date (Current Anchor): ${todayIso}`,
         `Full Mahadasha Timeline: ${mdOverviewLines.join(' | ')}`,
         '',
-        'Chronological DBA Periods Tagged With KP 4-Step Houses ([2,6,10,11]=Job/Earnings, [3,5,9,12]=Switch/Relocation, [5,8,12]=Strain/Exit):',
-        ...kpDbaLines
+        'ACTIVE & NEXT-24-MONTH CHRONOLOGICAL PRATYANTARAS (MD > AD > PD — DO NOT OMIT RUNNING OR NEXT CHRONOLOGICAL PDs):',
+        ...(kpChronoDba.activeAndNearTermPdLines.length > 0
+          ? kpChronoDba.activeAndNearTermPdLines
+          : ['- Evaluate chronological ADs below.']),
+        '',
+        `COMPLETE CHRONOLOGICAL AD STREAM (${kpChronoDba.fullChronologicalAdLines.length} ADs — NOTHING SKIPPED; Match against Career [2,6,10,11], Switch [3,5,9,10,12] vs Strain [5,8,12]):`,
+        ...kpChronoDba.fullChronologicalAdLines
       ].join('\n')
     },
     {
-      tag: '[KP TRANSIT AGREEMENT & CELESTIAL STAR-SUB TRIGGERS]',
-      label: 'KP Gochara Sign-Star-Sub Agreement & Celestial Star Windows',
+      tag: '[SELECTIVE KP TRANSIT CONFLUENCE (SIGN-STAR-SUB LOCKS — 36 MONTHS)]',
+      label: 'Filtered KP Gochara Sign-Star-Sub Locks',
       body: [
         `Horizon: ${todayIso} to +36 months.`,
         '',
-        'KP Transit Agreement Windows (Transiting Planets in Sign-Star-Sub of Active [2,6,10,11] & [3,5,9] Career Significators):',
+        'High-Confluence KP Career Transit Locks (Primary Sign+Star+Sub Agreement Only):',
         ...(kpCelestial.kpTransitAgreementLines.length > 0
-          ? kpCelestial.kpTransitAgreementLines.slice(0, 40)
-          : ['- Evaluate from Celestial Star windows below.']),
+          ? kpCelestial.kpTransitAgreementLines
+          : ['- No strict Primary Sign+Star+Sub career lock in next 36M; judge primarily by DBA + Ruling Planets.']),
         '',
-        'Celestial Nakshatra & Retrograde Career-Switch / Job-Placement Triggers:',
-        ...(kpCelestial.careerStarLines.length > 0
-          ? kpCelestial.careerStarLines.slice(0, 28)
-          : ['- See KP Transit Locks above.'])
+        'Filtered Jupiter/Saturn Star-Level Career Triggers:',
+        ...(kpFilteredCareerStarLines.length > 0
+          ? kpFilteredCareerStarLines.slice(0, 18)
+          : ['- See strict KP locks above.'])
       ].join('\n')
     }
   ];
@@ -1329,52 +1415,51 @@ export function buildCareerIntelligenceContext(params: {
   }
 
   const kpTaskBlock = [
-    `Task (KRISHNAMURTI PADDHATI — KP SYSTEM): Using strictly KP Cuspal Sub-Lords (6th, 10th, 11th, 2nd, 3rd, 5th, 9th, 12th CSLs), 4-Step ABCD House Significations (S1 Star Lord Occupancy > S2 Planet Occupancy > S3 Star Lord Ownership > S4 Planet Ownership, prioritizing Untenanted Significators & Rahu/Ketu Node Agents), Vimshottari DBA (Dasha-Bhukti-Antara), and KP Transit Sign-Star-Sub Agreement (${todayIso} → +36 months), deliver a complete KP Career Intelligence report covering:`,
+    `Task (STRICT KRISHNAMURTI PADDHATI — KP SYSTEM ONLY): Using strictly KP Cuspal Sub-Lords (6th, 10th, 11th, 2nd, 3rd, 5th, 9th, 12th CSLs), 4-Step ABCD House Significations (S1 Star Lord Occupancy > S2 Planet Occupancy > S3 Star Lord Ownership > S4 Planet Ownership, prioritizing Untenanted Significators & Rahu/Ketu Node Agents), KP Ruling Planets (RP), Optional KP Horary #1..249, Vimshottari DBA (MD > AD > PD), and Filtered KP Transit Sign-Star-Sub Locks (${todayIso} → +36 months), deliver a pure KP Career Intelligence report covering:`,
     ...(cleanCustomQ
-      ? [`0. PRIORITY — DIRECTLY ANSWER [USER CAREER QUESTION]: "${cleanCustomQ}" using KP CSL, DBA, and Transit Star-Sub rules.`]
+      ? [`0. PRIORITY — DIRECTLY ANSWER [USER CAREER QUESTION]: "${cleanCustomQ}" using KP CSL, DBA, RP/Horary, and Filtered Transit rules (split multi-topic questions into separate subheadings).`]
       : []),
-    `1. Complete KP Career Significators & Cuspal Sub-Lord Verdict (10th CSL=${kp10Csl}, 6th CSL=${kp6Csl}, 11th CSL=${kp11Csl}, 2nd CSL=${kp2Csl}): Does the native's chart promise Service [6-10-11], Self-Employment/Business [7-10-11], or Consultancy?`,
-    `2. Recommended Domains, Roles & Earnings Architecture: How money comes ([2, 6, 11] strongest significators) and Best Earning DBA Windows (MD > AD > PD).`,
-    `3. Career Change & Job-Switch DBA Periods across Life: Identify exact MD > AD > PD windows connecting [3, 5, 9, 10, 11, 12] (Upward Job Switch/Transfer) vs [5, 8, 12] (Job Loss/Break Risk).`,
-    `4. KP Transit & Celestial Job-Placement / Career-Switch Windows (${todayIso} → +36 months): Show exact dates where Jupiter (income/expansion) transiting career/10L-star or Retrograde provides a new job if unemployed, AND where Saturn's Gochara Star-Sub changes trigger an employed career switch.`,
-    `5. Networks ([11th CSL]), Work Travel Verdict ([3, 9, 12] CSL links), Career Side Effects ([6, 8, 12]), Career Peak DBA Window, and Worst Possible Time in Career.`,
-    `Rules: Use authentic KP rules ONLY (CSL > Star Lord > Sub-Lord, Untenanted preference, S1-S4 priority, DBA + Transit Sign-Star-Sub Lock). Mark every claim [Strong], [Medium], or [Weak].`
+    `1. KP Ephemeris Basis & Calibrated Career Promise (10th CSL=${kp10Csl}, 6th CSL=${kp6Csl}, 11th CSL=${kp11Csl}, 2nd CSL=${kp2Csl}): Service [6-10-11], Business/Partnership [7-10-11], or Independent Consultancy [2-6-10-11]. ZERO Parashara/Jaimini/D10 mixing.`,
+    `2. Roles, Income Mechanics & Best Earning DBA Windows (MD > AD > PD): Active/upcoming chronological PDs first, omit childhood/2100s narrative filler.`,
+    `3. Career Change & Job-Switch DBA Periods: Exact MD > AD > PD windows connecting [3, 5, 9, 10, 11, 12] (Upward Job Switch/Transfer) vs [5, 8, 12] (Job Loss/Break Risk).`,
+    `4. Ruling Planets (RP), Horary (if supplied) & Filtered KP Transit Locks (${todayIso} → +36 months) for Unemployed Placement vs Employed Switch.`,
+    `5. Networks ([11th CSL]), Work Travel ([3, 9, 12]), Career Peak & Watch-Out Corridors ([5, 8, 12]).`,
+    `Rules: Follow [KP CONFIDENCE CALIBRATION & MISSING-DATA RULE] strictly. Mark every claim [Strong], [Mixed], or [Weak].`
   ].join('\n');
 
   const kpOutputContractBlock = [
     'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON code fences, NO raw HTML tags like <br> or <b>). Leave blank lines around headings, lists, and tables.',
-    'Follow strictly KP (Krishnamurti Paddhati) methodology and address ALL sections below:',
+    'Follow strictly pure KP (Krishnamurti Paddhati) methodology and address ALL sections below:',
     '',
     ...(cleanCustomQ
       ? [
-          '### 0. KP Direct Answer to Your Specific Career Question',
-          `- Answer "${cleanCustomQ}" directly up front with KP CSLs, Significators, DBA dates, and Transit Star-Sub dates.`,
+          '### 0. KP Direct Answer to Your Specific Question',
+          `- Answer "${cleanCustomQ}" directly up front with KP CSLs, DBA dates, Ruling Planets/Horary, and Filtered KP Transit locks.`,
           ''
         ]
       : []),
-    '### 1. KP Career Significators, Cuspal Sub-Lords & Promise Verdict',
-    `- Evaluate \`10th CSL (${kp10Csl})\`, \`6th CSL (${kp6Csl})\`, \`11th CSL (${kp11Csl})\`, and \`2nd CSL (${kp2Csl})\`: do their Star Lords & Sub-Lords confirm \`[2, 6, 10, 11]\` (steady career & salary), \`[7, 10, 11]\` (independent/partnership), or \`[5, 8, 12]\` intermittent breaks?`,
-    '- Highlight Untenanted strong significators and Rahu/Ketu nodal agents.',
+    '### 1. KP Ephemeris Basis, Missing-Data Check & Career Promise Verdict',
+    '- State whether this uses **Placidus + KP New Ayanamsa** or **Equal-House Fallback (missing TOB/place)** and define `[Strong] / [Mixed] / [Weak]`.',
+    `- Evaluate \`10th CSL (${kp10Csl})\`, \`6th CSL (${kp6Csl})\`, \`11th CSL (${kp11Csl})\`, and \`2nd CSL (${kp2Csl})\` via 4-Step ABCD, prioritizing Untenanted planets and Rahu/Ketu nodal agents.`,
     '',
-    '### 2. Recommended Job, Profession & Income Mechanics in KP',
-    '- Identify exact career domains and how earnings come (salaried \`6-11\`, business/client \`7-10-11\`, speculative/commission \`5-11\`, foreign \`9-12-11\`) plus Best Earning DBA periods (\`MD > AD > PD\`).',
+    '### 2. Recommended Work Mode, Income Mechanics & Active/Upcoming Earning PDs',
+    '- Distinguish salaried (`6-10-11`), client/business (`7-10-11`), or foreign (`9-12-11`), starting with active & next-24M chronological PDs.',
     '',
-    '### 3. Periods of Career Change & Job Switches (KP DBA Analysis)',
-    '- Chronologically list exact \`MD > AD > PD\` periods where Dasha/Bhukti/Antara lords simultaneously activate \`[3, 5, 9, 10, 11, 12]\` (transfer/switch/upgrade) vs \`[5, 8, 12]\` (break/strain).',
+    '### 3. Career Change & Job Switches (Filtered Significators & DBA Windows)',
+    '- List key adult/active/upcoming `MD > AD > PD` switch windows (`[3, 5, 9, 10, 11, 12]` vs `[5, 8, 12]`), avoiding irrelevant childhood or 2100s timelines.',
     '',
-    '### 4. KP Transit Agreement & Celestial Job-Placement / Career-Switch Windows (' + todayIso + ' → +36 Months)',
-    '- Explain clearly: (a) **If Without a Job / Seeking Placement:** Jupiter Star-Sub transits & Retrograde phases linking with career/10L Nakshatra & \`[2, 6, 10, 11]\` significators; (b) **If Employed (Job Switch):** Saturn Gochara Star-Sub shifts triggering \`[3, 5, 9, 10]\` alongside active DBA.',
+    '### 4. Ruling Planets (RP), Optional Horary & Filtered KP Transit Locks (' + todayIso + ' → +36 Months)',
+    '- Use Ruling Planets' +
+      (horaryResult ? ` + Horary #${horaryResult.horaryNumber}` : '') +
+      ' and **Filtered KP Career Transit Locks** to distinguish job placement vs employed switch windows.',
     '',
-    '### 5. Network Ecosystem, Work Travel Verdict & Career Side Effects (KP)',
-    '- Judge 11th CSL networks, \`3-9-12\` work travel verdict, and \`6-8-12\` health/politics side effects.',
+    '### 5. Network Ecosystem, Work Travel Verdict, Career Peak & Watch-Out Corridors (KP)',
+    '- Judge 11th CSL networks, `3-9-12` work travel, Career Peak DBA, and Worst Watch-Out DBA (`[5, 8, 12]`).',
     '',
-    '### 6. Career Peak & Watch-Out / Worst Possible DBA Periods',
-    '- Pinpoint single Career Peak \`MD > AD > PD\` and Worst Career Time \`MD > AD > PD\` in KP.',
-    '',
-    '### 7. KP Career Evidence & Timing Tables',
-    '- **Table 1 — KP Cuspal Sub-Lord Matrix**: `| Cusp | Sign/Star/Sub-Lord | Sub-Lord Signifies (S1-S4) | Career Verdict | Confidence |`',
-    '- **Table 2 — KP DBA Career-Switch & Peak Schedule**: `| DBA Window (MD > AD > PD) | Houses Signified | Impact (Switch / Peak / Watch-Out) | Confidence |`',
-    '- **Table 3 — KP Transit Sign-Star-Sub Career-Move Schedule**: `| Transit Window | Graha & Motion | Sign-Star-Sub Hit | Placement vs. Switch Effect | Confidence |`'
+    '### 6. KP Career Evidence & Timing Tables',
+    '- **Table 1 — KP Cuspal Sub-Lord Matrix**: `| Cusp | Sign/Star/Sub-Lord | Strong (S1/S2/Unten) | All Signified Houses | Verdict ([Strong]/[Mixed]/[Weak]) |`',
+    '- **Table 2 — KP Active & Upcoming DBA Career Schedule**: `| DBA Window (MD > AD > PD) | Houses Signified | Impact (Switch / Peak / Watch-Out) | Confidence |`',
+    '- **Table 3 — Filtered KP Career Transit Locks**: `| Transit Window | Graha & Motion | SignL / StarL / SubL Lock | Placement vs. Switch Effect | Confidence |`'
   ].join('\n');
 
   const kpFullBlocks = [
@@ -1397,11 +1482,11 @@ export function buildCareerIntelligenceContext(params: {
 
   const systemInstruction = isKp
     ? [
-        'Role: Expert Krishnamurti Paddhati (KP System) Career & Timing Astrologer.',
+        'Role: Strict Krishnamurti Paddhati (KP System) Career, Horary & Event-Timing Astrologer.',
         'Strict KP Discipline:',
-        '1. Judge EVERY promise strictly via Cuspal Sub-Lords (6th, 10th, 11th, 2nd, 3rd, 5th, 9th, 12th CSLs) and 4-Step ABCD House Significations (S1 Star Lord Occ > S2 Planet Occ > S3 Star Lord Own > S4 Planet Own). Prioritize Untenanted planets and Rahu/Ketu nodal agency.',
-        '2. Time career switches, job placements, peaks, and dips strictly by DBA (Dasha > Bhukti > Antara) AND KP Transit Sign-Star-Sub Agreement.',
-        '3. Mark every claim explicitly as [Strong], [Medium], or [Weak], citing exact Cusps/Stars/Subs/DBAs from the prompt only.'
+        '1. Use PURE KP rules ONLY: Placidus Cuspal Sub-Lords, KP New Ayanamsa, 4-Step ABCD Significations (S1..S4), Untenanted priority, Rahu/Ketu nodal agents, Ruling Planets (RP), Optional KP Horary (1-249), DBA (MD > AD > PD), and Filtered KP Transit Locks. ZERO Parashara/Jaimini/D10/Shadbala/SAV mixing.',
+        '2. Follow exact confidence calibration ([Strong]/[Mixed]/[Weak]) and the Missing-Data Rule (flag Equal-House fallback if TOB/place missing).',
+        '3. Route multi-topic questions by their exact KP Bhavas without repeating prior reports.'
       ].join('\n')
     : [
         'Role: Classical Parashara, Jaimini & Gochara Vedic Career Strategist.',
@@ -1417,7 +1502,7 @@ export function buildCareerIntelligenceContext(params: {
     systemInstruction,
     scope: 'general_lifetime',
     scopeLabel: isKp
-      ? 'KP System Career Intelligence (Cuspal Sub-Lords, 4-Step Significators, DBA & KP Transits)'
+      ? 'Strict KP System Career Intelligence (Placidus/RP/Horary, Filtered Significators & DBA)'
       : 'Parashara & Jaimini Career Intelligence (D1..D30, Significators, Switch Periods & Celestial Gochara)',
     sectionSummary: selectedBlocks.map(b => ({
       tag: b.tag,
@@ -1438,6 +1523,8 @@ export function buildCareerIntelligenceContext(params: {
     evaluation,
     lifetimeEval,
     kpModel,
+    rulingPlanets,
+    horaryResult,
     anchors: {
       tenthSign,
       tenthLord,
@@ -1467,6 +1554,7 @@ export function buildCareerIntelligenceContext(params: {
       kp6Csl,
       kp11Csl,
       kpPromiseHeadline,
+      rulingPlanetsSummary: rulingPlanets.summaryLine,
       birthLine,
       missingBirthFields
     },
@@ -1517,8 +1605,17 @@ export function buildCareerFollowUpPrompt(params: {
   const coreBasePrompt = outIdx >= 0 ? basePrompt.slice(0, outIdx) : basePrompt;
 
   const extraBlocks: string[] = [
-    `[GENERATED ${systemLabel} CAREER REPORT — ${providerLabel.toUpperCase()}]\n${(priorReport.answerMarkdown || '').trim()}`
+    `[PRIOR ${systemLabel} CAREER REPORT — DO NOT REPEAT VERBATIM (${providerLabel.toUpperCase()})]\n${(priorReport.answerMarkdown || '').trim()}`
   ];
+
+  if (context.systemId === 'kp_system') {
+    if (context.rulingPlanets) {
+      extraBlocks.push(formatKpRulingPlanetsBlock(context.rulingPlanets));
+    }
+    if (context.horaryResult) {
+      extraBlocks.push(formatKpHoraryBlock(context.horaryResult));
+    }
+  }
 
   const priorFollowUps = Array.isArray(priorReport.followUps) ? priorReport.followUps : [];
   if (priorFollowUps.length > 0) {
@@ -1534,14 +1631,13 @@ export function buildCareerFollowUpPrompt(params: {
   const followUpOutputStructure =
     context.systemId === 'kp_system'
       ? [
-          'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Cite exact KP Cuspal Sub-Lords (10th/6th/11th/2nd CSL), 4-Step ABCD Significators, DBA (MD > AD > PD) dates, and KP Transit Sign-Star-Sub dates; tag claims `[Strong]`, `[Medium]`, or `[Weak]`.',
-          `The user is asking a targeted KP Career follow-up question building on the [GENERATED KP SYSTEM CAREER REPORT — ${providerLabel.toUpperCase()}] above.`,
-          '### 1. Direct Answer to Career Question (KP)',
-          '- Answer `[CAREER FOLLOW-UP QUESTION]` directly and practically upfront with exact DBA dates, job-placement vs switch verdict, or income trigger.',
-          '### 2. KP Cuspal Sub-Lords & 4-Step ABCD Mechanics',
-          '- Cite exact signified houses (`[2, 6, 10, 11]` steady income, `[3, 5, 9]` switch/transfer, `[5, 8, 12]` break), Untenanted strong significators, and Rahu/Ketu nodal agents.',
-          '### 3. KP Transit Sign-Star-Sub & Celestial Placement/Switch Windows',
-          '- Connect the answer to Jupiter Star-Sub / Retrograde placement triggers and Saturn Gochara shift locks from `[KP TRANSIT SIGN-STAR-SUB AGREEMENT]` above.'
+          'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Cite exact KP Cuspal Sub-Lords, 4-Step ABCD Significators, DBA (MD > AD > PD) dates, KP Ruling Planets, Horary # (if present), and Filtered KP Transit Locks; tag claims `[Strong]`, `[Mixed]`, or `[Weak]`. ZERO Parashara/D10/Jaimini rules.',
+          getKpFollowUpDomainRoutingRules(),
+          '### 1. Direct Answer to Each Question (Separate Subsection per Topic, [Strong]/[Mixed]/[Weak])',
+          '- Answer `[KP FOLLOW-UP QUESTION]` directly upfront without repeating prior reports.',
+          '### 2. KP Cuspal Sub-Lords, 4-Step ABCD & Active DBA / RP / Horary Proof',
+          '- Cite exact signified houses, Untenanted strong significators, Rahu/Ketu nodal agents, and active/upcoming `MD > AD > PD` dates.',
+          '### 3. Filtered KP Transit Confluence & Action Plan'
         ].join('\n')
       : [
           'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Cite exact classical rules, natal chart placements, Dasha MD > AD > PD windows, and Gochara windows from the data above; tag claims `[Strong]`, `[Medium]`, or `[Weak]`.',
@@ -1556,7 +1652,7 @@ export function buildCareerFollowUpPrompt(params: {
 
   extraBlocks.push(
     `[OUTPUT STRUCTURE]\n${followUpOutputStructure}`,
-    `[CAREER FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
+    `[KP FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
   );
 
   return {

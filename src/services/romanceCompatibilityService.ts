@@ -26,8 +26,18 @@ import {
 import {
   buildCelestialLoveStarTransitLines,
   buildKpChartModel,
+  buildKpChronologicalDbaSections,
+  buildKpHoraryChart,
+  computeKpRulingPlanets,
+  formatKpHoraryBlock,
   formatKpModelBlocks,
-  KpChartModel
+  formatKpRulingPlanetsBlock,
+  getKpConfidenceAndMissingRulesBlock,
+  getKpFollowUpDomainRoutingRules,
+  KpChartModel,
+  KpHoraryResult,
+  KpRulingPlanets,
+  selectFilteredKpSignificators
 } from './kpAstrologyEngine';
 
 export type RomanceCompatibilityProviderId = 'gemini_pro' | 'claude_fable';
@@ -78,6 +88,8 @@ export interface RomanceBirthOverrideInput {
   time?: string;
   place?: string;
   ayanamsa?: string;
+  horaryNumber?: number;
+  queryPlace?: string;
 }
 
 export interface RomanceKeyAnchors {
@@ -97,6 +109,7 @@ export interface RomanceKeyAnchors {
   kp5Csl: string;
   kp11Csl: string;
   kpLovePromiseHeadline: string;
+  rulingPlanetsSummary?: string;
   birthLine: string;
   missingBirthFields: string[];
 }
@@ -110,6 +123,8 @@ export interface RomanceCompatibilityComputedContext {
   evaluation: NatalDashaPromiseEvaluation;
   lifetimeEval: LifetimeNatalEvaluation;
   kpModel: KpChartModel;
+  rulingPlanets?: KpRulingPlanets;
+  horaryResult?: KpHoraryResult | null;
   anchors: RomanceKeyAnchors;
   promptResult: NatalDashaPromptResult;
 }
@@ -306,6 +321,10 @@ export function buildRomanceCompatibilityContext(params: {
   birthOverride?: RomanceBirthOverrideInput;
   systemId?: RomanceSystemId;
   customQuestion?: string;
+  horaryNumber?: number;
+  queryPlace?: string;
+  queryDateIso?: string;
+  queryTime24?: string;
 }): RomanceCompatibilityComputedContext {
   const {
     personId,
@@ -315,7 +334,11 @@ export function buildRomanceCompatibilityContext(params: {
     enrichment,
     birthOverride,
     systemId = 'parashara_jaimini',
-    customQuestion
+    customQuestion,
+    horaryNumber,
+    queryPlace,
+    queryDateIso,
+    queryTime24
   } = params;
 
   const { dashaTree, evaluation } = evaluateNatalDashaPromise({
@@ -334,8 +357,27 @@ export function buildRomanceCompatibilityContext(params: {
   const rawPlacements = placements as NatalPlacementRow[];
   const is001 = personId === '001ME' || isChartSignature001ME(lagnaIdx, moonIdx, rawPlacements);
 
-  // Build deterministic KP Cuspal Sub-Lord + 4-Step ABCD Model
-  const kpModel = buildKpChartModel(evaluation, rawPlacements);
+  // Build deterministic KP Placidus Cuspal Sub-Lord + 4-Step ABCD Model (or explicit fallback warning if TOB/city absent)
+  const kpModel = buildKpChartModel(evaluation, rawPlacements, {
+    kpSnapshot: enrichment?.kpSnapshot,
+    birthOverride,
+    profile: profile as any
+  });
+  const effectivePlace = (queryPlace || birthOverride?.queryPlace || birthOverride?.place || profile.place_of_birth || '').trim();
+  const effectiveHoraryNum = horaryNumber ?? birthOverride?.horaryNumber;
+  const rulingPlanets = computeKpRulingPlanets({
+    timestampIso: queryDateIso || todayIso,
+    queryTime24,
+    queryPlace: effectivePlace || undefined
+  });
+  const horaryResult = effectiveHoraryNum
+    ? buildKpHoraryChart({
+        horaryNumber: effectiveHoraryNum,
+        queryDateIso: queryDateIso || todayIso,
+        queryTime24,
+        queryPlace: effectivePlace || undefined
+      })
+    : null;
 
   // [D1]
   const d1RowsFiltered = rawPlacements.filter(r => !r.chart_type || r.chart_type === 'D1');
@@ -765,31 +807,69 @@ export function buildRomanceCompatibilityContext(params: {
   ];
 
   // =========================================================================
-  // BRANCH 2: KRISHNAMURTI PADDHATI (KP SYSTEM) LOVE & MARRIAGE PROMPT
+  // BRANCH 2: STRICT KRISHNAMURTI PADDHATI (KP SYSTEM) LOVE & MARRIAGE PROMPT
+  // Zero Parashara/Jaimini leakage (No Love Score, DK, UL, D7/D30, Syllables, or Regions)
   // =========================================================================
   const kpFormattedBlocks = formatKpModelBlocks(kpModel);
   const kp7Cusp = kpModel.cusps.find(c => c.cuspNumber === 7);
   const kp5Cusp = kpModel.cusps.find(c => c.cuspNumber === 5);
   const kp11Cusp = kpModel.cusps.find(c => c.cuspNumber === 11);
   const kp2Cusp = kpModel.cusps.find(c => c.cuspNumber === 2);
+  const kp4Cusp = kpModel.cusps.find(c => c.cuspNumber === 4);
   const kp7Csl = kp7Cusp?.subLord || 'N/A';
   const kp5Csl = kp5Cusp?.subLord || 'N/A';
   const kp11Csl = kp11Cusp?.subLord || 'N/A';
   const kp2Csl = kp2Cusp?.subLord || 'N/A';
+  const kp4Csl = kp4Cusp?.subLord || 'N/A';
 
-  const kpLoveSigs2711 = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'].filter(g => {
-    const hs = kpModel.planets[g]?.allSignifiedHouses || [];
-    return hs.includes(7) || hs.includes(2) || hs.includes(11);
+  const filteredMarriageSigs = selectFilteredKpSignificators({
+    kpModel,
+    primaryHouses: [2, 7],
+    supportiveHouses: [11, 5],
+    dominantAdverseHouses: [1, 6, 10, 12]
   });
 
-  const kpBlocks = [
+  const filteredPropertySigs = selectFilteredKpSignificators({
+    kpModel,
+    primaryHouses: [4, 11],
+    supportiveHouses: [12, 2],
+    dominantAdverseHouses: [3, 8, 10]
+  });
+
+  const kpChronoDba = buildKpChronologicalDbaSections({
+    kpModel,
+    lifetimeEval,
+    dashaTree,
+    todayIso,
+    nearTermMonths: 24
+  });
+
+  const primaryLoveSet = new Set(filteredMarriageSigs.primaryStrong);
+  const kpSlowSnapshotLines = ['Jupiter', 'Saturn', 'Rahu', 'Ketu', 'Venus'].map(g => {
+    const pos = getGrahaTransitPosition(g, todayDate, lagnaIdx, moonIdx);
+    const kpSub = kpModel.planets[pos.graha_pada_chara.nakshatra_lord]?.subLord || '-';
+    return `- ${g} NOW (${todayIso}): ${pos.transit_rashi_name.split(' ')[0]} | ${pos.graha_pada_chara.nakshatra_name} P${pos.graha_pada_chara.pada} (StarL: ${pos.graha_pada_chara.nakshatra_lord}, NatalKP-Sub:${kpSub}) | ${pos.is_retrograde ? 'Retrograde' : 'Direct'}`;
+  });
+
+  const kpFilteredSlowStarLines = celestialLoveScan.loveStarLines.filter(line =>
+    Array.from(primaryLoveSet).some(g => line.includes(`StarL: ${g}`))
+  );
+
+  const kpBlocks: Array<{ tag: string; label: string; body: string }> = [
     {
-      tag: '[PERSON & BIRTH METADATA]',
-      label: 'Birth & Lagna Anchors',
+      tag: '[PERSON & KP EPHEMERIS BASIS]',
+      label: 'Birth, Cusp System & KP Ayanamsa Basis',
       body: [
         birthLine,
-        `Lagna: ${evaluation.lagnaSign} (L1) | Janma Rashi: ${evaluation.moonSign} (M1) | Janma Star: ${evaluation.janmaStar} | Reference Date: ${todayIso}`
+        `Cusp Calculation Mode: ${kpModel.hasExactPlacidus ? 'Placidus Semi-Arc Cusps (1..12)' : 'Equal-House Fallback (Exact Birth Time/Place Missing)'}`,
+        `Ayanamsa: ${kpModel.ayanamsaLabel}`,
+        `KP Lagna: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL:${kpModel.lagnaInfo.starLord} / SubL:${kpModel.lagnaInfo.subLord}) | Janma Rashi: ${evaluation.moonSign} | Janma Star: ${evaluation.janmaStar} | Reference Date: ${todayIso}`
       ].join('\n')
+    },
+    {
+      tag: '[KP CONFIDENCE CALIBRATION & MISSING-DATA RULE]',
+      label: 'KP Calibration & Missing-Data Guardrail',
+      body: getKpConfidenceAndMissingRulesBlock(kpModel)
     },
     {
       tag: '[KP CUSPS, STAR/SUB-LORDS & 4-STEP ABCD SIGNIFICATORS]',
@@ -797,66 +877,88 @@ export function buildRomanceCompatibilityContext(params: {
       body: kpFormattedBlocks
     },
     {
-      tag: '[KP MARRIAGE & ROMANCE VERDICT SUMMARY]',
-      label: 'KP 7th/5th/11th CSL Summary',
+      tag: '[KP MARRIAGE & PROPERTY PROMISE SUMMARY (CALIBRATED CSLs & FILTERED SIGNIFICATORS)]',
+      label: 'KP Calibrated Marriage [2,7,11] & Property [4,11,12] Verdict',
       body: [
-        kpModel.lovePromiseNote,
-        `Primary [2, 7, 11] Marriage Significators in Chart: ${kpLoveSigs2711.join(', ') || 'See 4-Step Table'}`,
-        `5th CSL (Romance / Attraction): ${kp5Csl} | Signifies: [${kpModel.planets[kp5Csl]?.allSignifiedHouses.join(',') || '-'}]`,
-        `7th CSL (Spouse / Partnership): ${kp7Csl} | Signifies: [${kpModel.planets[kp7Csl]?.allSignifiedHouses.join(',') || '-'}]`,
-        `2nd CSL (Family Addition): ${kp2Csl} | Signifies: [${kpModel.planets[kp2Csl]?.allSignifiedHouses.join(',') || '-'}]`,
-        `11th CSL (Fulfillment / Harmony): ${kp11Csl} | Signifies: [${kpModel.planets[kp11Csl]?.allSignifiedHouses.join(',') || '-'}]`,
-        `Classical Anchor Comparison: 7L=${seventhLord} (${seventhLordSummary?.nakshatra || '-'} P${seventhLordSummary?.pada || 1}), DK=${dkPlanet} (${dkSummary?.nakshatra || '-'} P${dkSummary?.pada || 1}), Venus=${evaluation.planetsD1['Venus']?.signName || '-'}`
+        `Marriage Calibration Verdict: ${kpModel.lovePromiseNote}`,
+        `- Primary Strong [2, 7] Significators (S1/S2/Untenanted): ${filteredMarriageSigs.primaryStrong.join(', ') || 'None strictly clean'}`,
+        `- Secondary Supportive [5, 11] Significators: ${filteredMarriageSigs.secondaryAll.join(', ') || 'None'}`,
+        `- Excluded from Primary Marriage Filter (Dominant [1, 6, 10, 12] Negation): ${filteredMarriageSigs.excludedAsAdverse.join(', ') || 'None'}`,
+        `- 7th CSL (${kp7Csl}): Strong[${kpModel.planets[kp7Csl]?.strongSignifiedHouses.join(',') || '-'}] | All[${kpModel.planets[kp7Csl]?.allSignifiedHouses.join(',') || '-'}] | Rating: [${kpModel.lovePromiseVerdict.rating}]`,
+        `- 5th CSL (${kp5Csl}, Romance): Strong[${kpModel.planets[kp5Csl]?.strongSignifiedHouses.join(',') || '-'}] | All[${kpModel.planets[kp5Csl]?.allSignifiedHouses.join(',') || '-'}]`,
+        `- 2nd CSL (${kp2Csl}, Family): Strong[${kpModel.planets[kp2Csl]?.strongSignifiedHouses.join(',') || '-'}] | All[${kpModel.planets[kp2Csl]?.allSignifiedHouses.join(',') || '-'}]`,
+        `- 11th CSL (${kp11Csl}, Fulfillment): Strong[${kpModel.planets[kp11Csl]?.strongSignifiedHouses.join(',') || '-'}] | All[${kpModel.planets[kp11Csl]?.allSignifiedHouses.join(',') || '-'}]`,
+        '',
+        `Property Purchase Calibration (If Asked): ${kpModel.propertyPromiseNote}`,
+        `- Primary Strong [4, 11] Property Significators (+12 capital outlay): ${filteredPropertySigs.primaryStrong.join(', ') || 'None'} | 4th CSL (${kp4Csl}) -> All[${kpModel.planets[kp4Csl]?.allSignifiedHouses.join(',') || '-'}]`
       ].join('\n')
     },
     {
-      tag: '[VIMSHOTTARI DBA TIMELINE (DASHA > BHUKTI > ANTARA)]',
-      label: 'Vimshottari DBA Candidates',
+      tag: '[KP RULING PLANETS (RP)]',
+      label: 'KP Ruling Planets at Query Moment',
+      body: formatKpRulingPlanetsBlock(rulingPlanets)
+    },
+    ...(horaryResult
+      ? [
+          {
+            tag: `[KP HORARY #${horaryResult.horaryNumber} PRASNA CHART]`,
+            label: `KP Horary #${horaryResult.horaryNumber} Prasna Chart`,
+            body: formatKpHoraryBlock(horaryResult)
+          }
+        ]
+      : []),
+    {
+      tag: '[VIMSHOTTARI DBA TIMELINE — CURRENT/NEXT 24M PDs + COMPLETE CHRONOLOGICAL AD STREAM]',
+      label: 'Complete Chronological ADs & Active/Upcoming PDs',
       body: [
+        `Reference Date (Current Anchor): ${todayIso}`,
         `Full Mahadasha Timeline: ${mdOverviewLines.join(' | ')}`,
         '',
-        'Life-Wide Meeting & Marriage DBA Candidates (Cross-Reference with KP Significators of [2, 5, 7, 11] vs Negation [1, 6, 10, 12]):',
-        ...(fullTimelineMeetingCandidates.length > 0 ? fullTimelineMeetingCandidates : ['- Evaluate chronological MD > AD periods above with KP 4-Step ABCD table.']),
+        'ACTIVE & NEXT-24-MONTH CHRONOLOGICAL PRATYANTARAS (MD > AD > PD — DO NOT OMIT ANY RUNNING OR NEXT CHRONOLOGICAL PD):',
+        ...(kpChronoDba.activeAndNearTermPdLines.length > 0
+          ? kpChronoDba.activeAndNearTermPdLines
+          : ['- See complete AD timeline below.']),
         '',
-        'Near-Term Active & Upcoming AD > PD Periods (Next 3-Year Best Window Candidates):',
-        ...(nearTermLoveWindows.length > 0 ? nearTermLoveWindows : ['- Evaluate AD > PD periods from timeline above.'])
+        `COMPLETE CHRONOLOGICAL AD STREAM (${kpChronoDba.fullChronologicalAdLines.length} ADs — NOTHING SKIPPED; Match against Primary [${filteredMarriageSigs.primaryStrong.join(',')}] vs Negation [1,6,10,12]):`,
+        ...kpChronoDba.fullChronologicalAdLines
       ].join('\n')
     },
     {
-      tag: '[KP TRANSIT SIGN-STAR-SUB AGREEMENT & CELESTIAL LOVE GOCHARA (36 MONTHS)]',
-      label: 'KP Love Transits (Sign-Star-Sub)',
+      tag: '[SELECTIVE KP TRANSIT CONFLUENCE (SIGN-STAR-SUB LOCKS — 36 MONTHS)]',
+      label: 'Filtered KP Marriage Transits',
       body: [
-        `Current Celestial Snapshot (${todayIso}):`,
-        ...liveTransitSnapshotLines,
+        `Current Slow-Planet Snapshot (${todayIso}):`,
+        ...kpSlowSnapshotLines,
         '',
-        'KP Transit Sign-Star-Sub Agreement Locks on [2, 5, 7, 11]:',
+        `High-Confluence KP Marriage Transit Locks (Primary [${filteredMarriageSigs.primaryStrong.join(',')}] StarL + SubL Agreement):`,
         ...(celestialLoveScan.kpLoveTransitLines.length > 0
-          ? celestialLoveScan.kpLoveTransitLines.slice(0, 45)
-          : ['- Cross-check Jupiter/Saturn/Venus/7L slow Star-Sub transits below against [2, 5, 7, 11] Significators.']),
+          ? celestialLoveScan.kpLoveTransitLines
+          : ['- No strict Primary Sign+Star+Sub [2,7] lock found in next 36M; judge primarily by DBA + Ruling Planets.']),
         '',
-        'Slow & 7th-Lord Nakshatra-Level + Retrograde Love Transits (36M):',
-        ...celestialLoveScan.loveStarLines.slice(0, 45)
+        'Filtered Jupiter/Saturn/Venus Star-Level Windows Matching Primary [2,7] Significators:',
+        ...(kpFilteredSlowStarLines.length > 0
+          ? kpFilteredSlowStarLines.slice(0, 18)
+          : ['- Refer to strict KP locks above.'])
       ].join('\n')
     }
   ];
 
   if (cleanCustomQ) {
     kpBlocks.push({
-      tag: "[USER'S SPECIFIC KP LOVE / MARRIAGE QUESTION]",
-      label: 'Specific KP Love Question',
+      tag: "[USER'S SPECIFIC KP QUESTION]",
+      label: 'Specific KP Question',
       body: cleanCustomQ
     });
   }
 
   const kpTaskBlock = [
-    'Task: Using STRICT Krishnamurti Paddhati (KP System) astrology ONLY — Cuspal Sub-Lords (7th CSL, 5th CSL, 2nd CSL, 11th CSL, 6th/12th CSL), 4-Step ABCD Significations (S1 Star Lord Occ > S2 Planet Occ > S3 Star Lord Own > S4 Planet Own), Untenanted planet strength, Nodal agents (Rahu/Ketu), DBA (Dasha-Bhukti-Antara), and KP Transit Sign-Star-Sub Agreement — deliver a complete KP Love, Partner Profile, Regions/Indian States, Syllables, Meeting Timelines + Connection Longevity, and Best 3-Year Window report so the user can directly compare Parashara+Jaimini vs. KP System.',
-    'Longevity Mandate (MANDATORY FOR EVERY PREDICTION): For EACH AND EVERY KP DBA meeting window, explicitly state: (a) exact DBA dates, (b) how long the connection goes, and (c) whether it will be Long-Term or Short-Term (based on whether DBA lords link [2,7,11] vs [1,6,10,12] negation).',
-    'Strict KP Rules:',
-    '- 7th CSL signifies [2, 7, 11] (and 5th for love) -> Promises marriage / enduring union.',
-    '- 7th CSL signifies [1, 6, 10] (12th from 2, 7, 11) -> Delay, friction, or denial unless overridden by strong Untenanted benefic DBA.',
-    '- Dual / Love vs Arranged vs Second/Break -> judge via 5th CSL + 7th CSL + 11th CSL + 9th/12th linkages.',
-    '- Partner Direction / Indian States: Derive via Sign/Star/Sub of 7th CSL & 7th occupants/9th-12th links as probabilistic suggestions only (never state a specific name, age, or city as fact).',
-    '- Tag EVERY claim [Strong], [Medium], or [Weak].'
+    'Task: Using STRICT Krishnamurti Paddhati (KP System) astrology ONLY — Cuspal Sub-Lords, 4-Step ABCD Significations (S1 Star Lord Occ > S2 Planet Occ > S3 Star Lord Own > S4 Planet Own), Untenanted planet priority, Nodal agents (Rahu/Ketu), KP Ruling Planets (RP), Optional KP Horary #1..249, DBA (MD > AD > PD), and Filtered KP Transit Sign-Star-Sub Locks — deliver a disciplined KP Love & Relationship Timing report (and answer any multi-part user question such as Property Purchase `[4, 11, 12]` separately if asked).',
+    'STRICT KP PURITY & TIMELINE RULES:',
+    '1. ZERO MIXING OF SYSTEMS: Do NOT mention or rely on Parashara Love Score %, Shadashtaka, Darakaraka (DK), Upapada Lagna (UL), D7/D30/D2, name syllables, or Indian states/regions.',
+    '2. CONFIDENCE & MISSING-DATA RULE: Follow [KP CONFIDENCE CALIBRATION & MISSING-DATA RULE] strictly. If exact TOB/City is missing (Equal-House Fallback), state so explicitly upfront instead of pretending Placidus accuracy, and cap cusp verdicts at [Medium]/[Weak]. When 7th CSL shows [5, 6, 11, 12] without direct 2 or 7, classify promise as [Mixed], NEVER [Strong].',
+    '3. LONGEVITY & DBA PRECISION: Cite exact active and upcoming chronological PDs from [ACTIVE & NEXT-24-MONTH CHRONOLOGICAL PRATYANTARAS] and evaluate adult/active/upcoming DBA windows without wasting prose on childhood decades or speculative 2100s periods (yet remain faithful to the complete chronological AD stream without skipping any relevant AD if asked). For each key marriage/partnership window, explain duration/stability via DBA link to [2, 7, 11] vs [1, 6, 10, 12].',
+    '4. TOPIC SEPARATION: If [USER\'S SPECIFIC KP QUESTION] asks about multiple distinct matters (e.g., marriage AND buying a house, or an immediate Yes/No Horary timing question), answer each topic in its own separate subsection using its true KP houses (`4th CSL + [4,11,12]` for property purchase; RP + Horary for yes/no).',
+    '- Tag EVERY claim [Strong], [Mixed], or [Weak]. Never state a personal name, exact age, or specific city as fact.'
   ].join('\n');
 
   const kpOutputContractBlock = [
@@ -864,34 +966,31 @@ export function buildRomanceCompatibilityContext(params: {
     '',
     ...(cleanCustomQ
       ? [
-          '### 0. KP Direct Answer to Your Specific Love / Marriage Question',
-          `- Answer "${cleanCustomQ}" directly upfront with KP CSLs, Significators, DBA dates, and Transit Star-Sub dates.`,
+          '### 0. Direct KP Answer to Your Specific Question (Separate Subsection per Topic)',
+          `- Directly answer "${cleanCustomQ}". If multiple topics appear (such as marriage + house purchase, or immediate call/action via Horary & Ruling Planets), answer each topic under its own clear subheading.`,
           ''
         ]
       : []),
-    '### 1. KP Marriage & Love Promise Verdict (7th CSL, 5th CSL, 2nd CSL, 11th CSL)',
-    `- Evaluate \`7th CSL (${kp7Csl})\`, \`5th CSL (${kp5Csl})\`, \`2nd CSL (${kp2Csl})\`, and \`11th CSL (${kp11Csl})\` via 4-Step ABCD: Love-to-Marriage [5,7,11] vs Arranged/Family [2,7,11] vs Delay/Friction [1,6,10,12]. Highlight Untenanted planets and Rahu/Ketu nodal agency.`,
+    '### 1. Ephemeris Basis, Missing-Data Check & KP Marriage Promise Verdict (7th, 5th, 2nd & 11th CSLs)',
+    `- State clearly whether this chart uses true **Placidus + KP New Ayanamsa** or **Equal-House Fallback (missing TOB/place)**, then define \`[Strong] / [Mixed] / [Weak]\` upfront.`,
+    `- Evaluate \`7th CSL (${kp7Csl})\`, \`5th CSL (${kp5Csl})\`, \`2nd CSL (${kp2Csl})\`, and \`11th CSL (${kp11Csl})\` via 4-Step ABCD, prioritizing Untenanted significators and Rahu/Ketu nodal agents.`,
     '',
-    '### 2. KP Partner Direction, Possible Indian States / Regions, Appearance, Temperament & Background',
-    '- Derive probabilistic **Direction & Candidate Indian States / Cultural Regions** (sign elements + movable/fixed/dual nature of 7th CSL, its Star Lord, and 9th/12th links), plus Appearance, Temperament, and Family Background strictly via KP CSL & Star-Sub significations.',
+    '### 2. Filtered Primary vs. Excluded Marriage Significators & Relationship Nature (Strict KP)',
+    `- Contrast **Primary Strong [2, 7] Significators** (\`${filteredMarriageSigs.primaryStrong.join(', ') || 'None'}\`) against **Excluded Negation-Heavy Planets [1, 6, 10, 12]** (\`${filteredMarriageSigs.excludedAsAdverse.join(', ') || 'None'}\`) — never treat all 9 planets equally.`,
+    '- Infer partner traits & meeting context strictly from KP 7th/5th CSLs, their Star Lords, and Bhava linkages (`3/9/12` travel, `6/10` workplace, `5/11` social circles).',
     '',
-    '### 3. Possible Name Syllables (KP 7th CSL, 7th CSL Star Lord, and 7L/DK Nakshatra Anchors)',
-    '- Derive candidate Vedic phonetic syllables from `7th CSL`, `7th CSL\'s Star Lord`, and classical `7L/DK` Nakshatra & Pada without inventing any specific personal name.',
+    '### 3. Active & Near-Term Chronological DBA + Relevant Adult Marriage Windows (MD > AD > PD)',
+    '- Present the current running `MD > AD > PD` and next chronological PDs from `' + todayIso + '` (2026–2028) first, followed by key adult/upcoming marriage/partnership `MD > AD > PD` windows — giving stability/longevity verdict (`Enduring [2,7,11]` vs `Break-Prone [1,6,10,12]`). Omit childhood periods and speculative 2100s timelines.',
     '',
-    '### 4. How & Where You Meet in KP + Complete Life DBA Meeting Timelines (Long-Term vs. Short-Term)',
-    '- Explain how you meet via 7th CSL\'s signified houses (`3/9/12` travel, `6/10` workplace, `5/11` social/friends, `2/4` family).',
-    '- Walk chronologically through ALL life-wide `MD > AD > PD` DBA windows activating `[2, 5, 7, 11]` and explicitly state for EACH: exact dates, meeting context, how long it lasts, and **Long-Term vs. Short-Term** verdict (`[2,7,11]` continuity vs `[1,6,10,12]` break).',
+    '### 4. Ruling Planets (RP), Optional Horary & Filtered KP Transit Locks (' + todayIso + ' → +36 Months)',
+    '- Apply **[KP RULING PLANETS (RP)]**' +
+      (horaryResult ? ` and **[KP HORARY #${horaryResult.horaryNumber}]**` : '') +
+      ' alongside the filtered **High-Confluence KP Marriage Transit Locks** to pinpoint genuine agreement windows.',
     '',
-    '### 5. KP Transit Agreement & Celestial Partner-Placement / Shift Windows (' + todayIso + ' → +36 Months)',
-    '- Identify: (a) **If Seeking Partner / Marriage:** Jupiter Star-Sub transits & Retrograde phases agreeing with KP `[2, 7, 11]` significators; (b) **Relationship Shifts / Commitment Tests:** Saturn Star-Sub shifts over 7th/UL/KP significators.',
-    '',
-    '### 6. Best 3-Year KP Window with DBA + Transit Lock (Plus Longevity Verdict)',
-    '- Identify the single strongest 3-year `MD > AD > PD` + KP Transit window relative to `' + todayIso + '`, connection duration, and Long-Term vs Short-Term verdict.',
-    '',
-    '### 7. KP Romance Evidence & Timing Tables',
-    '- **Table 1 — KP Cuspal Sub-Lord Marriage Matrix**: `| Cusp | Sign/Star/Sub-Lord | Sub-Lord Signifies (S1-S4) | Love/Marriage Verdict | Confidence |`',
-    '- **Table 2 — KP DBA Meeting & Longevity Schedule**: `| DBA Window (MD > AD > PD) | Houses Signified | Meeting Dynamic | How Long Connection Goes | Long-Term vs. Short-Term | Confidence |`',
-    '- **Table 3 — KP Transit Sign-Star-Sub Love Schedule**: `| Transit Window | Graha & Motion | Sign-Star-Sub Hit | Partner Placement vs. Shift Effect | Confidence |`'
+    '### 5. KP Evidence & DBA Timing Tables',
+    '- **Table 1 — KP Cuspal Sub-Lord Matrix**: `| Cusp | Sign/Star/Sub-Lord | Strong (S1/S2/Unten) | All Signified Houses | Rating ([Strong]/[Mixed]/[Weak]) |`',
+    '- **Table 2 — Active & Upcoming KP DBA Relationship Schedule**: `| DBA Window (MD > AD > PD) | Houses Signified | Stability / Longevity Verdict | Confidence |`',
+    '- **Table 3 — Selective KP Marriage Transit Locks**: `| Transit Window | Graha & Motion | SignL / StarL / SubL Lock | Agreement with Active DBA & RP | Confidence |`'
   ].join('\n');
 
   const kpFullBlocks = [
@@ -914,11 +1013,11 @@ export function buildRomanceCompatibilityContext(params: {
 
   const systemInstruction = isKp
     ? [
-        'Role: Expert Krishnamurti Paddhati (KP System) Relationship, Partner Profile & Timing Astrologer.',
+        'Role: Strict Krishnamurti Paddhati (KP System) Relationship, Horary & Event-Timing Astrologer.',
         'Strict KP Discipline:',
-        '1. Judge EVERY promise strictly via Cuspal Sub-Lords (7th, 5th, 2nd, 11th, 6th, 12th CSLs) and 4-Step ABCD House Significations (S1 Star Lord Occ > S2 Planet Occ > S3 Star Lord Own > S4 Planet Own). Prioritize Untenanted planets and Rahu/Ketu nodal agency.',
-        '2. Time meeting windows, longevity (Long-Term vs Short-Term), and partner placement/shift triggers strictly by DBA (Dasha > Bhukti > Antara) AND KP Transit Sign-Star-Sub Agreement.',
-        '3. Mark every claim explicitly as [Strong], [Medium], or [Weak], citing exact Cusps/Stars/Subs/DBAs from the prompt only. Never state a name, exact age, or specific birthplace/city as fact.'
+        '1. Use PURE KP methodology ONLY: Placidus Cuspal Sub-Lords, KP New Ayanamsa, 4-Step ABCD Significations (S1..S4), Untenanted priority, Rahu/Ketu nodal agents, Ruling Planets (RP), Optional KP Horary (1-249), Vimshottari DBA (MD > AD > PD), and Filtered KP Transit Agreement. ZERO Parashara/Jaimini rules (no Love Score, no DK, no UL, no D7/D30, no name syllables, no state/region guessing).',
+        '2. Follow exact confidence calibration ([Strong]/[Mixed]/[Weak]) and the Missing-Data Rule (state missing TOB/city clearly if Equal-House Fallback is active; never overstate Mixed promises like [5,6,11,12] without 2/7 as Strong).',
+        '3. If a question spans multiple domains (e.g., marriage AND property purchase 4th CSL [4,11,12]), answer each topic separately. Focus on adult/active/upcoming DBA windows without repeating earlier answers.'
       ].join('\n')
     : [
         'Role: Classical Parashara, Jaimini & Gochara Vedic Relationship Astrologer.',
@@ -936,7 +1035,7 @@ export function buildRomanceCompatibilityContext(params: {
     systemInstruction,
     scope: 'general_lifetime',
     scopeLabel: isKp
-      ? 'KP System Love & Marriage Compatibility (Cuspal Sub-Lords, 4-Step Significators, DBA & KP Transits)'
+      ? 'Strict KP System Love & Marriage (Placidus/RP/Horary, Filtered Significators & DBA)'
       : 'Parashara & Jaimini Romance Compatibility, Partner Profile, Longevity & Celestial Gochara',
     sectionSummary: selectedBlocks.map(b => ({
       tag: b.tag,
@@ -957,6 +1056,8 @@ export function buildRomanceCompatibilityContext(params: {
     evaluation,
     lifetimeEval,
     kpModel,
+    rulingPlanets,
+    horaryResult,
     anchors: {
       seventhSign,
       seventhLord,
@@ -974,6 +1075,7 @@ export function buildRomanceCompatibilityContext(params: {
       kp5Csl,
       kp11Csl,
       kpLovePromiseHeadline: kpModel.lovePromiseNote,
+      rulingPlanetsSummary: rulingPlanets.summaryLine,
       birthLine,
       missingBirthFields
     },
@@ -1024,8 +1126,17 @@ export function buildRomanceFollowUpPrompt(params: {
   const coreBasePrompt = outIdx >= 0 ? basePrompt.slice(0, outIdx) : basePrompt;
 
   const extraBlocks: string[] = [
-    `[GENERATED ${systemLabel} LOVE REPORT — ${providerLabel.toUpperCase()}]\n${(priorReport.answerMarkdown || '').trim()}`
+    `[PRIOR ${systemLabel} LOVE REPORT — DO NOT REPEAT VERBATIM (${providerLabel.toUpperCase()})]\n${(priorReport.answerMarkdown || '').trim()}`
   ];
+
+  if (context.systemId === 'kp_system') {
+    if (context.rulingPlanets) {
+      extraBlocks.push(formatKpRulingPlanetsBlock(context.rulingPlanets));
+    }
+    if (context.horaryResult) {
+      extraBlocks.push(formatKpHoraryBlock(context.horaryResult));
+    }
+  }
 
   const priorFollowUps = Array.isArray(priorReport.followUps) ? priorReport.followUps : [];
   if (priorFollowUps.length > 0) {
@@ -1041,14 +1152,13 @@ export function buildRomanceFollowUpPrompt(params: {
   const followUpOutputStructure =
     context.systemId === 'kp_system'
       ? [
-          'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Cite exact KP Cuspal Sub-Lords (7th/5th/2nd/11th CSL), 4-Step ABCD Significators, DBA windows, and KP Transit Sign-Star-Sub dates; tag claims `[Strong]`, `[Medium]`, or `[Weak]`. Never invent a specific personal name, exact age, or specific city as fact.',
-          `The user is asking a targeted KP Love/Marriage follow-up question building on the [GENERATED KP SYSTEM LOVE REPORT — ${providerLabel.toUpperCase()}] above.`,
-          '### 1. Direct Answer to Love / Marriage Question (KP)',
-          '- Answer `[LOVE FOLLOW-UP QUESTION]` directly upfront with exact DBA dates, longevity verdict (Long-Term vs Short-Term), or regional/trait probabilities.',
-          '### 2. KP Cuspal Sub-Lords & 4-Step ABCD Reasoning',
-          '- Show exact house significations `[2, 5, 7, 11]` vs `[1, 6, 10, 12]` and Untenanted / Nodal mechanics.',
-          '### 3. KP Transit Sign-Star-Sub & Gochara Triggers',
-          '- Tie the answer to exact Jupiter/Saturn/Venus Star-Sub triggers from above.'
+          'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Cite exact KP Cuspal Sub-Lords, 4-Step ABCD Significators, DBA (MD > AD > PD) dates, KP Ruling Planets, Horary # (if present), and Filtered KP Transit Locks; tag claims `[Strong]`, `[Mixed]`, or `[Weak]`. ZERO Parashara/Jaimini rules.',
+          getKpFollowUpDomainRoutingRules(),
+          '### 1. Direct Answer to Each Question (Separate Subsection per Topic, [Strong]/[Mixed]/[Weak])',
+          '- Answer `[KP FOLLOW-UP QUESTION]` directly and concisely without repeating earlier reports. Split distinct subjects (e.g., marriage vs house purchase vs immediate Horary yes/no) into separate clear subheadings.',
+          '### 2. KP Cuspal Sub-Lords, 4-Step ABCD & Active DBA / RP / Horary Proof',
+          '- Support with exact CSLs, Star-Lord S1/S3 chains, Untenanted strength, and current/upcoming `MD > AD > PD` dates.',
+          '### 3. Filtered KP Transit Confluence & Action Summary'
         ].join('\n')
       : [
           'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Cite exact classical rules, natal chart placements, Dasha MD > AD > PD windows, and Celestial Gochara triggers from the data above; tag claims `[Strong]`, `[Medium]`, or `[Weak]`. Never invent a specific personal name, exact age, or specific city as fact.',
@@ -1063,7 +1173,7 @@ export function buildRomanceFollowUpPrompt(params: {
 
   extraBlocks.push(
     `[OUTPUT STRUCTURE]\n${followUpOutputStructure}`,
-    `[LOVE FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
+    `[KP FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
   );
 
   return {

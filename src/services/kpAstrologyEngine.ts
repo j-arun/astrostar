@@ -4,6 +4,15 @@ import {
   toCanonicalNakshatraName
 } from '../data/transitEphemeris';
 import {
+  computeKpEphemerisSnapshotFromBirth,
+  RASHI_NAMES_V1
+} from '../natal_v1/ephemerisEngine';
+import {
+  matchOfflineCity,
+  resolvePlaceOffline
+} from '../natal_v1/citiesTzData';
+import type { KpEphemerisSnapshotV1, ResolvedPlaceLocation } from '../natal_v1/types';
+import {
   cleanNatalPlanetName,
   cleanNatalSignName,
   LifetimeNatalEvaluation,
@@ -109,18 +118,102 @@ export interface KpPlanetSignification {
   nodeAgentNote?: string;
 }
 
+export interface KpCslPromiseVerdict {
+  cuspNumber: number;
+  subLord: string;
+  starLord: string;
+  subSubLord: string;
+  allHouses: number[];
+  strongHouses: number[];
+  untenanted: boolean;
+  rating: 'Strong' | 'Mixed' | 'Weak';
+  reason: string;
+}
+
 export interface KpChartModel {
   lagnaInfo: KpStarSubInfo;
+  cuspSystem: 'placidus' | 'equal_fallback_missing_tob';
+  ayanamsaLabel: string;
+  hasExactPlacidus: boolean;
+  missingBirthDataWarning?: string;
   cuspBasisNote: string;
   cusps: KpCuspInfo[];
   planets: Record<string, KpPlanetSignification>;
+  careerPromiseVerdict: KpCslPromiseVerdict;
+  lovePromiseVerdict: KpCslPromiseVerdict;
+  propertyPromiseVerdict: KpCslPromiseVerdict;
   careerPromiseNote: string;
   careerSwitchNote: string;
   lovePromiseNote: string;
+  propertyPromiseNote: string;
   significatorsByHouse: Record<number, {
     strong: string[];
     all: string[];
   }>;
+}
+
+export interface KpBuildOptions {
+  kpSnapshot?: KpEphemerisSnapshotV1;
+  birthOverride?: {
+    date?: string;
+    time?: string;
+    place?: string;
+    ayanamsa?: string;
+  };
+  profile?: {
+    date_of_birth?: string;
+    place_of_birth?: string;
+    time_of_birth?: string;
+    tob?: string;
+  };
+}
+
+export interface KpRulingPlanets {
+  timestampIso: string;
+  localTimeDisplay: string;
+  placeLabel: string;
+  hasExactPlace: boolean;
+  lagnaSignLord: string;
+  lagnaStarLord: string;
+  lagnaSubLord: string;
+  moonSignLord: string;
+  moonStarLord: string;
+  moonSubLord: string;
+  dayLord: string;
+  lagnaLonStr: string;
+  moonLonStr: string;
+  combinedUniqueOrdered: string[];
+  summaryLine: string;
+}
+
+export interface KpHorarySlot {
+  number: number;
+  signIndex: number;
+  signName: string;
+  startLon: number;
+  endLon: number;
+  startDegStr: string;
+  signLord: string;
+  starLord: string;
+  subLord: string;
+}
+
+export interface KpHoraryResult {
+  horaryNumber: number;
+  slot: KpHorarySlot;
+  queryTimestampIso: string;
+  queryPlaceLabel: string;
+  hasExactQueryPlace: boolean;
+  horaryModel: KpChartModel;
+  horaryDashaBalanceText: string;
+  horaryCurrentDba: {
+    mdLord: string;
+    adLord: string;
+    pdLord: string;
+    mdEndIso: string;
+    adEndIso: string;
+    pdEndIso: string;
+  };
 }
 
 export function normalize360(deg: number): number {
@@ -230,33 +323,150 @@ function getAspectTargetsSigns(planetName: string, signIdx: number): number[] {
   return offsets.map(o => ((signIdx + o - 2) % 12) + 1);
 }
 
-/**
- * Builds an authentic KP Astrology Model (Cuspal Sub-Lords 1..12, Planet Star/Sub/Sub-Sub,
- * Untenanted status, and 4-Step ABCD House Significators) from the natal chart evaluation.
- */
-export function buildKpChartModel(
-  evaluation: NatalDashaPromiseEvaluation,
-  rawPlacements: NatalPlacementRow[]
-): KpChartModel {
-  const d1Rows = rawPlacements.filter(r => !r.chart_type || r.chart_type === 'D1');
-  const lagnaRow = d1Rows.find(r => cleanNatalPlanetName(r.body_name) === 'Lagna');
-  const lagnaSignIdx = evaluation.lagnaIdx;
-  const lagnaDegFloat = parseDegreeSputaToFloat(lagnaRow?.degree_sputa) ?? 15.0;
-  const lagnaLon = normalize360((lagnaSignIdx - 1) * 30 + lagnaDegFloat);
-  const lagnaInfo = computeKpStarSubFromLongitude(lagnaLon);
+function parseFlexibleDateIso(raw?: string): string | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    const y = Number(m[3]);
+    // Treat >12 first token as DD/MM/YYYY, otherwise MM/DD/YYYY or DD/MM/YYYY
+    const month = a > 12 ? b : a;
+    const day = a > 12 ? a : b;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
 
-  const cuspBasisNote = lagnaRow?.degree_sputa
-    ? `KP Cusps (1..12) anchored to Lagna ${lagnaInfo.signName} ${lagnaInfo.degInSignStr} (${lagnaInfo.nakshatra} Star / ${lagnaInfo.subLord} Sub; Equal Bhava cusp progression).`
-    : `KP Cusps (1..12) anchored to Lagna ${lagnaInfo.signName} midpoint 15°00' (exact birth time missing -> Equal Bhava fallback).`;
+function parseFlexibleTime24(raw?: string): string | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  if (!m) return null;
+  let hh = Number(m[1]);
+  const mm = Number(m[2]);
+  const ss = Number(m[3] || '0');
+  const ap = (m[4] || '').toUpperCase();
+  if (ap === 'PM' && hh < 12) hh += 12;
+  if (ap === 'AM' && hh === 12) hh = 0;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
 
-  // Compute cusp longitudes 1..12
-  const cuspInfosRaw: KpStarSubInfo[] = [];
-  for (let c = 1; c <= 12; c++) {
-    const cuspLon = normalize360(lagnaLon + (c - 1) * 30);
-    cuspInfosRaw.push(computeKpStarSubFromLongitude(cuspLon));
+function isLonInArcKp(lon: number, cuspStart: number, nextCuspStart: number): boolean {
+  const l = normalize360(lon);
+  const s = normalize360(cuspStart);
+  const e = normalize360(nextCuspStart);
+  if (s <= e) return l >= s && l < e;
+  return l >= s || l < e;
+}
+
+function resolveBirthLocationSafe(placeStr: string, dob: string, tob: string): ResolvedPlaceLocation | null {
+  const clean = String(placeStr || '').trim();
+  if (!clean) return null;
+  try {
+    return resolvePlaceOffline({ place: clean, dob, tob });
+  } catch {
+    const matched = matchOfflineCity(clean);
+    if (matched) {
+      try {
+        return resolvePlaceOffline({ place: matched.city, dob, tob });
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+export function evaluateKpCslPromise(params: {
+  cusps: KpCuspInfo[];
+  planets: Record<string, KpPlanetSignification>;
+  cuspNumber: number;
+  requiredPrimary: number[];
+  supportive: number[];
+  adverse: number[];
+  domainLabel: string;
+}): KpCslPromiseVerdict {
+  const { cusps, planets, cuspNumber, requiredPrimary, supportive, adverse, domainLabel } = params;
+  const cusp = cusps[cuspNumber - 1];
+  const subLord = cusp?.subLord || 'Moon';
+  const subPlanet = planets[subLord];
+  const allHouses = subPlanet?.allSignifiedHouses || [];
+  const strongHouses = subPlanet?.strongSignifiedHouses || [];
+  const starLord = subPlanet?.starLord || cusp?.starLord || 'Moon';
+  const starOcc = subPlanet?.step1StarLordOccupies || [];
+  const starOwn = subPlanet?.step3StarLordOwns || [];
+  const slHouses = new Set([...starOcc, ...starOwn]);
+
+  const primaryAll = requiredPrimary.filter(h => allHouses.includes(h));
+  const primaryStrong = requiredPrimary.filter(h => strongHouses.includes(h) || slHouses.has(h));
+  const suppHits = supportive.filter(h => allHouses.includes(h));
+  const advStrong = adverse.filter(h => strongHouses.includes(h) || slHouses.has(h));
+  const advAll = adverse.filter(h => allHouses.includes(h));
+
+  let rating: 'Strong' | 'Mixed' | 'Weak' = 'Mixed';
+  let reason = '';
+
+  if (primaryAll.length === 0 && suppHits.length === 0) {
+    rating = 'Weak';
+    reason = `${cuspNumber}th CSL ${subLord} shows zero primary [${requiredPrimary.join(',')}] or supportive [${supportive.join(',')}] links; dominated by [${advAll.join(',') || allHouses.join(',') || '-'}]`;
+  } else if (primaryAll.length === 0) {
+    rating = 'Mixed';
+    reason = `${cuspNumber}th CSL ${subLord} shows [${allHouses.join(',')}] with NO direct primary [${requiredPrimary.join(',')}] link (only secondary [${suppHits.join(',')}] mixed with [${advAll.join(',') || '-'}]) -> Mixed/Conditional, NOT Strong`;
+  } else if (primaryStrong.length > 0 && advStrong.length === 0 && suppHits.includes(11)) {
+    rating = 'Strong';
+    reason = `${cuspNumber}th CSL ${subLord} (Star ${starLord}) strongly delivers primary [${primaryStrong.join(',')}] + fulfillment [11] without strong [${adverse.join(',')}] negation`;
+  } else if (advStrong.length > primaryStrong.length || advAll.length > primaryAll.length + 1) {
+    rating = 'Mixed';
+    reason = `${cuspNumber}th CSL ${subLord} links primary [${primaryAll.join(',')}] alongside heavy opposition [${advAll.join(',')}] -> Mixed (${domainLabel} possible with effort/delay)`;
+  } else {
+    rating = primaryStrong.length > 0 ? 'Strong' : 'Mixed';
+    reason = `${cuspNumber}th CSL ${subLord} links [${allHouses.join(',')}] (Primary [${primaryAll.join(',')}] / Risk [${advAll.join(',') || '-'}])`;
   }
 
-  // Resolve exact sidereal longitudes for all 9 grahas
+  return {
+    cuspNumber,
+    subLord,
+    starLord,
+    subSubLord: cusp?.subSubLord || subLord,
+    allHouses,
+    strongHouses,
+    untenanted: Boolean(subPlanet?.untenanted),
+    rating,
+    reason
+  };
+}
+
+/**
+ * Builds a KP Model from raw Placidus (or fallback) cusp longitudes & sidereal planet longitudes.
+ */
+function assembleKpChartModel(params: {
+  cuspsSiderealLon: number[];
+  planetLongitudes: Record<string, { siderealLon: number; isRetro: boolean }>;
+  cuspSystem: 'placidus' | 'equal_fallback_missing_tob';
+  ayanamsaLabel: string;
+  hasExactPlacidus: boolean;
+  missingBirthDataWarning?: string;
+  cuspBasisNote: string;
+}): KpChartModel {
+  const {
+    cuspsSiderealLon,
+    planetLongitudes,
+    cuspSystem,
+    ayanamsaLabel,
+    hasExactPlacidus,
+    missingBirthDataWarning,
+    cuspBasisNote
+  } = params;
+
+  const cuspInfosRaw: KpStarSubInfo[] = cuspsSiderealLon.map(lon => computeKpStarSubFromLongitude(lon));
+  const lagnaInfo = cuspInfosRaw[0];
+
   const planetRawInfo: Record<string, KpStarSubInfo> = {};
   const planetBhava: Record<string, number> = {};
   const planetOwnedCusps: Record<string, number[]> = {};
@@ -272,23 +482,25 @@ export function buildKpChartModel(
   });
 
   const determineBhavaForLon = (lon: number): number => {
-    const rel = normalize360(lon - lagnaLon);
+    for (let i = 0; i < 12; i++) {
+      const curr = cuspsSiderealLon[i];
+      const next = cuspsSiderealLon[(i + 1) % 12];
+      if (isLonInArcKp(lon, curr, next)) {
+        return i + 1;
+      }
+    }
+    const rel = normalize360(lon - cuspsSiderealLon[0]);
     return Math.min(12, Math.max(1, Math.floor(rel / 30) + 1));
   };
 
   for (const g of ALL_GRAHAS) {
-    const sum = evaluation.planetsD1[g];
-    const row = d1Rows.find(r => cleanNatalPlanetName(r.body_name) === g);
-    const sName = sum?.signName || cleanNatalSignName(row?.rashi_name || '') || 'Aries';
-    const sIdx = SIGN_NAMES_EN.indexOf(sName) + 1 || 1;
-    const degFloat = parseDegreeSputaToFloat(row?.degree_sputa || sum?.degStr) ?? 15.0;
-    const pLon = normalize360((sIdx - 1) * 30 + degFloat);
+    const pData = planetLongitudes[g];
+    const pLon = normalize360(pData?.siderealLon ?? 0);
     const kpInfo = computeKpStarSubFromLongitude(pLon);
     planetRawInfo[g] = kpInfo;
     planetBhava[g] = determineBhavaForLon(pLon);
   }
 
-  // Tenanted vs Untenanted: collect which planets occupy each planet's Nakshatra
   const starOccupants: Record<string, string[]> = {};
   for (const g of ALL_GRAHAS) starOccupants[g] = [];
   for (const g of ALL_GRAHAS) {
@@ -296,7 +508,6 @@ export function buildKpChartModel(
     if (starOccupants[sl]) starOccupants[sl].push(g);
   }
 
-  // Build Cusp objects with occupants
   const cusps: KpCuspInfo[] = cuspInfosRaw.map((ci, idx) => {
     const cuspNo = idx + 1;
     const occ = ALL_GRAHAS.filter(g => planetBhava[g] === cuspNo);
@@ -307,7 +518,6 @@ export function buildKpChartModel(
     };
   });
 
-  // Compute KP 4-Step ABCD House Significations per Graha
   const planets: Record<string, KpPlanetSignification> = {};
   const significatorsByHouse: Record<number, { strong: string[]; all: string[] }> = {};
   for (let h = 1; h <= 12; h++) {
@@ -316,8 +526,7 @@ export function buildKpChartModel(
 
   for (const g of ALL_GRAHAS) {
     const info = planetRawInfo[g];
-    const pSum = evaluation.planetsD1[g];
-    const isRetro = Boolean(pSum?.isRetro);
+    const isRetro = Boolean(planetLongitudes[g]?.isRetro);
     const occBhava = planetBhava[g];
     const ownBhavas = planetOwnedCusps[g] || [];
     const sl = info.starLord;
@@ -325,7 +534,6 @@ export function buildKpChartModel(
     const slOwn = planetOwnedCusps[sl] || [];
     const untenanted = (starOccupants[g] || []).length === 0;
 
-    // Nodes (Rahu/Ketu) act as agents for Conjunct planets, Star Lord, Aspecting planets, & Sign Lord
     let nodeAgentNote: string | undefined;
     const extraNodeHouses = new Set<number>();
     if (g === 'Rahu' || g === 'Ketu') {
@@ -385,18 +593,45 @@ export function buildKpChartModel(
     for (const h of strongSignifiedHouses) significatorsByHouse[h].strong.push(g);
   }
 
-  // Helper to evaluate Cuspal Sub-Lord house group connections
   const summarizeCsl = (cuspNo: number, supportive: number[], adverse: number[]): string => {
     const cusp = cusps[cuspNo - 1];
     const subPlanet = planets[cusp.subLord];
     const sigs = subPlanet?.allSignifiedHouses || [];
     const posHits = supportive.filter(h => sigs.includes(h));
     const negHits = adverse.filter(h => sigs.includes(h));
-    return `${cuspNo}th CSL=${cusp.subLord} (Star=${subPlanet?.starLord}, Sub=${subPlanet?.subLord}, Signifies [${sigs.join(',')}] -> +[${posHits.join(',') || '-'}] / Risk[${negHits.join(',') || '-'}])`;
+    return `${cuspNo}th CSL=${cusp.subLord} (Star=${subPlanet?.starLord}, Sub=${subPlanet?.subLord}, Strong[${subPlanet?.strongSignifiedHouses.join(',') || '-'}] / All[${sigs.join(',')}] -> +[${posHits.join(',') || '-'}] / Risk[${negHits.join(',') || '-'}])`;
   };
 
+  const careerPromiseVerdict = evaluateKpCslPromise({
+    cusps,
+    planets,
+    cuspNumber: 10,
+    requiredPrimary: [10, 6],
+    supportive: [2, 11],
+    adverse: [5, 8, 12],
+    domainLabel: 'Career'
+  });
+  const lovePromiseVerdict = evaluateKpCslPromise({
+    cusps,
+    planets,
+    cuspNumber: 7,
+    requiredPrimary: [2, 7],
+    supportive: [5, 11],
+    adverse: [1, 6, 10, 12],
+    domainLabel: 'Marriage'
+  });
+  const propertyPromiseVerdict = evaluateKpCslPromise({
+    cusps,
+    planets,
+    cuspNumber: 4,
+    requiredPrimary: [4, 11],
+    supportive: [12, 2],
+    adverse: [3, 8, 10],
+    domainLabel: 'Property Purchase'
+  });
+
   const careerPromiseNote = [
-    summarizeCsl(10, [2, 6, 10, 11], [5, 8, 12]),
+    `10th CSL Verdict [${careerPromiseVerdict.rating}]: ${careerPromiseVerdict.reason}`,
     summarizeCsl(6, [2, 6, 10, 11], [5, 8, 12]),
     summarizeCsl(11, [2, 6, 10, 11], [8, 12])
   ].join(' | ');
@@ -408,21 +643,577 @@ export function buildKpChartModel(
   ].join(' | ');
 
   const lovePromiseNote = [
-    summarizeCsl(7, [2, 5, 7, 11], [1, 6, 10, 12]),
+    `7th CSL Verdict [${lovePromiseVerdict.rating}]: ${lovePromiseVerdict.reason}`,
     summarizeCsl(5, [2, 5, 7, 11], [1, 4, 6, 10]),
     summarizeCsl(11, [2, 5, 7, 11], [6, 10, 12])
   ].join(' | ');
 
+  const propertyPromiseNote = [
+    `4th CSL Verdict [${propertyPromiseVerdict.rating}]: ${propertyPromiseVerdict.reason}`,
+    summarizeCsl(11, [4, 11, 12], [3, 8, 10]),
+    summarizeCsl(12, [4, 11, 12], [3, 8])
+  ].join(' | ');
+
   return {
     lagnaInfo,
+    cuspSystem,
+    ayanamsaLabel,
+    hasExactPlacidus,
+    missingBirthDataWarning,
     cuspBasisNote,
     cusps,
     planets,
+    careerPromiseVerdict,
+    lovePromiseVerdict,
+    propertyPromiseVerdict,
     careerPromiseNote,
     careerSwitchNote,
     lovePromiseNote,
+    propertyPromiseNote,
     significatorsByHouse
   };
+}
+
+/**
+ * Builds an authentic KP Astrology Model (Placidus Cuspal Sub-Lords 1..12 + KP New Ayanamsa
+ * whenever birth coords/TOB or PII-free kpSnapshot exist; otherwise flags Equal-House fallback transparently).
+ */
+export function buildKpChartModel(
+  evaluation: NatalDashaPromiseEvaluation,
+  rawPlacements: NatalPlacementRow[],
+  options?: KpBuildOptions
+): KpChartModel {
+  // 1. Check if caller supplied explicit Birth Override (or stored profile DOB/TOB/Place) with valid time & place
+  const birthDate = parseFlexibleDateIso(options?.birthOverride?.date || options?.profile?.date_of_birth || evaluation.profile?.date_of_birth);
+  const birthTime = parseFlexibleTime24(
+    options?.birthOverride?.time || options?.profile?.time_of_birth || options?.profile?.tob || (evaluation.profile as any)?.time_of_birth || (evaluation.profile as any)?.tob
+  );
+  const birthPlaceRaw = (options?.birthOverride?.place || options?.profile?.place_of_birth || evaluation.profile?.place_of_birth || '').trim();
+
+  if (birthDate && birthTime && birthPlaceRaw) {
+    const resolvedLoc = resolveBirthLocationSafe(birthPlaceRaw, birthDate, birthTime);
+    if (resolvedLoc) {
+      const snap = computeKpEphemerisSnapshotFromBirth({
+        dob: birthDate,
+        tob: birthTime,
+        location: resolvedLoc,
+        nodeMode: 'mean'
+      });
+      const planetLongitudes: Record<string, { siderealLon: number; isRetro: boolean }> = {};
+      for (const g of ALL_GRAHAS) {
+        planetLongitudes[g] = {
+          siderealLon: snap.planets[g]?.siderealLon ?? 0,
+          isRetro: Boolean(snap.planets[g]?.isRetrograde)
+        };
+      }
+      const ascInfo = computeKpStarSubFromLongitude(snap.lagnaLon);
+      return assembleKpChartModel({
+        cuspsSiderealLon: snap.cuspsSiderealLon,
+        planetLongitudes,
+        cuspSystem: 'placidus',
+        ayanamsaLabel: `KP (Krishnamurti New) ${snap.ayanamsaStr}`,
+        hasExactPlacidus: true,
+        cuspBasisNote: `Authentic Placidus Cusps (1..12) with KP New Ayanamsa (${snap.ayanamsaStr}) computed for ${resolvedLoc.matchedCity} (${resolvedLoc.lat.toFixed(2)}, ${resolvedLoc.lon.toFixed(2)}) — Lagna ${ascInfo.signName} ${ascInfo.degInSignStr} (${ascInfo.nakshatra} / ${ascInfo.subLord} Sub).`
+      });
+    }
+  }
+
+  // 2. Next, use server-computed PII-free KP Snapshot (e.g., NV1-* profiles via natalV1Adapter)
+  if (options?.kpSnapshot && Array.isArray(options.kpSnapshot.cuspsSiderealLon) && options.kpSnapshot.cuspsSiderealLon.length === 12) {
+    const snap = options.kpSnapshot;
+    const planetLongitudes: Record<string, { siderealLon: number; isRetro: boolean }> = {};
+    for (const g of ALL_GRAHAS) {
+      planetLongitudes[g] = {
+        siderealLon: snap.planets[g]?.siderealLon ?? 0,
+        isRetro: Boolean(snap.planets[g]?.isRetrograde)
+      };
+    }
+    const ascInfo = computeKpStarSubFromLongitude(snap.cuspsSiderealLon[0]);
+    return assembleKpChartModel({
+      cuspsSiderealLon: snap.cuspsSiderealLon,
+      planetLongitudes,
+      cuspSystem: 'placidus',
+      ayanamsaLabel: `KP (Krishnamurti New) ${snap.ayanamsaStr}`,
+      hasExactPlacidus: true,
+      cuspBasisNote: `Authentic Placidus Cusps (1..12) with KP New Ayanamsa (${snap.ayanamsaStr}, PII-Free Profile Engine) — Lagna ${ascInfo.signName} ${ascInfo.degInSignStr} (${ascInfo.nakshatra} / ${ascInfo.subLord} Sub).`
+    });
+  }
+
+  // 3. Fallback when exact TOB/City coordinates are missing (e.g., 001ME without TOB override)
+  const d1Rows = rawPlacements.filter(r => !r.chart_type || r.chart_type === 'D1');
+  const lagnaRow = d1Rows.find(r => cleanNatalPlanetName(r.body_name) === 'Lagna');
+  const lagnaSignIdx = evaluation.lagnaIdx;
+  const lagnaDegFloat = parseDegreeSputaToFloat(lagnaRow?.degree_sputa) ?? 15.0;
+  const lagnaLon = normalize360((lagnaSignIdx - 1) * 30 + lagnaDegFloat);
+  const cuspsSiderealLon: number[] = [];
+  for (let c = 1; c <= 12; c++) {
+    cuspsSiderealLon.push(normalize360(lagnaLon + (c - 1) * 30));
+  }
+
+  const planetLongitudes: Record<string, { siderealLon: number; isRetro: boolean }> = {};
+  for (const g of ALL_GRAHAS) {
+    const sum = evaluation.planetsD1[g];
+    const row = d1Rows.find(r => cleanNatalPlanetName(r.body_name) === g);
+    const sName = sum?.signName || cleanNatalSignName(row?.rashi_name || '') || 'Aries';
+    const sIdx = SIGN_NAMES_EN.indexOf(sName) + 1 || 1;
+    const degFloat = parseDegreeSputaToFloat(row?.degree_sputa || sum?.degStr) ?? 15.0;
+    planetLongitudes[g] = {
+      siderealLon: normalize360((sIdx - 1) * 30 + degFloat),
+      isRetro: Boolean(sum?.isRetro)
+    };
+  }
+
+  const lagnaInfo = computeKpStarSubFromLongitude(lagnaLon);
+  const missingMsg =
+    'Exact Birth Time & City coordinates were NOT supplied for this profile — falling back to Equal Bhava cusps on stored Lahiri coordinates. Enter Exact Time & Birth City (or use an NV1 profile) for true KP Placidus Cusps + KP New Ayanamsa.';
+
+  return assembleKpChartModel({
+    cuspsSiderealLon,
+    planetLongitudes,
+    cuspSystem: 'equal_fallback_missing_tob',
+    ayanamsaLabel: 'Lahiri (Stored Chart Fallback — KP New Ayanamsa needs TOB & City)',
+    hasExactPlacidus: false,
+    missingBirthDataWarning: missingMsg,
+    cuspBasisNote: `WARNING [Equal-House Fallback]: Lagna ${lagnaInfo.signName} ${lagnaInfo.degInSignStr}. ${missingMsg}`
+  });
+}
+
+// ============================================================================
+// KP HORARY (1-249) TABLE, HORARY CHART ENGINE & RULING PLANETS (RP)
+// ============================================================================
+
+export const KP_HORARY_249_TABLE: KpHorarySlot[] = (() => {
+  const slots: KpHorarySlot[] = [];
+  const NAK_SPAN = 40 / 3;
+  let num = 1;
+  for (let nakIdx = 0; nakIdx < 27; nakIdx++) {
+    const nakStart = nakIdx * NAK_SPAN;
+    const starStartIdx = nakIdx % 9;
+    const starLord = VIMSHOTTARI_ORDER[starStartIdx];
+    let acc = 0;
+    for (let s = 0; s < 9; s++) {
+      const subLord = VIMSHOTTARI_ORDER[(starStartIdx + s) % 9];
+      const span = (VIMSHOTTARI_YEARS[subLord] / 120) * NAK_SPAN;
+      const segStart = nakStart + acc;
+      const segEnd = nakStart + acc + span;
+      acc += span;
+
+      const startSign = Math.floor((segStart + 1e-9) / 30) + 1;
+      const endSign = Math.floor((segEnd - 1e-9) / 30) + 1;
+      if (startSign !== endSign) {
+        const boundary = startSign * 30;
+        slots.push({
+          number: num++,
+          signIndex: startSign,
+          signName: SIGN_NAMES_EN[startSign - 1],
+          startLon: parseFloat(segStart.toFixed(6)),
+          endLon: parseFloat(boundary.toFixed(6)),
+          startDegStr: formatDegMin(segStart - (startSign - 1) * 30),
+          signLord: SIGN_PRIMARY_LORD[startSign],
+          starLord,
+          subLord
+        });
+        slots.push({
+          number: num++,
+          signIndex: endSign,
+          signName: SIGN_NAMES_EN[endSign - 1],
+          startLon: parseFloat(boundary.toFixed(6)),
+          endLon: parseFloat(segEnd.toFixed(6)),
+          startDegStr: formatDegMin(boundary - (endSign - 1) * 30),
+          signLord: SIGN_PRIMARY_LORD[endSign],
+          starLord,
+          subLord
+        });
+      } else {
+        slots.push({
+          number: num++,
+          signIndex: startSign,
+          signName: SIGN_NAMES_EN[startSign - 1],
+          startLon: parseFloat(segStart.toFixed(6)),
+          endLon: parseFloat(segEnd.toFixed(6)),
+          startDegStr: formatDegMin(segStart - (startSign - 1) * 30),
+          signLord: SIGN_PRIMARY_LORD[startSign],
+          starLord,
+          subLord
+        });
+      }
+    }
+  }
+  return slots;
+})();
+
+export function computeKpRulingPlanets(params?: {
+  timestampIso?: string;
+  queryTime24?: string;
+  queryPlace?: string;
+}): KpRulingPlanets {
+  const now = new Date();
+  const cleanDate = parseFlexibleDateIso(params?.timestampIso?.slice(0, 10)) || now.toISOString().slice(0, 10);
+  const cleanPlace = (params?.queryPlace || '').trim();
+  const hasExactPlace = Boolean(cleanPlace);
+  const resolvedPlaceInput = cleanPlace || 'Chennai';
+
+  let cleanTime = parseFlexibleTime24(params?.queryTime24);
+  if (!cleanTime) {
+    // Derive local clock time in resolved city timezone if possible
+    const locProbe = resolveBirthLocationSafe(resolvedPlaceInput, cleanDate, '12:00:00');
+    const offsetMin = locProbe?.utcOffsetMin ?? 330;
+    const localMs = now.getTime() + offsetMin * 60000;
+    const localDt = new Date(localMs);
+    const localDateStr = localDt.toISOString().slice(0, 10);
+    const localTimeStr = localDt.toISOString().slice(11, 19);
+    const loc = resolveBirthLocationSafe(resolvedPlaceInput, localDateStr, localTimeStr)!;
+    const snap = computeKpEphemerisSnapshotFromBirth({
+      dob: localDateStr,
+      tob: localTimeStr,
+      location: loc,
+      nodeMode: 'mean'
+    });
+    const lagnaKp = computeKpStarSubFromLongitude(snap.lagnaLon);
+    const moonKp = computeKpStarSubFromLongitude(snap.planets['Moon'].siderealLon);
+    const ordered = Array.from(
+      new Set([
+        lagnaKp.subLord,
+        lagnaKp.starLord,
+        lagnaKp.signLord,
+        moonKp.subLord,
+        moonKp.starLord,
+        moonKp.signLord,
+        snap.varaLord
+      ])
+    );
+    return {
+      timestampIso: `${localDateStr} ${localTimeStr}`,
+      localTimeDisplay: `${localDateStr} ${localTimeStr} (${loc.utcOffsetLabel})`,
+      placeLabel: hasExactPlace ? `${loc.matchedCity}, ${loc.country}` : `${loc.matchedCity} (Default Query City — Moon & Day Lord are global; supply Query City for local Lagna RP)`,
+      hasExactPlace,
+      lagnaSignLord: lagnaKp.signLord,
+      lagnaStarLord: lagnaKp.starLord,
+      lagnaSubLord: lagnaKp.subLord,
+      moonSignLord: moonKp.signLord,
+      moonStarLord: moonKp.starLord,
+      moonSubLord: moonKp.subLord,
+      dayLord: snap.varaLord,
+      lagnaLonStr: `${lagnaKp.signName} ${lagnaKp.degInSignStr}`,
+      moonLonStr: `${moonKp.signName} ${moonKp.degInSignStr}`,
+      combinedUniqueOrdered: ordered,
+      summaryLine: `RP [${ordered.join(', ')}] | Lagna(${lagnaKp.signLord}/${lagnaKp.starLord}/${lagnaKp.subLord}) · Moon(${moonKp.signLord}/${moonKp.starLord}/${moonKp.subLord}) · Day(${snap.varaLord})`
+    };
+  }
+
+  const loc = resolveBirthLocationSafe(resolvedPlaceInput, cleanDate, cleanTime) ||
+    resolvePlaceOffline({ place: 'Chennai', dob: cleanDate, tob: cleanTime });
+  const snap = computeKpEphemerisSnapshotFromBirth({
+    dob: cleanDate,
+    tob: cleanTime,
+    location: loc,
+    nodeMode: 'mean'
+  });
+  const lagnaKp = computeKpStarSubFromLongitude(snap.lagnaLon);
+  const moonKp = computeKpStarSubFromLongitude(snap.planets['Moon'].siderealLon);
+  const ordered = Array.from(
+    new Set([
+      lagnaKp.subLord,
+      lagnaKp.starLord,
+      lagnaKp.signLord,
+      moonKp.subLord,
+      moonKp.starLord,
+      moonKp.signLord,
+      snap.varaLord
+    ])
+  );
+  return {
+    timestampIso: `${cleanDate} ${cleanTime}`,
+    localTimeDisplay: `${cleanDate} ${cleanTime} (${loc.utcOffsetLabel})`,
+    placeLabel: hasExactPlace ? `${loc.matchedCity}, ${loc.country}` : `${loc.matchedCity} (Default Query City — Moon & Day Lord global)`,
+    hasExactPlace,
+    lagnaSignLord: lagnaKp.signLord,
+    lagnaStarLord: lagnaKp.starLord,
+    lagnaSubLord: lagnaKp.subLord,
+    moonSignLord: moonKp.signLord,
+    moonStarLord: moonKp.starLord,
+    moonSubLord: moonKp.subLord,
+    dayLord: snap.varaLord,
+    lagnaLonStr: `${lagnaKp.signName} ${lagnaKp.degInSignStr}`,
+    moonLonStr: `${moonKp.signName} ${moonKp.degInSignStr}`,
+    combinedUniqueOrdered: ordered,
+    summaryLine: `RP [${ordered.join(', ')}] | Lagna(${lagnaKp.signLord}/${lagnaKp.starLord}/${lagnaKp.subLord}) · Moon(${moonKp.signLord}/${moonKp.starLord}/${moonKp.subLord}) · Day(${snap.varaLord})`
+  };
+}
+
+export function buildKpHoraryChart(params: {
+  horaryNumber: number;
+  queryDateIso?: string;
+  queryTime24?: string;
+  queryPlace?: string;
+}): KpHoraryResult | null {
+  const n = Math.floor(Number(params.horaryNumber));
+  if (!Number.isFinite(n) || n < 1 || n > 249) return null;
+  const slot = KP_HORARY_249_TABLE[n - 1];
+  if (!slot) return null;
+
+  const cleanPlace = (params.queryPlace || '').trim();
+  const hasExactQueryPlace = Boolean(cleanPlace);
+  const placeToUse = cleanPlace || 'Chennai';
+
+  const now = new Date();
+  const dateSeed = parseFlexibleDateIso(params.queryDateIso) || now.toISOString().slice(0, 10);
+  const explicitTime = parseFlexibleTime24(params.queryTime24);
+  const locProbe = resolveBirthLocationSafe(placeToUse, dateSeed, explicitTime || '12:00:00') ||
+    resolvePlaceOffline({ place: 'Chennai', dob: dateSeed, tob: '12:00:00' });
+
+  let qDate = dateSeed;
+  let qTime = explicitTime;
+  if (!qTime) {
+    const localDt = new Date(now.getTime() + locProbe.utcOffsetMin * 60000);
+    qDate = localDt.toISOString().slice(0, 10);
+    qTime = localDt.toISOString().slice(11, 19);
+  }
+  const loc = resolveBirthLocationSafe(placeToUse, qDate, qTime) || locProbe;
+
+  const snap = computeKpEphemerisSnapshotFromBirth({
+    dob: qDate,
+    tob: qTime,
+    location: loc,
+    nodeMode: 'mean',
+    overrideSiderealAscendantDeg: slot.startLon
+  });
+
+  const planetLongitudes: Record<string, { siderealLon: number; isRetro: boolean }> = {};
+  for (const g of ALL_GRAHAS) {
+    planetLongitudes[g] = {
+      siderealLon: snap.planets[g]?.siderealLon ?? 0,
+      isRetro: Boolean(snap.planets[g]?.isRetrograde)
+    };
+  }
+
+  const horaryModel = assembleKpChartModel({
+    cuspsSiderealLon: snap.cuspsSiderealLon,
+    planetLongitudes,
+    cuspSystem: 'placidus',
+    ayanamsaLabel: `KP (Krishnamurti New) ${snap.ayanamsaStr}`,
+    hasExactPlacidus: true,
+    cuspBasisNote: `KP Horary #${n} (${slot.signName} ${slot.startDegStr} | SignL:${slot.signLord} StarL:${slot.starLord} SubL:${slot.subLord}) with Placidus Cusps at ${loc.matchedCity} (${qDate} ${qTime}).`
+  });
+
+  // Compute Horary Moon Vimshottari Dasha Balance & Current MD/AD/PD at query date
+  const moonLon = snap.planets['Moon'].siderealLon;
+  const NAK_SPAN = 40 / 3;
+  const nakIdx = Math.min(26, Math.floor(moonLon / NAK_SPAN));
+  const offsetInNak = moonLon - nakIdx * NAK_SPAN;
+  const remFrac = Math.max(0.0001, 1 - offsetInNak / NAK_SPAN);
+  const startIdx = nakIdx % 9;
+  const mdLord = VIMSHOTTARI_ORDER[startIdx];
+  const mdYears = VIMSHOTTARI_YEARS[mdLord];
+  const remYearsFloat = remFrac * mdYears;
+  const balY = Math.floor(remYearsFloat);
+  const remMFloat = (remYearsFloat - balY) * 12;
+  const balM = Math.floor(remMFloat);
+  const balD = Math.round((remMFloat - balM) * 30.4375);
+
+  const elapsedMs = (1 - remFrac) * mdYears * 365.25 * 86400000;
+  const mdOriginMs = Date.parse(`${qDate}T12:00:00Z`) - elapsedMs;
+  const mdTotalMs = mdYears * 365.25 * 86400000;
+  const mdEndIso = new Date(mdOriginMs + mdTotalMs).toISOString().slice(0, 10);
+
+  let adCursorMs = mdOriginMs;
+  let currentAd = mdLord;
+  let adEndIso = mdEndIso;
+  let currentPd = mdLord;
+  let pdEndIso = mdEndIso;
+  const nowMs = Date.parse(`${qDate}T12:00:00Z`);
+
+  for (let i = 0; i < 9; i++) {
+    const adLord = VIMSHOTTARI_ORDER[(startIdx + i) % 9];
+    const adDur = mdTotalMs * (VIMSHOTTARI_YEARS[adLord] / 120);
+    const adEnd = adCursorMs + adDur;
+    if (nowMs <= adEnd || i === 8) {
+      currentAd = adLord;
+      adEndIso = new Date(adEnd).toISOString().slice(0, 10);
+      const adStartIdx = VIMSHOTTARI_ORDER.indexOf(adLord);
+      let pdCursorMs = adCursorMs;
+      for (let j = 0; j < 9; j++) {
+        const pdLord = VIMSHOTTARI_ORDER[(adStartIdx + j) % 9];
+        const pdDur = adDur * (VIMSHOTTARI_YEARS[pdLord] / 120);
+        const pdEnd = pdCursorMs + pdDur;
+        if (nowMs <= pdEnd || j === 8) {
+          currentPd = pdLord;
+          pdEndIso = new Date(pdEnd).toISOString().slice(0, 10);
+          break;
+        }
+        pdCursorMs = pdEnd;
+      }
+      break;
+    }
+    adCursorMs = adEnd;
+  }
+
+  return {
+    horaryNumber: n,
+    slot,
+    queryTimestampIso: `${qDate} ${qTime} (${loc.utcOffsetLabel})`,
+    queryPlaceLabel: hasExactQueryPlace ? `${loc.matchedCity}, ${loc.country}` : `${loc.matchedCity} (Default Query City)`,
+    hasExactQueryPlace,
+    horaryModel,
+    horaryDashaBalanceText: `${mdLord} Balance: ${balY}y ${balM}m ${balD}d`,
+    horaryCurrentDba: {
+      mdLord,
+      adLord: currentAd,
+      pdLord: currentPd,
+      mdEndIso,
+      adEndIso,
+      pdEndIso
+    }
+  };
+}
+
+export function formatKpHoraryBlock(horary: KpHoraryResult): string {
+  return [
+    `[KP HORARY #${horary.horaryNumber} PRASNA CHART — PLACIDUS + KP NEW AYANAMSA]`,
+    `Horary #${horary.horaryNumber} Seed Lagna: ${horary.slot.signName} ${horary.slot.startDegStr} (SignL:${horary.slot.signLord} / StarL:${horary.slot.starLord} / SubL:${horary.slot.subLord})`,
+    `Query Moment & Place: ${horary.queryTimestampIso} | ${horary.queryPlaceLabel}`,
+    `Horary Moon Vimshottari DBA at Query: ${horary.horaryDashaBalanceText} | Running: ${horary.horaryCurrentDba.mdLord} MD (ends ${horary.horaryCurrentDba.mdEndIso}) > ${horary.horaryCurrentDba.adLord} AD (ends ${horary.horaryCurrentDba.adEndIso}) > ${horary.horaryCurrentDba.pdLord} PD (ends ${horary.horaryCurrentDba.pdEndIso})`,
+    '',
+    formatKpModelBlocks(horary.horaryModel)
+  ].join('\n');
+}
+
+export function formatKpRulingPlanetsBlock(rp: KpRulingPlanets): string {
+  return [
+    `[KP RULING PLANETS (RP) AT QUERY MOMENT]`,
+    `Reference Moment: ${rp.localTimeDisplay} | Place: ${rp.placeLabel}`,
+    `- Ascendant (Lagna ${rp.lagnaLonStr}): SignL=${rp.lagnaSignLord} | StarL=${rp.lagnaStarLord} | SubL=${rp.lagnaSubLord}`,
+    `- Moon (${rp.moonLonStr}): SignL=${rp.moonSignLord} | StarL=${rp.moonStarLord} | SubL=${rp.moonSubLord}`,
+    `- Day Lord (Vara): ${rp.dayLord}`,
+    `- Ordered Unique Ruling Planets (Strongest First): ${rp.combinedUniqueOrdered.join(' > ')}`
+  ].join('\n');
+}
+
+/**
+ * Returns Primary (Strong S1/S2/Untenanted) and Secondary KP significators for target houses,
+ * preventing all 9 planets from flooding marriage/career/transit filters.
+ */
+export function selectFilteredKpSignificators(params: {
+  kpModel: KpChartModel;
+  primaryHouses: number[];
+  supportiveHouses?: number[];
+  dominantAdverseHouses?: number[];
+}): {
+  primaryStrong: string[];
+  secondaryAll: string[];
+  excludedAsAdverse: string[];
+} {
+  const { kpModel, primaryHouses, supportiveHouses = [], dominantAdverseHouses = [] } = params;
+  const primaryStrong: string[] = [];
+  const secondaryAll: string[] = [];
+  const excludedAsAdverse: string[] = [];
+
+  for (const g of ALL_GRAHAS) {
+    const p = kpModel.planets[g];
+    if (!p) continue;
+    const strongHitPrimary = primaryHouses.some(h => p.strongSignifiedHouses.includes(h) || p.step1StarLordOccupies.includes(h));
+    const strongHitSupp = supportiveHouses.some(h => p.strongSignifiedHouses.includes(h));
+    const anyHitTarget = [...primaryHouses, ...supportiveHouses].some(h => p.allSignifiedHouses.includes(h));
+    const strongAdvCount = dominantAdverseHouses.filter(h => p.strongSignifiedHouses.includes(h)).length;
+    const hasPrimaryAny = primaryHouses.some(h => p.allSignifiedHouses.includes(h));
+
+    if (!anyHitTarget) continue;
+
+    if (!hasPrimaryAny && strongAdvCount >= 2 && !p.untenanted) {
+      excludedAsAdverse.push(g);
+      continue;
+    }
+
+    if (strongHitPrimary || (p.untenanted && hasPrimaryAny)) {
+      primaryStrong.push(g);
+    } else if (strongHitSupp || hasPrimaryAny) {
+      secondaryAll.push(g);
+    }
+  }
+
+  return { primaryStrong, secondaryAll, excludedAsAdverse };
+}
+
+/**
+ * Builds both:
+ * 1) Full chronological MD > AD stream (NEVER dropping historical ADs like Ketu MD > Moon AD)
+ * 2) Active & next-24-month chronological MD > AD > PD stream (NEVER hiding running/upcoming PDs like Mercury PD -> Ketu PD)
+ */
+export function buildKpChronologicalDbaSections(params: {
+  kpModel: KpChartModel;
+  lifetimeEval: LifetimeNatalEvaluation;
+  dashaTree: NatalMdOption[];
+  todayIso: string;
+  nearTermMonths?: number;
+}): {
+  activeAndNearTermPdLines: string[];
+  fullChronologicalAdLines: string[];
+  activeAdLords: Set<string>;
+} {
+  const { kpModel, lifetimeEval, dashaTree, todayIso, nearTermMonths = 24 } = params;
+  const endDt = new Date(`${todayIso}T12:00:00Z`);
+  endDt.setUTCMonth(endDt.getUTCMonth() + nearTermMonths);
+  const horizonEndIso = endDt.toISOString().slice(0, 10);
+
+  const activeAndNearTermPdLines: string[] = [];
+  const activeAdLords = new Set<string>();
+
+  for (const md of dashaTree) {
+    for (const ad of md.antardashas) {
+      if (ad.endDate < todayIso || ad.startDate > horizonEndIso) continue;
+      activeAdLords.add(md.cleanMdLord);
+      activeAdLords.add(ad.cleanAdLord);
+
+      for (const pd of ad.pds || []) {
+        if (pd.endDate < todayIso || pd.startDate > horizonEndIso) continue;
+        const tag = pd.startDate <= todayIso && pd.endDate >= todayIso ? 'ACTIVE NOW' : 'UPCOMING';
+        const mdSig = kpModel.planets[md.cleanMdLord];
+        const adSig = kpModel.planets[ad.cleanAdLord];
+        const pdSig = kpModel.planets[pd.cleanPdLord];
+        activeAndNearTermPdLines.push(
+          `- [${tag}] ${md.cleanMdLord} MD > ${ad.cleanAdLord} AD > ${pd.cleanPdLord} PD (${pd.startDate}..${pd.endDate}) | Strong: MD[${mdSig?.strongSignifiedHouses.join(',') || '-'}] AD[${adSig?.strongSignifiedHouses.join(',') || '-'}] PD[${pdSig?.strongSignifiedHouses.join(',') || '-'}] | All: PD[${pdSig?.allSignifiedHouses.join(',') || '-'}]`
+        );
+      }
+    }
+  }
+
+  const fullChronologicalAdLines: string[] = [];
+  for (const ad of lifetimeEval.chronologicalAds) {
+    const mdSig = kpModel.planets[ad.mdLord];
+    const adSig = kpModel.planets[ad.adLord];
+    const tag = ad.horizon === 'active' ? 'ACTIVE' : ad.horizon === 'upcoming' ? 'UPCOMING' : 'PAST';
+    fullChronologicalAdLines.push(
+      `- [${tag}] ${ad.mdLord} MD > ${ad.adLord} AD (${ad.startDate}..${ad.endDate}) | Strong: MD[${mdSig?.strongSignifiedHouses.join(',') || '-'}] AD[${adSig?.strongSignifiedHouses.join(',') || '-'}] | All: MD[${mdSig?.allSignifiedHouses.join(',') || '-'}] AD[${adSig?.allSignifiedHouses.join(',') || '-'}]`
+    );
+  }
+
+  return { activeAndNearTermPdLines, fullChronologicalAdLines, activeAdLords };
+}
+
+export function getKpConfidenceAndMissingRulesBlock(kpModel: KpChartModel): string {
+  return [
+    '[KP CONFIDENCE CALIBRATION & MISSING-DATA RULE]',
+    '- [Strong]: Primary Cuspal Sub-Lord (via Star-Lord S1/S3 or untenanted self) directly signifies the core primary houses of the question (e.g., [2, 7] + 11 for Marriage; [10, 6] + 11 for Career; [4, 11, 12] for Property Purchase) WITHOUT overriding negation houses ([1, 6, 10, 12] for marriage; [5, 8, 12] for wealth).',
+    '- [Mixed] / [Medium]: Primary CSL connects only secondary/supportive houses without the direct primary house (e.g., 7th CSL showing [5, 11] + [6, 12] with NO 2 or 7 is strictly [Mixed], NEVER [Strong]), OR strong primary promise coexists with strong negation.',
+    '- [Weak]: Primary CSL signifies negation/denial houses without primary or [11] fulfillment.',
+    kpModel.hasExactPlacidus
+      ? '- Ephemeris Basis Verified: Placidus Cusps (1..12) + KP New Ayanamsa active.'
+      : `- MISSING BIRTH DATA RULE (MANDATORY): ${kpModel.missingBirthDataWarning} State clearly upfront that Equal-House fallback on stored Lahiri data limits sub-lord certainty, and cap cusp-sensitive verdicts at [Medium] or [Weak] until exact birth time & place are supplied.`
+  ].join('\n');
+}
+
+export function getKpFollowUpDomainRoutingRules(): string {
+  return [
+    '[KP QUESTION-SPECIFIC CUSP & HOUSE ROUTING RULES]',
+    '- Identify the exact domain of the user\'s follow-up question FIRST and switch to its matching KP Bhava CSLs (do NOT force marriage houses onto non-marriage questions):',
+    '  * House / Property / Vehicle Purchase: Judge **4th CSL** + **[4, 11, 12]** (4=property, 11=acquisition/gain, 12=capital outflow/investment from buyer) vs **[3, 8, 10]** denial/loss.',
+    '  * Yes/No Immediate Action ("will she call?", "will I hear back today?", "should I accept?"): Use **KP Horary #1..249** (if supplied above) + **KP Ruling Planets (RP)** + **Active MD > AD > PD** + question cusp (**3rd/11th CSL** for communication/call, **7th CSL** for partner response, **6th/10th/11th CSL** for job offer).',
+    '  * Love / Marriage / Partnership: Judge **7th CSL** -> **[2, 7, 11]** (+ 5th love) vs **[1, 6, 10, 12]**.',
+    '  * Career / Job Switch: Judge **10th/6th/11th CSL** -> **[2, 6, 10, 11]** vs **[3, 5, 9, 12]** switch vs **[5, 8, 12]** break.',
+    '  * Money / Finance / Debt: Judge **2nd/11th/6th CSL** -> **[2, 6, 10, 11]** vs **[5, 8, 12]** drain.',
+    '  * Health / Recovery / Litigation: Judge **1st/6th/8th/12th CSL** (`[1, 5, 11]` recovery vs `[6, 8, 12]` illness/dispute).',
+    '- Answer ONLY the new question concisely and directly. Do NOT repeat the prior full report.'
+  ].join('\n');
 }
 
 export function formatKpModelBlocks(kp: KpChartModel): string {
@@ -437,7 +1228,7 @@ export function formatKpModelBlocks(kp: KpChartModel): string {
     const s2 = p.step2PlanetOccupies.join(',');
     const s3 = p.step3StarLordOwns.join(',') || '-';
     const s4 = p.step4PlanetOwns.join(',') || '-';
-    return `${g}${p.isRetro ? '(R)' : ''} | ${p.info.signName} ${p.info.degInSignStr} (Bhava ${p.occupiedBhava}) | StarL:${p.starLord} (${p.info.nakshatra} P${p.info.pada}) | SubL:${p.subLord} | ${p.untenanted ? 'UNTENANTED' : `TenantedBy:${p.planetsInItsStar.join(',')}`} | S1(SL Occ):[${s1}] S2(Pl Occ):[${s2}] S3(SL Own):[${s3}] S4(Pl Own):[${s4}] => All:[${p.allSignifiedHouses.join(',')}]${p.nodeAgentNote ? ` | ${p.nodeAgentNote}` : ''}`;
+    return `${g}${p.isRetro ? '(R)' : ''} | ${p.info.signName} ${p.info.degInSignStr} (Bhava ${p.occupiedBhava}) | StarL:${p.starLord} (${p.info.nakshatra} P${p.info.pada}) | SubL:${p.subLord} | ${p.untenanted ? 'UNTENANTED' : `TenantedBy:${p.planetsInItsStar.join(',')}`} | Strong(S1/S2${p.untenanted ? '/Unten' : ''}):[${p.strongSignifiedHouses.join(',')}] | S1(SL Occ):[${s1}] S2(Pl Occ):[${s2}] S3(SL Own):[${s3}] S4(Pl Own):[${s4}] => All:[${p.allSignifiedHouses.join(',')}]${p.nodeAgentNote ? ` | ${p.nodeAgentNote}` : ''}`;
   });
 
   const houseGroupLines: string[] = [];
@@ -448,6 +1239,7 @@ export function formatKpModelBlocks(kp: KpChartModel): string {
 
   return [
     kp.cuspBasisNote,
+    `System & Ayanamsa: ${kp.cuspSystem === 'placidus' ? 'Placidus Semi-Arc Cusps' : 'Equal Bhava Fallback'} | ${kp.ayanamsaLabel}`,
     '',
     '1. KP 12 Bhava Cusps (Sign Lord / Star Lord / Sub-Lord / Sub-Sub Lord):',
     ...cuspLines,
@@ -455,7 +1247,7 @@ export function formatKpModelBlocks(kp: KpChartModel): string {
     '2. KP Planetary Stellar & 4-Step ABCD House Signification Table:',
     ...planetLines,
     '',
-    '3. KP House-Wise Significator Roster:',
+    '3. KP House-Wise Significator Roster (Strong = S1/S2/Untenanted):',
     ...houseGroupLines
   ].join('\n');
 }
@@ -710,41 +1502,42 @@ export function buildCelestialCareerStarTransitLines(params: {
     );
   }
 
-  // KP Transit Agreement lines if kpModel supplied
+  // Selective KP Transit Agreement lines (Primary Strong Significators ONLY, capped to highest-confluence windows)
   const kpTransitAgreementLines: string[] = [];
   if (kpModel) {
-    const careerSigs261011 = new Set(
-      ALL_GRAHAS.filter(g => {
-        const hs = kpModel.planets[g]?.allSignifiedHouses || [];
-        return hs.includes(6) || hs.includes(10) || hs.includes(11) || hs.includes(2);
-      })
-    );
-    const switchSigs359 = new Set(
-      ALL_GRAHAS.filter(g => {
-        const hs = kpModel.planets[g]?.allSignifiedHouses || [];
-        return hs.includes(3) || hs.includes(5) || hs.includes(9);
-      })
-    );
+    const filteredCareer = selectFilteredKpSignificators({
+      kpModel,
+      primaryHouses: [10, 6],
+      supportiveHouses: [2, 11],
+      dominantAdverseHouses: [5, 8, 12]
+    });
+    const strongCareerSet = new Set(filteredCareer.primaryStrong);
+    const filteredSwitch = selectFilteredKpSignificators({
+      kpModel,
+      primaryHouses: [3, 9, 10],
+      supportiveHouses: [5, 11, 12],
+      dominantAdverseHouses: [8]
+    });
+    const strongSwitchSet = new Set(filteredSwitch.primaryStrong);
 
     for (const seg of rawSegs) {
       if (seg.graha !== 'Jupiter' && seg.graha !== 'Saturn' && seg.graha !== 'Rahu' && seg.graha !== tenthLord) {
         continue;
       }
       const signL = SIGN_PRIMARY_LORD[seg.signIndex];
-      const subHits = Array.from(seg.subLordsSet).filter(s => careerSigs261011.has(s as any));
-      const starAgrees = careerSigs261011.has(seg.nakshatraLord as any);
-      const signAgrees = careerSigs261011.has(signL as any);
-      const isSwitch = switchSigs359.has(seg.nakshatraLord as any) || subHits.some(s => switchSigs359.has(s as any));
-
-      if (starAgrees && subHits.length > 0) {
+      const starAgrees = strongCareerSet.has(seg.nakshatraLord);
+      const subHits = Array.from(seg.subLordsSet).filter(s => strongCareerSet.has(s));
+      const signAgrees = strongCareerSet.has(signL);
+      if (starAgrees && subHits.length > 0 && (signAgrees || seg.graha === 'Jupiter' || seg.graha === 'Saturn')) {
+        const isSwitch = strongSwitchSet.has(seg.nakshatraLord) || subHits.some(s => strongSwitchSet.has(s));
         kpTransitAgreementLines.push(
-          `- KP TRANSIT LOCK (${seg.graha}${seg.isRetro ? ' R' : ''}): ${seg.startIso}..${seg.endIso} | ${seg.signName} (SignL:${signL}${signAgrees ? '*' : ''}) | StarL:${seg.nakshatraLord} (${seg.nakshatra}) | Career Subs Traversed:[${subHits.join(',')}] => ${isSwitch ? 'Career Switch [3,5,9] + Job/Income [2,6,10,11] Promise' : 'Job Placement & Earnings [2,6,10,11]'}`
+          `- KP TRANSIT LOCK (${seg.graha}${seg.isRetro ? ' R' : ''}): ${seg.startIso}..${seg.endIso} | ${seg.signName} (SignL:${signL}${signAgrees ? '*' : ''}) | StarL:${seg.nakshatraLord} (${seg.nakshatra}) | Primary Subs:[${subHits.join(',')}] => ${isSwitch ? 'Career Switch [3,5,9,10] + Job/Income [2,6,10,11]' : 'Strong Career/Income [6,10,11]'}`
         );
       }
     }
   }
 
-  return { careerStarLines, kpTransitAgreementLines };
+  return { careerStarLines, kpTransitAgreementLines: kpTransitAgreementLines.slice(0, 18) };
 }
 
 export function buildCelestialLoveStarTransitLines(params: {
@@ -917,31 +1710,36 @@ export function buildCelestialLoveStarTransitLines(params: {
     w => `- ${w.startIso}..${w.endIso} | MARRIAGE/LOVE DOUBLE TRANSIT on L${w.houseL} => ${w.detail}`
   );
 
-  // KP Love Transit Agreement
+  // Selective KP Love Transit Agreement (Primary Strong [2,7] Significators + Dual Sign/Star/Sub Confluence ONLY)
   const kpLoveTransitLines: string[] = [];
   if (kpModel) {
-    const marriageSigs25711 = new Set(
-      ALL_GRAHAS.filter(g => {
-        const hs = kpModel.planets[g]?.allSignifiedHouses || [];
-        return hs.includes(7) || hs.includes(2) || hs.includes(11) || hs.includes(5);
-      })
-    );
+    const filteredLove = selectFilteredKpSignificators({
+      kpModel,
+      primaryHouses: [7, 2],
+      supportiveHouses: [11, 5],
+      dominantAdverseHouses: [1, 6, 10, 12]
+    });
+    const strongLoveSet = new Set(filteredLove.primaryStrong);
+    const supportLoveSet = new Set([...filteredLove.primaryStrong, ...filteredLove.secondaryAll]);
+
     for (const seg of rawSegs) {
       if (seg.graha !== 'Jupiter' && seg.graha !== 'Saturn' && seg.graha !== 'Rahu' && seg.graha !== 'Venus') {
         continue;
       }
       const signL = SIGN_PRIMARY_LORD[seg.signIndex];
-      const subHits = Array.from(seg.subLordsSet).filter(s => marriageSigs25711.has(s as any));
-      const starAgrees = marriageSigs25711.has(seg.nakshatraLord as any);
-      if (starAgrees && subHits.length > 0) {
+      const starIsStrong = strongLoveSet.has(seg.nakshatraLord);
+      const subHits = Array.from(seg.subLordsSet).filter(s => strongLoveSet.has(s));
+      const signAgrees = supportLoveSet.has(signL);
+      // Strict filter: require Star Lord in PRIMARY strong [2,7] set AND at least one Primary Sub-Lord AND (Sign agrees or slow Jupiter/Saturn)
+      if (starIsStrong && subHits.length > 0 && (signAgrees || seg.graha === 'Jupiter' || seg.graha === 'Saturn')) {
         kpLoveTransitLines.push(
-          `- KP LOVE/MARRIAGE TRANSIT LOCK (${seg.graha}${seg.isRetro ? ' R' : ''}): ${seg.startIso}..${seg.endIso} | ${seg.signName} (SignL:${signL}) | StarL:${seg.nakshatraLord} (${seg.nakshatra}) | Love Subs Traversed:[${subHits.join(',')}] => Joint Agreement for [2, 5, 7, 11]`
+          `- KP MARRIAGE TRANSIT LOCK (${seg.graha}${seg.isRetro ? ' R' : ''}): ${seg.startIso}..${seg.endIso} | ${seg.signName} (SignL:${signL}${signAgrees ? '*' : ''}) | StarL:${seg.nakshatraLord} (${seg.nakshatra}) | Primary Subs:[${subHits.join(',')}] => Filtered [2,7,11] Strong Confluence`
         );
       }
     }
   }
 
-  return { loveStarLines, doubleTransitLoveLines, kpLoveTransitLines };
+  return { loveStarLines, doubleTransitLoveLines, kpLoveTransitLines: kpLoveTransitLines.slice(0, 16) };
 }
 
 // ============================================================================
@@ -1253,39 +2051,45 @@ export function buildKpGeneralTransitAgreementLines(params: {
   });
 
   const moneySigs = new Set(
-    ALL_GRAHAS.filter(g => {
-      const hs = kpModel.planets[g]?.allSignifiedHouses || [];
-      return hs.includes(2) || hs.includes(11) || hs.includes(10) || hs.includes(6);
-    })
+    selectFilteredKpSignificators({
+      kpModel,
+      primaryHouses: [2, 11],
+      supportiveHouses: [6, 10],
+      dominantAdverseHouses: [5, 8, 12]
+    }).primaryStrong
   );
   const statusSigs = new Set(
-    ALL_GRAHAS.filter(g => {
-      const hs = kpModel.planets[g]?.allSignifiedHouses || [];
-      return hs.includes(10) || hs.includes(11) || hs.includes(9) || hs.includes(1);
-    })
+    selectFilteredKpSignificators({
+      kpModel,
+      primaryHouses: [10, 11],
+      supportiveHouses: [1, 9],
+      dominantAdverseHouses: [6, 8, 12]
+    }).primaryStrong
   );
   const healthSigs = new Set(
-    ALL_GRAHAS.filter(g => {
-      const hs = kpModel.planets[g]?.allSignifiedHouses || [];
-      return hs.includes(6) || hs.includes(8) || hs.includes(12);
-    })
+    selectFilteredKpSignificators({
+      kpModel,
+      primaryHouses: [6, 8, 12],
+      supportiveHouses: [],
+      dominantAdverseHouses: []
+    }).primaryStrong
   );
 
   const lines: string[] = [];
   for (const seg of rawSegs) {
     const signL = SIGN_PRIMARY_LORD[seg.signIndex];
-    const subMoney = Array.from(seg.subLordsSet).filter(s => moneySigs.has(s as any));
-    const subStatus = Array.from(seg.subLordsSet).filter(s => statusSigs.has(s as any));
-    const subHealth = Array.from(seg.subLordsSet).filter(s => healthSigs.has(s as any));
+    const subMoney = Array.from(seg.subLordsSet).filter(s => moneySigs.has(s));
+    const subStatus = Array.from(seg.subLordsSet).filter(s => statusSigs.has(s));
+    const subHealth = Array.from(seg.subLordsSet).filter(s => healthSigs.has(s));
 
     const tags: string[] = [];
-    if (moneySigs.has(seg.nakshatraLord as any) && subMoney.length > 0) {
-      tags.push(`MONEY[2,6,10,11] StarL:${seg.nakshatraLord} Subs:[${subMoney.join(',')}]`);
+    if (moneySigs.has(seg.nakshatraLord) && subMoney.length > 0 && moneySigs.has(signL)) {
+      tags.push(`MONEY[2,11] SignL+StarL:${seg.nakshatraLord} Subs:[${subMoney.join(',')}]`);
     }
-    if (statusSigs.has(seg.nakshatraLord as any) && subStatus.length > 0) {
-      tags.push(`STATUS[1,9,10,11] StarL:${seg.nakshatraLord} Subs:[${subStatus.join(',')}]`);
+    if (statusSigs.has(seg.nakshatraLord) && subStatus.length > 0 && statusSigs.has(signL)) {
+      tags.push(`STATUS[10,11] SignL+StarL:${seg.nakshatraLord} Subs:[${subStatus.join(',')}]`);
     }
-    if (healthSigs.has(seg.nakshatraLord as any) && subHealth.length > 0 && (seg.graha === 'Saturn' || seg.graha === 'Rahu' || seg.graha === 'Ketu')) {
+    if (healthSigs.has(seg.nakshatraLord) && subHealth.length > 0 && (seg.graha === 'Saturn' || seg.graha === 'Rahu' || seg.graha === 'Ketu')) {
       tags.push(`HEALTH-CAUTION[6,8,12] StarL:${seg.nakshatraLord} Subs:[${subHealth.join(',')}]`);
     }
 
@@ -1295,7 +2099,7 @@ export function buildKpGeneralTransitAgreementLines(params: {
       );
     }
   }
-  return lines.slice(0, 60);
+  return lines.slice(0, 18);
 }
 
 export function buildKpGeneralLifetimePrompt(params: {
@@ -1307,6 +2111,8 @@ export function buildKpGeneralLifetimePrompt(params: {
   includeKpTransits: boolean;
   focusQuestion?: string;
   todayIso?: string;
+  rulingPlanets?: KpRulingPlanets;
+  horaryResult?: KpHoraryResult | null;
 }): NatalDashaPromptResult {
   const {
     evaluation,
@@ -1316,7 +2122,9 @@ export function buildKpGeneralLifetimePrompt(params: {
     kpDomains,
     includeKpTransits,
     focusQuestion,
-    todayIso = new Date().toISOString().slice(0, 10)
+    todayIso = new Date().toISOString().slice(0, 10),
+    rulingPlanets,
+    horaryResult
   } = params;
 
   const formatDbaBlock = (title: string, rows: KpDbaWindowSummary[], metricLabel: string) => {
@@ -1327,18 +2135,16 @@ export function buildKpGeneralLifetimePrompt(params: {
     return `${title}:\n${lines.join('\n') || '  (None computed)'}`;
   };
 
-  const fullTimelineLines: string[] = [];
-  for (const ad of lifetimeEval.chronologicalAds) {
-    const mdSig = kpModel.planets[ad.mdLord];
-    const adSig = kpModel.planets[ad.adLord];
-    const tag = ad.horizon === 'active' ? 'ACTIVE' : ad.horizon === 'upcoming' ? 'UPCOMING' : 'PAST';
-    fullTimelineLines.push(
-      `- [${tag}] ${ad.mdLord} MD > ${ad.adLord} AD (${ad.startDate}..${ad.endDate}) | MD->[${mdSig?.allSignifiedHouses.join(',') || '-'}] | AD->[${adSig?.allSignifiedHouses.join(',') || '-'}]`
-    );
-  }
+  const { activeAndNearTermPdLines, fullChronologicalAdLines } = buildKpChronologicalDbaSections({
+    kpModel,
+    lifetimeEval,
+    dashaTree,
+    todayIso,
+    nearTermMonths: 24
+  });
 
   const systemInstruction =
-    'You are a master Krishnamurti Paddhati (KP Astrology) astrologer. Produce an ultra-precise, deeply practical General Lifetime & Life Overview prediction strictly using the KP System ONLY (12 Bhava Cuspal Sub-Lords, Planet -> Star-Lord -> Sub-Lord -> Sub-Sub Lord, 4-Step ABCD House Significations S1..S4, Untenanted Planet Priority, Rahu/Ketu Nodal Agents, and Vimshottari MD > AD > PD DBA Hierarchy). STRICT RULE: Do NOT use Parashara Yogas, Ashtakavarga/SAV/BAV, Shadbala, Divisional Vargas (D9/D10), or Jaimini Karakas/Arudhas anywhere in this KP-only report. Always present Upcoming & Active periods FIRST and Past/Elapsed periods LAST. Mark every predictive claim explicitly with [Strong], [Medium], or [Weak]. Never fabricate any planetary longitudes, sub-lords, or dates outside the supplied data.';
+    'You are a master Krishnamurti Paddhati (KP Astrology) astrologer. Produce an ultra-precise, deeply practical General Lifetime & Life Overview prediction strictly using the KP System ONLY (12 Placidus Bhava Cuspal Sub-Lords, KP New Ayanamsa, Planet -> Star-Lord -> Sub-Lord -> Sub-Sub Lord, 4-Step ABCD House Significations S1..S4, Untenanted Planet Priority, Rahu/Ketu Nodal Agents, Ruling Planets, Optional KP Horary 1-249, and Vimshottari MD > AD > PD DBA Hierarchy). STRICT RULE: Do NOT use Parashara Yogas, Ashtakavarga/SAV/BAV, Shadbala, Divisional Vargas (D9/D10), or Jaimini Karakas/Arudhas anywhere in this KP-only report. Always present Upcoming & Active periods FIRST and Past/Elapsed periods LAST. Apply the exact [Strong] / [Mixed] / [Weak] definitions and Missing-Data rules supplied in the prompt. Never fabricate planetary longitudes, sub-lords, or dates outside the supplied data.';
 
   const transitLines = includeKpTransits
     ? buildKpGeneralTransitAgreementLines({
@@ -1350,17 +2156,19 @@ export function buildKpGeneralLifetimePrompt(params: {
     : [];
 
   const blocks: string[] = [
-    `[PERSON & BIRTH METADATA — KP SYSTEM ONLY]\nPerson ID: ${evaluation.personId} | Name: ${evaluation.profile?.person_name || evaluation.personId}\nReference Date (Today): ${todayIso}\nKP Lagna Anchor: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL: ${kpModel.lagnaInfo.starLord} | SubL: ${kpModel.lagnaInfo.subLord} | SubSub: ${kpModel.lagnaInfo.subSubLord})\nMoon Rashi / Star: ${evaluation.moonSign} / ${evaluation.janmaStar}\nTransit Inclusion Mode: ${includeKpTransits ? 'KP TRANSIT SIGN-STAR-SUB LOCKS INCLUDED (36-Month Gochara)' : 'ZERO TRANSITS (PURELY NATAL KP + DBA ONLY)'}`,
+    `[PERSON & BIRTH METADATA — KP SYSTEM ONLY]\nPerson ID: ${evaluation.personId} | Name: ${evaluation.profile?.person_name || evaluation.personId}\nReference Date (Today): ${todayIso}\nKP Lagna Anchor: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL: ${kpModel.lagnaInfo.starLord} | SubL: ${kpModel.lagnaInfo.subLord} | SubSub: ${kpModel.lagnaInfo.subSubLord})\nCusp System: ${kpModel.hasExactPlacidus ? 'Placidus Semi-Arc Cusps (1..12)' : 'Equal-House Fallback (Exact Birth Time/Place Missing)'} | Ayanamsa: ${kpModel.ayanamsaLabel}\nMoon Rashi / Star: ${evaluation.moonSign} / ${evaluation.janmaStar}\nTransit Inclusion Mode: ${includeKpTransits ? 'STRICTLY FILTERED KP TRANSIT SIGN-STAR-SUB LOCKS (36M)' : 'ZERO TRANSITS (PURELY NATAL KP + DBA ONLY)'}`,
 
     `[KP 12 CUSPS, STAR/SUB-LORDS & 4-STEP ABCD SIGNIFICATORS]\n${formatKpModelBlocks(kpModel)}`,
 
+    getKpConfidenceAndMissingRulesBlock(kpModel),
+
     [
-      '[KP GENERAL PREDICTION SCORECARD: MONEY CAPABILITY, EARNING, STATUS & HEALTH]',
+      '[KP GENERAL PREDICTION SCORECARD: MONEY, STATUS, HEALTH, PROPERTY & MARRIAGE]',
       `1. MONEY CAPABILITY & WEALTH ACCUMULATION: ${kpDomains.moneyDetail}`,
       `2. STATUS, POSITION & AUTHORITY RISE: ${kpDomains.statusDetail}`,
       `3. HEALTH, VITALITY & DISEASE VULNERABILITY: ${kpDomains.healthDetail}`,
-      `4. PROPERTY & FIXED ASSETS BASELINE: ${kpDomains.propertyHeadline}`,
-      `5. MARRIAGE & PARTNERSHIP BASELINE: ${kpDomains.marriageHeadline}`,
+      `4. PROPERTY & HOME PURCHASE (4th CSL -> [4,11,12]): ${kpModel.propertyPromiseNote}`,
+      `5. MARRIAGE & PARTNERSHIP (7th CSL -> [2,7,11]): ${kpModel.lovePromiseNote}`,
       '',
       formatDbaBlock('A. KP MONEY & EARNING PERIODS ([2, 6, 10, 11] vs [5, 8, 12] Drain — Upcoming First, Past Last)', kpDomains.moneyTopPeriods, 'KP Earning %'),
       '',
@@ -1368,16 +2176,31 @@ export function buildKpGeneralLifetimePrompt(params: {
       '',
       formatDbaBlock('C. KP HEALTH WATCH-OUT & RECOVERY CORRIDORS ([1, 6, 8, 12] + Maraka [2, 7] — Upcoming First, Past Last)', kpDomains.healthWatchPeriods, 'KP Health Watch %'),
       '',
-      formatDbaBlock('D. KP PROPERTY & MARRIAGE WINDOWS (Upcoming First, Past Last)', [...kpDomains.propertyTopPeriods.slice(0, 3), ...kpDomains.marriageTopPeriods.slice(0, 3)], 'KP Window %')
+      formatDbaBlock('D. KP PROPERTY PURCHASE WINDOWS ([4, 11, 12] — Upcoming First, Past Last)', kpDomains.propertyTopPeriods, 'KP Property %'),
+      '',
+      formatDbaBlock('E. KP MARRIAGE WINDOWS ([2, 7, 11] — Upcoming First, Past Last)', kpDomains.marriageTopPeriods, 'KP Marriage %')
     ].join('\n'),
 
-    `[KP VIMSHOTTARI DBA STREAM (${lifetimeEval.chronologicalAds.length} ADs Across ${dashaTree.length} Mahadashas)]\n${fullTimelineLines.join('\n')}`
+    [
+      `[ACTIVE & NEAR-TERM CHRONOLOGICAL DBA — EXACT CURRENT & NEXT 24M PRATYANTARAS (MD > AD > PD)]`,
+      ...(activeAndNearTermPdLines.length > 0 ? activeAndNearTermPdLines : ['(No PD intervals overlapping next 24M)'])
+    ].join('\n'),
+
+    `[COMPLETE LIFETIME KP VIMSHOTTARI AD STREAM (${fullChronologicalAdLines.length} ADs Across ${dashaTree.length} Mahadashas — Complete Chronological Record)]\n${fullChronologicalAdLines.join('\n')}`
   ];
+
+  if (rulingPlanets) {
+    blocks.push(formatKpRulingPlanetsBlock(rulingPlanets));
+  }
+
+  if (horaryResult) {
+    blocks.push(formatKpHoraryBlock(horaryResult));
+  }
 
   if (includeKpTransits) {
     blocks.push(
-      `[KP TRANSIT SIGN-STAR-SUB AGREEMENT (NEXT 36 MONTHS FROM ${todayIso})]\n${
-        transitLines.length > 0 ? transitLines.join('\n') : '(No high-agreement Jupiter/Saturn/Node locks triggered in window)'
+      `[FILTERED KP TRANSIT SIGN-STAR-SUB CONFLUENCE (NEXT 36 MONTHS FROM ${todayIso})]\n${
+        transitLines.length > 0 ? transitLines.join('\n') : '(No high-selectivity Primary Sign+Star+Sub confluence triggered in 36M)'
       }`
     );
   }
@@ -1388,9 +2211,10 @@ export function buildKpGeneralLifetimePrompt(params: {
       '1. Apply pure Krishnamurti Paddhati (KP) judgement ONLY: evaluate each question via its primary Bhava Cuspal Sub-Lord (CSL) and what the CSL signifies via its Star-Lord (Steps 1 & 3 — primary source of results), itself (Steps 2 & 4), and its own Sub-Lord (confirming quality/delivery). Respect Untenanted Planet direct priority and Rahu/Ketu nodal agent chains.',
       '2. NO Parashara yogas, NO Ashtakavarga/SAV/Shadbala, NO D9/D10 divisional rules, and NO Jaimini Karakas/Arudhas.',
       includeKpTransits
-        ? '3. Use the supplied [KP TRANSIT SIGN-STAR-SUB AGREEMENT] to lock exact Gochara delivery windows where Sign-Lord + Star-Lord + Sub-Lord agree with active DBA lords.'
-        : '3. STRICTLY ZERO TRANSITS: base every timing call solely on KP Cuspal Sub-Lords + Vimshottari MD > AD > PD DBA windows.',
-      '4. Order every ranked list Upcoming & Active FIRST, and Past/Elapsed LAST. Tag every predictive judgement [Strong], [Medium], or [Weak].'
+        ? '3. Use the supplied [FILTERED KP TRANSIT SIGN-STAR-SUB CONFLUENCE] + [KP RULING PLANETS] to lock exact Gochara delivery windows only where they agree with active MD > AD > PD lords.'
+        : '3. STRICTLY ZERO TRANSITS: base every timing call solely on KP Cuspal Sub-Lords + Vimshottari MD > AD > PD DBA windows (plus Ruling Planets / Horary if supplied).',
+      '4. Order every ranked list Upcoming & Active FIRST, and Past/Elapsed LAST. Apply exact [Strong], [Mixed], or [Weak] promise ratings strictly per [KP CONFIDENCE CALIBRATION & MISSING-DATA RULE]. Never omit the currently running PD or next chronological PDs from [ACTIVE & NEAR-TERM CHRONOLOGICAL DBA].',
+      getKpFollowUpDomainRoutingRules()
     ].join('\n'),
 
     [
@@ -1398,29 +2222,28 @@ export function buildKpGeneralLifetimePrompt(params: {
       'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Leave blank lines before/after headings, lists, and tables. Deliver ALL 6 sections below thoroughly:',
       '',
       '### 1. Native\'s Capability to Earn & Accumulate Money (KP Wealth Promise)',
-      '- Judge the **2nd CSL** (accumulated wealth & cash inflow), **11th CSL** (gains & liquid surplus), **6th CSL** (earning via service/effort/loans), **10th CSL** (professional income), and **5th/9th/12th CSL** links ([2, 6, 10, 11] inflow vs [5, 8, 12] drain/speculation/loss).',
-      '- Explicitly answer: How capable is this native at earning and holding onto money? What kind of income/revenue streams work best under their KP Sub-Lords (salaried, business, consulting, assets, commissions)? Mark capability [Strong], [Medium], or [Weak].',
+      '- First note the Ephemeris/Cusp Basis (`Placidus + KP Ayanamsa` vs `Equal-House Fallback` if TOB/place is missing).',
+      '- Judge the **2nd CSL**, **11th CSL**, **6th CSL**, and **10th CSL** (`[2, 6, 10, 11]` inflow vs `[5, 8, 12]` drain). Mark capability `[Strong]`, `[Mixed]`, or `[Weak]`.',
       '',
       '### 2. KP Money & Earning Periods (Exact MD > AD > PD Windows — Upcoming First, Past Last)',
-      '- Provide a ranked table and breakdown of the **strongest Money & Earning Periods** across life (Upcoming/Active first, Past last), naming exact `MD > AD > PD` dates and explaining how each lord connects `[2, 6, 10, 11]` via its Star-Lord & Sub-Lord.',
-      '- Also note any money-drain/expense watch periods (`[5, 8, 12]` without `[2, 11]`).',
+      '- Provide a ranked table and breakdown of the **strongest Money & Earning Periods** across life (Upcoming/Active first, Past last), explicitly starting with the current active `MD > AD > PD` and next chronological PDs.',
       '',
       '### 3. Status, Position & Peak Rise (1st, 9th, 10th & 11th CSLs)',
-      '- Judge social/professional status, authority, leadership standing, and recognition via **1st CSL**, **9th CSL**, **10th CSL**, and **11th CSL** connecting `[1, 9, 10, 11]`.',
-      '- Detail the native\'s peak status ceiling and exact `MD > AD > PD` windows for rise, promotion, or reputation surge (Upcoming/Active first, Past last).',
+      '- Judge social/professional status and peak rise via **1st, 9th, 10th, and 11th CSLs** connecting `[1, 9, 10, 11]` with exact `MD > AD > PD` dates.',
       '',
       '### 4. Health, Vitality & Vulnerability Corridors (1st, 6th, 8th & 12th CSLs)',
-      '- Judge constitutional immunity via **1st CSL** (`[1, 5, 11]` recovery/vitality vs `[6, 8, 12]` vulnerability) alongside **6th CSL** (acute/treatable issues), **8th CSL** (chronic/surgical/sudden strain), **12th CSL** (hospitalization/sleep/exhaustion), and Maraka `[2, 7]`.',
-      '- Provide exact caution `MD > AD > PD` corridors (Upcoming/Active first, Past last) and KP healing/recovery windows (`[1, 5, 11]`).',
+      '- Judge constitutional immunity via **1st CSL** (`[1, 5, 11]` recovery vs `[6, 8, 12]` vulnerability) alongside **6th, 8th, and 12th CSLs** + Maraka `[2, 7]`.',
       '',
-      '### 5. Overall Life Lifeline, Marriage & Property Snapshot (KP Only)',
-      '- Summarize the chronological Early / Middle / Later Life lifeline across the Mahadashas, plus brief KP-only findings on **Marriage (`7th CSL -> [2, 5, 7, 11]`)** and **Property/Home (`4th CSL -> [4, 11, 12]`)**.',
+      '### 5. Overall Life Lifeline, Marriage, Property & Ruling Planets / Horary Snapshot (KP Only)',
+      '- Summarize the chronological Mahadasha lifeline, calibrated **Marriage (`7th CSL -> [2, 7, 11]`)**, **Property Purchase (`4th CSL -> [4, 11, 12]`)**, and **Ruling Planets (RP)**' +
+        (horaryResult ? ` + **KP Horary #${horaryResult.horaryNumber}**` : '') +
+        '.',
       includeKpTransits
-        ? '- Include a subsection highlighting exact **KP Transit Sign-Star-Sub Locks (Next 36 Months)** activating Money, Status, or Health.'
+        ? '- Highlight the selective **Filtered KP Transit Confluence (Next 36 Months)** agreeing with active DBA lords.'
         : '',
       '',
       '### 6. KP Master Summary Matrix & DBA Schedule',
-      '- Provide a clean Markdown pipe table (`| Life Domain | Primary KP CSLs | Signified Houses (4-Step) | Strength Tag | Best Upcoming MD > AD > PD Windows |`) covering Money Capability, Peak Earning, Status/Authority, Health/Recovery, Property, and Marriage.'
+      '- Provide a clean Markdown pipe table (`| Life Domain | Primary KP CSLs | Signified Houses (4-Step) | Rating | Best Upcoming MD > AD > PD Windows |`) covering Money Capability, Peak Earning, Status/Authority, Health/Recovery, Property Purchase (`4,11,12`), and Marriage (`2,7,11`).'
     ]
       .filter(Boolean)
       .join('\n'),
@@ -1428,7 +2251,7 @@ export function buildKpGeneralLifetimePrompt(params: {
     `[FOCUS QUESTION]\n${
       focusQuestion?.trim()
         ? focusQuestion.trim()
-        : 'Deliver a complete KP-Only General Prediction covering the native\'s capability to get & keep money, best Money & Earning Periods, Status & Rise, Health & Vulnerabilities, and Overall Life Lifeline (Upcoming/Active first, Past last).'
+        : 'Deliver a complete KP-Only General Prediction covering KP chart precision/basis, Money Capability, best Money & Earning Periods, Status & Rise, Health & Vulnerabilities, Property [4,11,12], Marriage [2,7,11], and Overall Life Lifeline (Upcoming/Active first, Past last).'
     }`
   );
 
@@ -1438,8 +2261,8 @@ export function buildKpGeneralLifetimePrompt(params: {
     systemInstruction,
     scope: 'general_lifetime',
     scopeLabel: includeKpTransits
-      ? 'KP System Only — General Overview (Money, Status, Health + KP Transits)'
-      : 'KP System Only — Lifetime General Predictions (Zero Transits)',
+      ? 'Strict KP System Only — General Overview (Placidus/RP + KP Transits)'
+      : 'Strict KP System Only — Lifetime General Predictions (Zero Transits)',
     sectionSummary: blocks.map((blk, idx) => ({
       tag: `KP_${idx + 1}`,
       label: blk.split('\n')[0] || `KP Block ${idx + 1}`,
@@ -1475,7 +2298,7 @@ export function buildKpGeneralFollowUpPrompt(params: {
   const coreBasePrompt = outIdx >= 0 ? basePrompt.slice(0, outIdx) : basePrompt;
 
   const extraBlocks: string[] = [
-    `[GENERATED KP-ONLY GENERAL REPORT — ${providerLabel.toUpperCase()}]\n${priorReportMarkdown.trim()}`
+    `[PRIOR KP GENERAL REPORT SUMMARY — DO NOT REPEAT VERBATIM (${providerLabel.toUpperCase()})]\n${priorReportMarkdown.trim()}`
   ];
 
   if (priorFollowUps.length > 0) {
@@ -1487,9 +2310,16 @@ export function buildKpGeneralFollowUpPrompt(params: {
   }
 
   extraBlocks.push(
-    `[OUTPUT STRUCTURE]\nRespond in clean Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags). Strictly use KP System ONLY (12 Bhava Cuspal Sub-Lords, Star-Lord -> Sub-Lord -> Sub-Sub Lord, 4-Step ABCD S1..S4, Untenanted rules, Vimshottari MD > AD > PD${
-      includeKpTransits ? ', and supplied KP Transit locks' : ', and ZERO Gochara transits'
-    }). DO NOT bring in Parashara Yogas, SAV/BAV, Shadbala, D9/D10, or Jaimini.\n### 1. Direct KP Clarification & Verdict ([Strong] / [Medium] / [Weak])\n### 2. KP Cuspal Sub-Lord, 4-Step ABCD & Exact MD > AD > PD Proof (Upcoming First, Past Last)\n### 3. Practical Takeaways`,
+    [
+      '[OUTPUT STRUCTURE]',
+      `Respond in clean Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags). Strictly use KP System ONLY (12 Bhava Cuspal Sub-Lords, Star-Lord -> Sub-Lord -> Sub-Sub Lord, 4-Step ABCD, Untenanted rules, Ruling Planets, Horary if present, Vimshottari MD > AD > PD${
+        includeKpTransits ? ', and filtered KP Transit locks' : ', and ZERO Gochara transits'
+      }). DO NOT bring in Parashara Yogas, SAV/BAV, Shadbala, D9/D10, or Jaimini.`,
+      getKpFollowUpDomainRoutingRules(),
+      '### 1. Direct KP Answer & Calibrated Verdict ([Strong] / [Mixed] / [Weak])',
+      '### 2. Primary KP Cuspal Sub-Lord, 4-Step ABCD & Exact MD > AD > PD / RP / Horary Proof',
+      '### 3. Practical Next-Step Summary'
+    ].join('\n'),
     `[FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
   );
 
@@ -1498,4 +2328,5 @@ export function buildKpGeneralFollowUpPrompt(params: {
     systemInstruction: baseSystemInstruction
   };
 }
+
 

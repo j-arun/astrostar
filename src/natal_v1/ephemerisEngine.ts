@@ -218,7 +218,8 @@ export function computeAyanamsaDeg(jdTt: number, mode: AyanamsaMode = 'lahiri'):
   const { dPsiDeg } = computeNutationAndObliquity(jdTt);
   const precessionDeg = (5028.796195 * T + 1.1054348 * T * T) / 3600.0;
   if (mode === 'kp') {
-    return 23.8511111 + precessionDeg + dPsiDeg;
+    // KP (Krishnamurti) Ayanamsa: J2000 anchor 23° 45' 35" (~5' 51" less than Lahiri) + precession + nutation
+    return 23.7597222 + precessionDeg + dPsiDeg;
   }
   if (mode === 'raman') {
     return 22.4166667 + precessionDeg;
@@ -825,3 +826,149 @@ export function computeEphemerisSnapshot(params: {
     bhavaCusps
   };
 }
+
+/**
+ * Standard Placidus (semi-arc trisection) house cusps in tropical longitude (degrees 0..360),
+ * returning [Cusp1, Cusp2, ..., Cusp12].
+ */
+export function computePlacidusCuspsTropical(
+  ramcDeg: number,
+  latDeg: number,
+  epsDeg: number
+): number[] {
+  const ramc = norm360(ramcDeg);
+  const epsR = toRad(epsDeg);
+  const phiR = toRad(Math.max(-66.0, Math.min(66.0, latDeg)));
+  const tanPhi = Math.tan(phiR);
+  const sinEps = Math.sin(epsR);
+  const cosEps = Math.cos(epsR);
+
+  const mc = norm360(toDeg(Math.atan2(Math.sin(toRad(ramc)), Math.cos(toRad(ramc)) * cosEps)));
+  const asc = norm360(
+    toDeg(Math.atan2(Math.cos(toRad(ramc)), -(sinEps * tanPhi + cosEps * Math.sin(toRad(ramc)))))
+  );
+
+  const iterateSemiArcCusp = (baseOffsetDeg: number, adSignMultiplier: number): number => {
+    let ra = norm360(ramc + baseOffsetDeg);
+    let lam = norm360(toDeg(Math.atan2(Math.sin(toRad(ra)), Math.cos(toRad(ra)) * cosEps)));
+    for (let iter = 0; iter < 16; iter++) {
+      const sinDecl = Math.max(-0.999, Math.min(0.999, sinEps * Math.sin(toRad(lam))));
+      const decl = Math.asin(sinDecl);
+      const x = Math.max(-0.999, Math.min(0.999, tanPhi * Math.tan(decl)));
+      const adDeg = toDeg(Math.asin(x));
+      ra = norm360(ramc + baseOffsetDeg + adSignMultiplier * adDeg);
+      const nextLam = norm360(toDeg(Math.atan2(Math.sin(toRad(ra)), Math.cos(toRad(ra)) * cosEps)));
+      let diff = Math.abs(nextLam - lam);
+      if (diff > 180) diff = 360 - diff;
+      lam = nextLam;
+      if (diff < 1e-7) break;
+    }
+    return lam;
+  };
+
+  // Cusp 11: 1/3 DSA East of MC => RA = RAMC + 30 + AD/3
+  const cusp11 = iterateSemiArcCusp(30, 1 / 3);
+  // Cusp 12: 2/3 DSA East of MC => RA = RAMC + 60 + 2*AD/3
+  const cusp12 = iterateSemiArcCusp(60, 2 / 3);
+  // Cusp 2: 2/3 NSA East of IC => RA = RAMC + 120 + 2*AD/3
+  const cusp2 = iterateSemiArcCusp(120, 2 / 3);
+  // Cusp 3: 1/3 NSA East of IC => RA = RAMC + 150 + AD/3
+  const cusp3 = iterateSemiArcCusp(150, 1 / 3);
+
+  const cusp4 = norm360(mc + 180);
+  const cusp5 = norm360(cusp11 + 180);
+  const cusp6 = norm360(cusp12 + 180);
+  const cusp7 = norm360(asc + 180);
+  const cusp8 = norm360(cusp2 + 180);
+  const cusp9 = norm360(cusp3 + 180);
+
+  return [asc, cusp2, cusp3, cusp4, cusp5, cusp6, cusp7, cusp8, cusp9, mc, cusp11, cusp12];
+}
+
+/**
+ * Exact RAMC (deg 0..360) for a target Tropical Ascendant at latitude latDeg and obliquity epsDeg
+ * (used for KP Horary 1..249 Placidus cusps).
+ */
+export function computeRamcForTropicalAscendant(
+  ascTropicalDeg: number,
+  latDeg: number,
+  epsDeg: number
+): number {
+  const lamR = toRad(norm360(ascTropicalDeg));
+  const epsR = toRad(epsDeg);
+  const phiR = toRad(Math.max(-66.0, Math.min(66.0, latDeg)));
+  const raDeg = norm360(toDeg(Math.atan2(Math.sin(lamR) * Math.cos(epsR), Math.cos(lamR))));
+  const sinDecl = Math.max(-0.999, Math.min(0.999, Math.sin(epsR) * Math.sin(lamR)));
+  const decl = Math.asin(sinDecl);
+  const x = Math.max(-0.999, Math.min(0.999, Math.tan(phiR) * Math.tan(decl)));
+  const adDeg = toDeg(Math.asin(x));
+  // Ascendant has Oblique Ascension = RAMC + 90 = RA - AD  => RAMC = RA - AD - 90
+  return norm360(raDeg - adDeg - 90);
+}
+
+/**
+ * Computes a complete KP Snapshot (KP Krishnamurti New Ayanamsa + Placidus Cusps 1..12)
+ * for any DOB, TOB, and resolved location.
+ */
+export function computeKpEphemerisSnapshotFromBirth(params: {
+  dob: string;
+  tob: string;
+  location: ResolvedPlaceLocation;
+  nodeMode?: NodeMode;
+  overrideSiderealAscendantDeg?: number;
+}): {
+  ayanamsaMode: 'kp';
+  ayanamsaDeg: number;
+  ayanamsaStr: string;
+  cuspSystem: 'placidus';
+  nodeMode: NodeMode;
+  varaLord: string;
+  mcLon: number;
+  lagnaLon: number;
+  cuspsSiderealLon: number[];
+  planets: Record<string, { siderealLon: number; isRetrograde: boolean }>;
+} {
+  const nodeMode: NodeMode = params.nodeMode || 'mean';
+  const eph = computeEphemerisSnapshot({
+    dob: params.dob,
+    tob: params.tob,
+    location: params.location,
+    ayanamsaMode: 'kp',
+    nodeMode
+  });
+
+  const { trueEpsDeg } = computeNutationAndObliquity(eph.jdTt);
+  const ramc =
+    typeof params.overrideSiderealAscendantDeg === 'number'
+      ? computeRamcForTropicalAscendant(
+          norm360(params.overrideSiderealAscendantDeg + eph.ayanamsaDeg),
+          params.location.lat,
+          trueEpsDeg
+        )
+      : eph.lstDeg;
+
+  const tropicalCusps = computePlacidusCuspsTropical(ramc, params.location.lat, trueEpsDeg);
+  const cuspsSiderealLon = tropicalCusps.map(c => norm360(c - eph.ayanamsaDeg));
+
+  const planets: Record<string, { siderealLon: number; isRetrograde: boolean }> = {};
+  for (const [k, v] of Object.entries(eph.planets)) {
+    planets[k] = {
+      siderealLon: v.siderealLon,
+      isRetrograde: v.isRetrograde
+    };
+  }
+
+  return {
+    ayanamsaMode: 'kp',
+    ayanamsaDeg: eph.ayanamsaDeg,
+    ayanamsaStr: eph.ayanamsaStr,
+    cuspSystem: 'placidus',
+    nodeMode,
+    varaLord: eph.varaLord,
+    mcLon: cuspsSiderealLon[9],
+    lagnaLon: cuspsSiderealLon[0],
+    cuspsSiderealLon,
+    planets
+  };
+}
+

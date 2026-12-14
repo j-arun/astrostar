@@ -77,6 +77,19 @@ export interface EphemerisSnapshotV1 {
   bhavaCusps: BhavaCuspV1[];
 }
 
+export interface KpEphemerisSnapshotV1 {
+  ayanamsaMode: 'kp';
+  ayanamsaDeg: number;
+  ayanamsaStr: string;
+  cuspSystem: 'placidus';
+  nodeMode: NodeMode;
+  varaLord: string;
+  mcLon: number;
+  lagnaLon: number;
+  cuspsSiderealLon: number[]; // length 12, Cusps 1..12 sidereal longitudes (0..360)
+  planets: Record<string, { siderealLon: number; isRetrograde: boolean }>;
+}
+
 export interface VargaPlacementV1 {
   body: string;
   signIndex: number;

@@ -468,7 +468,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                     KP 11th CSL &amp; Career Promise
                   </div>
                   <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    11th CSL: {anchors.kp11Csl}
+                    11th CSL: {anchors.kp11Csl} · [{computedContext.kpModel.careerPromiseVerdict.rating}]
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={anchors.kpPromiseHeadline}>
                     {anchors.kpPromiseHeadline}
@@ -477,13 +477,24 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 
                 <div className="glass-subpanel rounded-xl p-3 space-y-1">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                    Classical 10L &amp; AmK Reference
+                    KP Cusp Basis &amp; Ruling Planets
                   </div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    10L {anchors.tenthLord} ({dualLordLabel}) · AmK {anchors.amkPlanet}
+                  <div
+                    className={`text-xs font-bold truncate ${
+                      computedContext.kpModel.hasExactPlacidus
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {computedContext.kpModel.hasExactPlacidus
+                      ? 'Placidus + KP New Ayanamsa'
+                      : 'Equal-House Fallback (TOB/City Missing)'}
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    {computedContext.kpModel.cuspBasisNote.slice(0, 48)}
+                  <div
+                    className="text-[11px] text-slate-600 dark:text-slate-400 truncate"
+                    title={anchors.rulingPlanetsSummary || computedContext.kpModel.cuspBasisNote}
+                  >
+                    {anchors.rulingPlanetsSummary || computedContext.kpModel.cuspBasisNote}
                   </div>
                 </div>
 
@@ -495,7 +506,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                     {anchors.upcomingGocharaHeadline}
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                    [2,6,10,11] Placement &amp; [3,5,9] Switch Matrix Ready
+                    [2,6,10,11] Placement &amp; [3,5,9,10] Switch Filtered
                   </div>
                 </div>
               </>
@@ -569,6 +580,54 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                 {showBirthOverride ? 'Hide Birth Details Input' : 'Edit Birth Details in Prompt'}
               </button>
             </div>
+            {activeSystem === 'kp_system' && !computedContext.kpModel.hasExactPlacidus && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" />
+                <span>
+                  Exact Birth Time &amp; City missing — KP is using Equal-House Lahiri fallback. Click{' '}
+                  <strong>Edit Birth Details in Prompt</strong> to supply Exact Time &amp; Birth Place for true Placidus + KP New Ayanamsa cusps.
+                </span>
+              </div>
+            )}
+            {activeSystem === 'kp_system' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-300/50 dark:border-white/10">
+                <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 min-w-0 flex-1">
+                  <span className="font-bold text-indigo-700 dark:text-indigo-300 mr-1.5">KP Ruling Planets:</span>
+                  <span>{anchors.rulingPlanetsSummary || 'Computed at query time'}</span>
+                  {computedContext.horaryResult && (
+                    <span className="ml-2 text-emerald-700 dark:text-emerald-300">
+                      · Horary #{computedContext.horaryResult.horaryNumber}: {computedContext.horaryResult.slot.signName}{' '}
+                      {computedContext.horaryResult.slot.startDegStr} ({computedContext.horaryResult.slot.starLord}/
+                      {computedContext.horaryResult.slot.subLord})
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <input
+                    type="number"
+                    min={1}
+                    max={249}
+                    value={birthOverride.horaryNumber ?? ''}
+                    onChange={e => {
+                      const val = parseInt(e.target.value, 10);
+                      setBirthOverride(prev => ({
+                        ...prev,
+                        horaryNumber: Number.isFinite(val) && val >= 1 && val <= 249 ? val : undefined
+                      }));
+                    }}
+                    placeholder="Horary # (1-249)"
+                    className="glass-control w-32 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-900 dark:text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    value={birthOverride.queryPlace ?? ''}
+                    onChange={e => setBirthOverride(prev => ({ ...prev, queryPlace: e.target.value }))}
+                    placeholder={profile.place_of_birth || 'Query City (RP/Horary)'}
+                    className="glass-control w-40 rounded-lg px-2.5 py-1 text-[11px] text-slate-900 dark:text-white placeholder:text-slate-500"
+                  />
+                </div>
+              </div>
+            )}
             {showBirthOverride && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1 border-t border-slate-300/50 dark:border-white/10">
                 <input
@@ -596,7 +655,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                   type="text"
                   value={birthOverride.ayanamsa ?? ''}
                   onChange={e => setBirthOverride(prev => ({ ...prev, ayanamsa: e.target.value }))}
-                  placeholder="Ayanamsa (Lahiri Chitrapaksha)"
+                  placeholder={activeSystem === 'kp_system' ? 'Ayanamsa (KP New)' : 'Ayanamsa (Lahiri Chitrapaksha)'}
                   className="glass-control rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-500"
                 />
               </div>
@@ -1136,7 +1195,11 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                           void handleSubmitFollowUpQuestion(activeSlot);
                                         }
                                       }}
-                                      placeholder={`Ask about unemployed job placement (Jupiter in ${anchors.tenthLord} star / Retrograde), employed job change (Saturn shift), KP CSLs, or salary peak...`}
+                                      placeholder={
+                                        activeSystem === 'kp_system'
+                                          ? `Ask a KP career follow-up (e.g., Does 10CSL ${anchors.kp10Csl} favor salaried [2,6,10,11] or switch [3,5,9,10], exact PD dates, Ruling Planets, or Horary #)...`
+                                          : `Ask about unemployed job placement (Jupiter in ${anchors.tenthLord} star / Retrograde), employed job change (Saturn shift), or salary peak...`
+                                      }
                                       className="glass-control w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
                                     />
 

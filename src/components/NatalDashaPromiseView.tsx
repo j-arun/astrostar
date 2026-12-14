@@ -76,7 +76,11 @@ import {
   buildKpChartModel,
   buildKpGeneralFollowUpPrompt,
   buildKpGeneralLifetimePrompt,
-  evaluateKpGeneralDomains
+  buildKpHoraryChart,
+  computeKpRulingPlanets,
+  evaluateKpGeneralDomains,
+  formatKpHoraryBlock,
+  formatKpRulingPlanetsBlock
 } from '../services/kpAstrologyEngine';
 import {
   buildPdSplitPlan,
@@ -359,6 +363,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   const [lifetimeCategory, setLifetimeCategory] = useState<LifetimeCategoryId>('marriage');
   const [lifetimeListMode, setLifetimeListMode] = useState<'top4_upcoming_first' | 'all_upcoming' | 'all_life_upcoming_first'>('top4_upcoming_first');
   const [lifetimeQuestion, setLifetimeQuestion] = useState<string>('');
+  const [lifetimeHoraryStr, setLifetimeHoraryStr] = useState<string>('');
+  const [lifetimeQueryPlace, setLifetimeQueryPlace] = useState<string>('');
   const [lifetimeAdapter, setLifetimeAdapter] = useState<LLMProviderId>(() => {
     try {
       const saved = localStorage.getItem('astro_lifetime_llm_provider') as LLMProviderId | null;
@@ -647,12 +653,32 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   }, [evaluation, dashaTree, todayIso]);
 
   const kpModel = useMemo(() => {
-    return buildKpChartModel(evaluation, rawPlacementsResolved);
-  }, [evaluation, rawPlacementsResolved]);
+    return buildKpChartModel(evaluation, rawPlacementsResolved, {
+      kpSnapshot: bundle?.enrichment?.kpSnapshot,
+      profile: evaluation.profile as any
+    });
+  }, [evaluation, rawPlacementsResolved, bundle?.enrichment?.kpSnapshot]);
 
   const kpDomains = useMemo(() => {
     return evaluateKpGeneralDomains(kpModel, lifetimeEval, dashaTree);
   }, [kpModel, lifetimeEval, dashaTree]);
+
+  const kpRulingPlanets = useMemo(() => {
+    return computeKpRulingPlanets({
+      timestampIso: todayIso,
+      queryPlace: lifetimeQueryPlace.trim() || evaluation.profile?.place_of_birth || undefined
+    });
+  }, [todayIso, lifetimeQueryPlace, evaluation.profile?.place_of_birth]);
+
+  const kpHoraryResult = useMemo(() => {
+    const num = parseInt(lifetimeHoraryStr.trim(), 10);
+    if (!Number.isFinite(num) || num < 1 || num > 249) return null;
+    return buildKpHoraryChart({
+      horaryNumber: num,
+      queryDateIso: todayIso,
+      queryPlace: lifetimeQueryPlace.trim() || evaluation.profile?.place_of_birth || undefined
+    });
+  }, [lifetimeHoraryStr, todayIso, lifetimeQueryPlace, evaluation.profile?.place_of_birth]);
 
   const resolveLifetimeSlotKey = (
     sys: 'parashara_jaimini' | 'kp_system',
@@ -669,7 +695,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         kpDomains,
         includeKpTransits: false,
         focusQuestion: lifetimeQuestion,
-        todayIso
+        todayIso,
+        rulingPlanets: kpRulingPlanets,
+        horaryResult: kpHoraryResult
       });
     }
     return buildNatalLifetimeGeneralPrompt({
@@ -688,7 +716,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     kpModel,
     kpDomains,
     lifetimeQuestion,
-    todayIso
+    todayIso,
+    kpRulingPlanets,
+    kpHoraryResult
   ]);
 
   const curatedQuestions = [
@@ -1189,7 +1219,9 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             kpDomains,
             includeKpTransits: false,
             focusQuestion: qToAsk,
-            todayIso
+            todayIso,
+            rulingPlanets: kpRulingPlanets,
+            horaryResult: kpHoraryResult
           })
         : buildNatalLifetimeGeneralPrompt({
             evaluation,
@@ -1257,6 +1289,13 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       .filter(t => t.result.success)
       .map(t => ({ question: t.question, answerMarkdown: t.result.answerMarkdown }));
 
+    const kpFollowUpQuestion = (() => {
+      if (lifetimeSystem !== 'kp_system') return cleanQ;
+      const extras = [formatKpRulingPlanetsBlock(kpRulingPlanets)];
+      if (kpHoraryResult) extras.push(formatKpHoraryBlock(kpHoraryResult));
+      return `${cleanQ}\n\n[LIVE QUERY RULING PLANETS / HORARY SNAPSHOT]\n${extras.join('\n\n')}`;
+    })();
+
     const fuPrompt =
       lifetimeSystem === 'kp_system'
         ? buildKpGeneralFollowUpPrompt({
@@ -1264,7 +1303,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             baseSystemInstruction: targetRep.systemInstruction || activeLifetimePrompt.systemInstruction,
             priorReportMarkdown: targetRep.answerMarkdown,
             priorFollowUps: priorFups,
-            followUpQuestion: cleanQ,
+            followUpQuestion: kpFollowUpQuestion,
             includeKpTransits: false,
             providerLabel: LLM_PROVIDERS[providerId]?.name || providerId
           })
@@ -3741,9 +3780,56 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
                 KP General Prediction Scorecard (12 CSLs &bull; 4-Step ABCD &bull; DBA Upcoming First)
               </span>
-              <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
-                Pure KP System Only (Zero Parashara / Zero Transits)
+              <span
+                className={`text-[11px] font-mono font-semibold ${
+                  kpModel.hasExactPlacidus
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                {kpModel.hasExactPlacidus
+                  ? `Placidus Cusps + ${kpModel.ayanamsaLabel} (Zero Transits)`
+                  : 'Equal-House Fallback — Missing TOB/City (Cusp Verdicts Capped)'}
               </span>
+            </div>
+
+            {!kpModel.hasExactPlacidus && kpModel.missingBirthDataWarning && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" />
+                <span>{kpModel.missingBirthDataWarning}</span>
+              </div>
+            )}
+
+            <div className="glass-control rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="text-[11px] font-mono text-slate-700 dark:text-slate-200 min-w-0 flex-1">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300 mr-1.5">Ruling Planets:</span>
+                <span>{kpRulingPlanets.summaryLine}</span>
+                {kpHoraryResult && (
+                  <span className="ml-2 text-indigo-700 dark:text-indigo-300">
+                    &bull; Horary #{kpHoraryResult.horaryNumber}: {kpHoraryResult.slot.signName}{' '}
+                    {kpHoraryResult.slot.startDegStr} ({kpHoraryResult.slot.starLord}/
+                    {kpHoraryResult.slot.subLord})
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <input
+                  type="number"
+                  min={1}
+                  max={249}
+                  value={lifetimeHoraryStr}
+                  onChange={e => setLifetimeHoraryStr(e.target.value)}
+                  placeholder="Horary # (1-249)"
+                  className="glass-control w-32 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-900 dark:text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  value={lifetimeQueryPlace}
+                  onChange={e => setLifetimeQueryPlace(e.target.value)}
+                  placeholder={evaluation.profile?.place_of_birth || 'Query City (for RP/Horary)'}
+                  className="glass-control w-44 rounded-lg px-2.5 py-1 text-[11px] text-slate-900 dark:text-white placeholder:text-slate-500"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">

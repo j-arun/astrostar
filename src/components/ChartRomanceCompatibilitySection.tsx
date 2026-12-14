@@ -463,7 +463,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     KP 11th CSL &amp; Marriage Promise
                   </div>
                   <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    11th CSL: {anchors.kp11Csl}
+                    11th CSL: {anchors.kp11Csl} · [{computedContext.kpModel.lovePromiseVerdict.rating}]
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={anchors.kpLovePromiseHeadline}>
                     {anchors.kpLovePromiseHeadline}
@@ -472,13 +472,24 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
 
                 <div className="glass-subpanel rounded-xl p-3 space-y-1">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                    7th Lord · DK · UL Reference
+                    KP Cusp Basis &amp; Ruling Planets
                   </div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    7L {anchors.seventhLord} · DK {anchors.dkPlanet} · UL {anchors.ulSign}
+                  <div
+                    className={`text-xs font-bold truncate ${
+                      computedContext.kpModel.hasExactPlacidus
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {computedContext.kpModel.hasExactPlacidus
+                      ? 'Placidus + KP New Ayanamsa'
+                      : 'Equal-House Fallback (TOB/City Missing)'}
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                    {computedContext.kpModel.cuspBasisNote.slice(0, 48)}
+                  <div
+                    className="text-[11px] text-slate-600 dark:text-slate-400 truncate"
+                    title={anchors.rulingPlanetsSummary || computedContext.kpModel.cuspBasisNote}
+                  >
+                    {anchors.rulingPlanetsSummary || computedContext.kpModel.cuspBasisNote}
                   </div>
                 </div>
 
@@ -490,7 +501,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     {anchors.upcomingLoveGocharaHeadline}
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                    [2,5,7,11] Sign-Star-Sub + DBA Timeline Ready
+                    [2,5,7,11] Filtered Sign-Star-Sub + DBA Ready
                   </div>
                 </div>
               </>
@@ -565,6 +576,54 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                 {showBirthOverride ? 'Hide Birth Details Input' : 'Edit Birth Details in Prompt'}
               </button>
             </div>
+            {activeSystem === 'kp_system' && !computedContext.kpModel.hasExactPlacidus && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" />
+                <span>
+                  Exact Birth Time &amp; City missing — KP is using Equal-House Lahiri fallback. Click{' '}
+                  <strong>Edit Birth Details in Prompt</strong> to supply Exact Time &amp; Birth Place for true Placidus + KP New Ayanamsa cusps.
+                </span>
+              </div>
+            )}
+            {activeSystem === 'kp_system' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-300/50 dark:border-white/10">
+                <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 min-w-0 flex-1">
+                  <span className="font-bold text-indigo-700 dark:text-indigo-300 mr-1.5">KP Ruling Planets:</span>
+                  <span>{anchors.rulingPlanetsSummary || 'Computed at query time'}</span>
+                  {computedContext.horaryResult && (
+                    <span className="ml-2 text-emerald-700 dark:text-emerald-300">
+                      · Horary #{computedContext.horaryResult.horaryNumber}: {computedContext.horaryResult.slot.signName}{' '}
+                      {computedContext.horaryResult.slot.startDegStr} ({computedContext.horaryResult.slot.starLord}/
+                      {computedContext.horaryResult.slot.subLord})
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <input
+                    type="number"
+                    min={1}
+                    max={249}
+                    value={birthOverride.horaryNumber ?? ''}
+                    onChange={e => {
+                      const val = parseInt(e.target.value, 10);
+                      setBirthOverride(prev => ({
+                        ...prev,
+                        horaryNumber: Number.isFinite(val) && val >= 1 && val <= 249 ? val : undefined
+                      }));
+                    }}
+                    placeholder="Horary # (1-249)"
+                    className="glass-control w-32 rounded-lg px-2.5 py-1 text-[11px] font-mono text-slate-900 dark:text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    value={birthOverride.queryPlace ?? ''}
+                    onChange={e => setBirthOverride(prev => ({ ...prev, queryPlace: e.target.value }))}
+                    placeholder={profile.place_of_birth || 'Query City (RP/Horary)'}
+                    className="glass-control w-40 rounded-lg px-2.5 py-1 text-[11px] text-slate-900 dark:text-white placeholder:text-slate-500"
+                  />
+                </div>
+              </div>
+            )}
             {showBirthOverride && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1 border-t border-slate-300/50 dark:border-white/10">
                 <input
@@ -592,7 +651,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                   type="text"
                   value={birthOverride.ayanamsa ?? ''}
                   onChange={e => setBirthOverride(prev => ({ ...prev, ayanamsa: e.target.value }))}
-                  placeholder="Ayanamsa (Lahiri Chitrapaksha)"
+                  placeholder={activeSystem === 'kp_system' ? 'Ayanamsa (KP New)' : 'Ayanamsa (Lahiri Chitrapaksha)'}
                   className="glass-control rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-500"
                 />
               </div>
@@ -897,9 +956,9 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     Generating {activeSystem === 'kp_system' ? 'KP System (7CSL + 4-Step ABCD + DBA)' : 'Parashara & Jaimini + Celestial Gochara'} Love Report via{' '}
                     {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}...
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
                     {activeSystem === 'kp_system'
-                      ? `Evaluating 7th CSL (${anchors.kp7Csl}), 5th CSL (${anchors.kp5Csl}), 11th CSL (${anchors.kp11Csl}), [2,5,7,11] vs [1,6,10,12] longevity, Partner Regions/Syllables, DBA dates, and KP Transit Sign-Star-Sub locks.`
+                      ? `Evaluating 7th CSL (${anchors.kp7Csl}), 5th CSL (${anchors.kp5Csl}), 11th CSL (${anchors.kp11Csl}), Ruling Planets, [2,5,7,11] vs [1,6,10,12] longevity, chronological DBA + Pratyantara dates, and filtered KP Transit Sign-Star-Sub locks.`
                       : 'Synthesizing D1..D30, SAV/BAV, Shadbala, Jaimini (candidate Indian states/regions, syllables), life-wide meeting timelines with Long-Term vs. Short-Term verdicts, and 36-month Celestial Jupiter/Saturn Nakshatra & Retrograde triggers.'}
                   </p>
                 </div>
@@ -971,7 +1030,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                           ? [
                               `Analyze KP 7th CSL (${anchors.kp7Csl}) & 5th CSL (${anchors.kp5Csl}): does it confirm love marriage [5,7,11] and enduring [2,7,11] bond?`,
                               'List exact DBA (MD > AD > PD) dates triggering first meeting, Long-Term vs Short-Term duration, and formal commitment.',
-                              'Show KP Transit Sign-Star-Sub locks (Jupiter/Saturn/Venus) + likely Indian states/regions & syllables.'
+                              'Using Ruling Planets + 4th CSL [4,11,12] / Horary (if supplied), judge marriage timing and house purchase separately.'
                             ]
                           : [
                               `Which upcoming Jupiter transits in 7L (${anchors.seventhLord}) / Venus / DK Nakshatra & Retrograde trigger serious partner placement?`,
@@ -1128,7 +1187,11 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                                           void handleSubmitFollowUpQuestion(activeSlot);
                                         }
                                       }}
-                                      placeholder="Ask about partner region/Indian states, name syllables, Jupiter/Saturn Gochara windows, Long-Term vs Short-Term longevity, or KP 7th CSL..."
+                                      placeholder={
+                                        activeSystem === 'kp_system'
+                                          ? 'Ask a KP follow-up (e.g., "Will she call today?", "House purchase via 4th CSL [4,11,12]", exact PD dates, or Ruling Planets check)...'
+                                          : 'Ask about partner region/Indian states, name syllables, Jupiter/Saturn Gochara windows, Long-Term vs Short-Term longevity...'
+                                      }
                                       className="glass-control w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500/60"
                                     />
 
@@ -1231,7 +1294,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
                     {activeSystem === 'kp_system'
-                      ? `Run KP System (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}) above to judge marriage promise via 7th CSL (${anchors.kp7Csl}), 5th CSL (${anchors.kp5Csl}), 11th CSL (${anchors.kp11Csl}), DBA timelines (Long-Term vs Short-Term), regions/syllables, and KP Transit Sign-Star-Sub locks — then compare & download alongside Parashara+Jaimini.`
+                      ? `Run KP System (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}) above to judge marriage promise via 7th CSL (${anchors.kp7Csl}), 5th CSL (${anchors.kp5Csl}), 11th CSL (${anchors.kp11Csl}), Ruling Planets, optional Horary #1-249, DBA timelines, and filtered KP Transit Sign-Star-Sub locks.`
                       : 'Run Parashara & Jaimini above to map partner traits, candidate Indian states/regions, phonetic syllables, every meeting timeline with Long-Term vs Short-Term longevity, and Celestial Jupiter/Saturn Gochara partner-placement & shift triggers — or switch to KP System to compare both.'}
                   </p>
                 </div>

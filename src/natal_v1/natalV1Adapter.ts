@@ -1,9 +1,10 @@
 import {
   DashaMdV1,
+  KpEphemerisSnapshotV1,
   NatalV1PrivateLinkRecord,
   SodhyaPindaEntryV1
 } from './types';
-import { RASHI_NAMES_V1, RASHI_SHORT_EN } from './ephemerisEngine';
+import { computeKpEphemerisSnapshotFromBirth, RASHI_NAMES_V1, RASHI_SHORT_EN } from './ephemerisEngine';
 import { runNatalV1LocalCpuPipeline } from './natalV1Pipeline';
 import {
   listNatalV1PrivateLinks,
@@ -51,6 +52,7 @@ export interface NatalV1EnrichmentPayload {
     }>;
   };
   yogasAndDoshas: YogaDoshaData;
+  kpSnapshot?: KpEphemerisSnapshotV1;
 }
 
 export interface NatalV1AdaptedPersonBundle {
@@ -380,6 +382,14 @@ export function loadNatalV1AdaptedPerson(
     }))
   };
 
+  // 5. Compute PII-free KP Snapshot (KP New Ayanamsa + Placidus Cusps 1..12) from link coordinates
+  const kpSnapshot: KpEphemerisSnapshotV1 = computeKpEphemerisSnapshotFromBirth({
+    dob: link.dob,
+    tob: link.tob,
+    location: computed.resolvedPlace,
+    nodeMode: link.nodeMode || 'mean'
+  });
+
   return {
     profile,
     placements,
@@ -396,7 +406,8 @@ export function loadNatalV1AdaptedPerson(
         sodhyaPindas: chart.ashtakavarga.sodhyaPindas,
         allHousesOverview
       },
-      yogasAndDoshas
+      yogasAndDoshas,
+      kpSnapshot
     },
     dumpText
   };

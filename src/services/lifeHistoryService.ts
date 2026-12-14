@@ -20,9 +20,15 @@ import {
   buildKpChartModel,
   buildKpGeneralFollowUpPrompt,
   buildKpGeneralLifetimePrompt,
+  buildKpHoraryChart,
+  computeKpRulingPlanets,
   evaluateKpGeneralDomains,
+  formatKpHoraryBlock,
+  formatKpRulingPlanetsBlock,
   KpChartModel,
-  KpGeneralDomainsEvaluation
+  KpGeneralDomainsEvaluation,
+  KpHoraryResult,
+  KpRulingPlanets
 } from './kpAstrologyEngine';
 
 export type LifeHistoryProviderId = 'gemini_pro' | 'claude_fable';
@@ -66,6 +72,15 @@ export interface StoredLifeHistoryReport extends NatalDashaAiSynthesisResult {
 
 export type LifeHistoryReportsByProvider = Partial<Record<LifeHistoryStorageSlotId, StoredLifeHistoryReport>>;
 
+export interface LifeHistoryBirthOverrideInput {
+  date?: string;
+  time?: string;
+  place?: string;
+  ayanamsa?: string;
+  horaryNumber?: number;
+  queryPlace?: string;
+}
+
 export interface LifeHistoryComputedContext {
   personId: string;
   systemId: LifeHistorySystemId;
@@ -76,6 +91,8 @@ export interface LifeHistoryComputedContext {
   lifetimeEval: LifetimeNatalEvaluation;
   kpModel: KpChartModel;
   kpDomains: KpGeneralDomainsEvaluation;
+  rulingPlanets?: KpRulingPlanets;
+  horaryResult?: KpHoraryResult | null;
   promptResult: NatalDashaPromptResult;
 }
 
@@ -260,6 +277,11 @@ export function buildCompleteLifeHistoryContext(params: {
   enrichment?: NatalV1EnrichmentInput;
   customFocusNote?: string;
   systemId?: LifeHistorySystemId;
+  birthOverride?: LifeHistoryBirthOverrideInput;
+  horaryNumber?: number;
+  queryPlace?: string;
+  queryDateIso?: string;
+  queryTime24?: string;
 }): LifeHistoryComputedContext {
   const {
     personId,
@@ -268,7 +290,12 @@ export function buildCompleteLifeHistoryContext(params: {
     apiIntervals,
     enrichment,
     customFocusNote,
-    systemId = 'parashara_jaimini'
+    systemId = 'parashara_jaimini',
+    birthOverride,
+    horaryNumber,
+    queryPlace,
+    queryDateIso,
+    queryTime24
   } = params;
 
   const { dashaTree, evaluation } = evaluateNatalDashaPromise({
@@ -281,8 +308,28 @@ export function buildCompleteLifeHistoryContext(params: {
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const lifetimeEval = evaluateLifetimeNatalWindows(evaluation, dashaTree, todayIso);
-  const kpModel = buildKpChartModel(evaluation, placements as NatalPlacementRow[]);
+  const kpModel = buildKpChartModel(evaluation, placements as NatalPlacementRow[], {
+    kpSnapshot: enrichment?.kpSnapshot,
+    birthOverride,
+    profile: profile as any
+  });
   const kpDomains = evaluateKpGeneralDomains(kpModel, lifetimeEval, dashaTree);
+
+  const effectivePlace = (queryPlace || birthOverride?.queryPlace || birthOverride?.place || profile.place_of_birth || '').trim();
+  const effectiveHoraryNum = horaryNumber ?? birthOverride?.horaryNumber;
+  const rulingPlanets = computeKpRulingPlanets({
+    timestampIso: queryDateIso || todayIso,
+    queryTime24,
+    queryPlace: effectivePlace || undefined
+  });
+  const horaryResult = effectiveHoraryNum
+    ? buildKpHoraryChart({
+        horaryNumber: effectiveHoraryNum,
+        queryDateIso: queryDateIso || todayIso,
+        queryTime24,
+        queryPlace: effectivePlace || undefined
+      })
+    : null;
 
   const cleanNote = (customFocusNote || '').trim();
 
@@ -295,7 +342,9 @@ export function buildCompleteLifeHistoryContext(params: {
       kpDomains,
       includeKpTransits: true,
       focusQuestion: cleanNote || undefined,
-      todayIso
+      todayIso,
+      rulingPlanets,
+      horaryResult
     });
 
     return {
@@ -308,6 +357,8 @@ export function buildCompleteLifeHistoryContext(params: {
       lifetimeEval,
       kpModel,
       kpDomains,
+      rulingPlanets,
+      horaryResult,
       promptResult: kpPromptResult
     };
   }
@@ -355,6 +406,8 @@ export function buildCompleteLifeHistoryContext(params: {
     lifetimeEval,
     kpModel,
     kpDomains,
+    rulingPlanets,
+    horaryResult,
     promptResult
   };
 }
@@ -458,12 +511,19 @@ export function buildLifeHistoryFollowUpPrompt(params: {
       question: t.question,
       answerMarkdown: t.answerMarkdown
     }));
+    const liveExtras: string[] = [];
+    if (context.rulingPlanets) liveExtras.push(formatKpRulingPlanetsBlock(context.rulingPlanets));
+    if (context.horaryResult) liveExtras.push(formatKpHoraryBlock(context.horaryResult));
+    const qWithLiveContext = liveExtras.length
+      ? `${followUpQuestion.trim()}\n\n[LIVE QUERY RULING PLANETS / HORARY SNAPSHOT]\n${liveExtras.join('\n\n')}`
+      : followUpQuestion;
+
     return buildKpGeneralFollowUpPrompt({
       basePrompt,
       baseSystemInstruction: systemInstruction,
       priorReportMarkdown: priorReport.answerMarkdown || '',
       priorFollowUps,
-      followUpQuestion,
+      followUpQuestion: qWithLiveContext,
       includeKpTransits: true,
       providerLabel
     });

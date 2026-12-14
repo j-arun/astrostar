@@ -31,6 +31,7 @@ import {
   buildLifeHistoryFollowUpPrompt,
   fetchPersonFullLifelineBundle,
   formatLifeHistoryPromptForCopy,
+  LifeHistoryBirthOverrideInput,
   LifeHistoryComputedContext,
   LifeHistoryFollowUpTurn,
   LifeHistoryProviderId,
@@ -559,6 +560,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   const [customFocusNote, setCustomFocusNote] = useState<string>('');
   const [activeSystem, setActiveSystem] = useState<LifeHistorySystemId>('parashara_jaimini');
   const [compareSystems, setCompareSystems] = useState<boolean>(false);
+  const [birthOverride, setBirthOverride] = useState<LifeHistoryBirthOverrideInput>({});
+  const [showKpBirthBar, setShowKpBirthBar] = useState<boolean>(false);
   const [activeProviderTab, setActiveProviderTab] = useState<LifeHistoryProviderId>(() =>
     reports.claude_fable?.success && !reports.gemini_pro?.success ? 'claude_fable' : 'gemini_pro'
   );
@@ -584,6 +587,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     setFollowUpDraftBySlot({});
     setFollowUpErrorBySlot({});
     setCompareSystems(false);
+    setBirthOverride({});
 
     fetchPersonFullLifelineBundle(personId, profile, placements).then(bundle => {
       if (cancelled) return;
@@ -606,9 +610,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
       apiIntervals: loadedIntervals,
       enrichment: loadedEnrichment || enrichment,
       customFocusNote,
-      systemId: activeSystem
+      systemId: activeSystem,
+      birthOverride
     });
-  }, [personId, profile, placements, loadedIntervals, loadedEnrichment, enrichment, customFocusNote, activeSystem]);
+  }, [personId, profile, placements, loadedIntervals, loadedEnrichment, enrichment, customFocusNote, activeSystem, birthOverride]);
 
   useEffect(() => {
     onContextReady?.(computedContext);
@@ -658,7 +663,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
             apiIntervals: bundle.apiIntervals,
             enrichment: bundle.enrichment || loadedEnrichment || enrichment,
             customFocusNote,
-            systemId: activeSystem
+            systemId: activeSystem,
+            birthOverride
           });
         }
       }
@@ -794,7 +800,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
             apiIntervals: bundle.apiIntervals,
             enrichment: bundle.enrichment || loadedEnrichment || enrichment,
             customFocusNote,
-            systemId: activeSystem
+            systemId: activeSystem,
+            birthOverride
           });
         }
       }
@@ -946,10 +953,108 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
             </div>
             <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
               {activeSystem === 'kp_system'
-                ? 'KP Only: 12 Bhava Cuspal Sub-Lords · 4-Step ABCD · Money, Status & Health + KP Transits'
+                ? 'KP Only: Placidus Cusps · 4-Step ABCD · Ruling Planets · Horary #1-249 · Filtered KP Transits'
                 : 'Parashara + Jaimini + Divisional Vargas (D1–D30) + SAV/Shadbala'}
             </span>
           </div>
+
+          {activeSystem === 'kp_system' && (
+            <div className="glass-subpanel rounded-2xl px-4 py-3 space-y-2.5 border border-emerald-500/30">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span
+                    className={`font-bold ${
+                      computedContext.kpModel.hasExactPlacidus
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {computedContext.kpModel.hasExactPlacidus
+                      ? `Placidus + ${computedContext.kpModel.ayanamsaLabel}`
+                      : 'Equal-House Fallback (Birth Time/City Missing)'}
+                  </span>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-[11px] font-mono text-slate-700 dark:text-slate-300 truncate">
+                    {computedContext.rulingPlanets?.summaryLine}
+                  </span>
+                  {computedContext.horaryResult && (
+                    <span className="text-[11px] font-mono text-indigo-700 dark:text-indigo-300">
+                      · Horary #{computedContext.horaryResult.horaryNumber}: {computedContext.horaryResult.slot.signName}{' '}
+                      {computedContext.horaryResult.slot.startDegStr} ({computedContext.horaryResult.slot.starLord}/
+                      {computedContext.horaryResult.slot.subLord})
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowKpBirthBar(v => !v)}
+                  className="glass-control px-2.5 py-1 rounded-lg text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:opacity-85 cursor-pointer shrink-0"
+                >
+                  {showKpBirthBar ? 'Hide Birth Time/City' : 'Set Birth Time/City (Placidus)'}
+                </button>
+              </div>
+
+              {!computedContext.kpModel.hasExactPlacidus && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" />
+                  <span>
+                    {computedContext.kpModel.missingBirthDataWarning} Click <strong>Set Birth Time/City (Placidus)</strong> to enter exact Birth Time &amp; City.
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={249}
+                  value={birthOverride.horaryNumber ?? ''}
+                  onChange={e => {
+                    const val = parseInt(e.target.value, 10);
+                    setBirthOverride(prev => ({
+                      ...prev,
+                      horaryNumber: Number.isFinite(val) && val >= 1 && val <= 249 ? val : undefined
+                    }));
+                  }}
+                  placeholder="Optional Horary # (1-249)"
+                  className="glass-control w-44 rounded-lg px-2.5 py-1.5 text-[11px] font-mono text-slate-900 dark:text-white placeholder:text-slate-500"
+                />
+                <input
+                  type="text"
+                  value={birthOverride.queryPlace ?? ''}
+                  onChange={e => setBirthOverride(prev => ({ ...prev, queryPlace: e.target.value }))}
+                  placeholder={profile.place_of_birth || 'Query City (RP & Horary)'}
+                  className="glass-control w-52 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-900 dark:text-white placeholder:text-slate-500"
+                />
+              </div>
+
+              {showKpBirthBar && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-slate-300/50 dark:border-white/10">
+                  <input
+                    type="text"
+                    value={birthOverride.date ?? ''}
+                    onChange={e => setBirthOverride(prev => ({ ...prev, date: e.target.value }))}
+                    placeholder={profile.date_of_birth || 'Birth Date (YYYY-MM-DD)'}
+                    className="glass-control rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    value={birthOverride.time ?? ''}
+                    onChange={e => setBirthOverride(prev => ({ ...prev, time: e.target.value }))}
+                    placeholder="Exact Birth Time (e.g. 04:42 AM)"
+                    className="glass-control rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    value={birthOverride.place ?? ''}
+                    onChange={e => setBirthOverride(prev => ({ ...prev, place: e.target.value }))}
+                    placeholder={profile.place_of_birth || 'Birth City (e.g. Chennai)'}
+                    className="glass-control rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-500"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 5-Pillar Natal Summary (or KP Money/Status/Health Scorecard) + Life Lifeline Preview */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

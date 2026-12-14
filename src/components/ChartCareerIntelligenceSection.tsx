@@ -7,7 +7,9 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Columns,
   Copy,
+  Download,
   Eye,
   HardDrive,
   Loader2,
@@ -28,12 +30,16 @@ import {
   CareerFollowUpTurn,
   CareerProviderId,
   CareerReportsByProvider,
+  CareerStorageSlotId,
+  CareerSystemId,
   formatCareerPromptForCopy,
   MAX_CAREER_FOLLOW_UPS,
+  resolveCareerStorageSlot,
   runCareerFollowUpQuestion,
   runCareerIntelligenceAnalysis,
   StoredCareerIntelligenceReport
 } from '../services/careerIntelligenceService';
+import { downloadCareerPdf } from '../services/careerAndRomancePdfExport';
 import { renderEditorialMarkdown } from './ChartLifeHistorySection';
 
 interface ChartCareerIntelligenceSectionProps {
@@ -49,11 +55,11 @@ interface ChartCareerIntelligenceSectionProps {
   defaultProvider?: CareerProviderId;
   runTriggerCounter?: number;
   onReportGenerated: (
-    providerId: CareerProviderId,
+    slotId: CareerStorageSlotId,
     result: StoredCareerIntelligenceReport
   ) => void;
   onFollowUpGenerated?: (
-    providerId: CareerProviderId,
+    slotId: CareerStorageSlotId,
     followUpTurn: CareerFollowUpTurn
   ) => void;
 }
@@ -75,21 +81,23 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 }) => {
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
   const [loadedEnrichment, setLoadedEnrichment] = useState<NatalV1EnrichmentInput | undefined>(enrichment);
+  const [activeSystem, setActiveSystem] = useState<CareerSystemId>('parashara_jaimini');
+  const [compareMode, setCompareMode] = useState<boolean>(false);
   const [selectedProvider, setSelectedProvider] = useState<CareerProviderId>(() =>
     defaultProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'
   );
-  const [runningProvider, setRunningProvider] = useState<CareerProviderId | null>(null);
+  const [runningSlot, setRunningSlot] = useState<CareerStorageSlotId | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
   const [showPromptPreview, setShowPromptPreview] = useState<boolean>(false);
   const [showBirthOverride, setShowBirthOverride] = useState<boolean>(false);
   const [birthOverride, setBirthOverride] = useState<CareerBirthOverrideInput>({});
   const [customCareerQuestion, setCustomCareerQuestion] = useState<string>('');
 
-  // Follow-up Career Q&A states
-  const [askComposerOpenByProvider, setAskComposerOpenByProvider] = useState<Partial<Record<CareerProviderId, boolean>>>({});
-  const [followUpDraftByProvider, setFollowUpDraftByProvider] = useState<Partial<Record<CareerProviderId, string>>>({});
-  const [runningFollowUpProvider, setRunningFollowUpProvider] = useState<CareerProviderId | null>(null);
-  const [followUpErrorByProvider, setFollowUpErrorByProvider] = useState<Partial<Record<CareerProviderId, string>>>({});
+  // Follow-up Career Q&A states keyed by storage slot
+  const [askComposerOpenBySlot, setAskComposerOpenBySlot] = useState<Partial<Record<CareerStorageSlotId, boolean>>>({});
+  const [followUpDraftBySlot, setFollowUpDraftBySlot] = useState<Partial<Record<CareerStorageSlotId, string>>>({});
+  const [runningFollowUpSlot, setRunningFollowUpSlot] = useState<CareerStorageSlotId | null>(null);
+  const [followUpErrorBySlot, setFollowUpErrorBySlot] = useState<Partial<Record<CareerStorageSlotId, string>>>({});
   const [copiedFollowUpKey, setCopiedFollowUpKey] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -103,9 +111,10 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
     setLoadedIntervals(undefined);
     setLoadedEnrichment(enrichment);
     setBirthOverride({});
-    setAskComposerOpenByProvider({});
-    setFollowUpDraftByProvider({});
-    setFollowUpErrorByProvider({});
+    setAskComposerOpenBySlot({});
+    setFollowUpDraftBySlot({});
+    setFollowUpErrorBySlot({});
+    setCompareMode(false);
 
     fetchPersonFullLifelineBundle(personId, profile, placements).then(bundle => {
       if (cancelled) return;
@@ -122,11 +131,22 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 
   useEffect(() => {
     if (!userPickedProviderRef.current) {
-      if (reports[selectedProvider]?.success) return;
-      if (reports.gemini_pro?.success) setSelectedProvider('gemini_pro');
-      else if (reports.claude_fable?.success) setSelectedProvider('claude_fable');
+      const activeSlot = resolveCareerStorageSlot(activeSystem, selectedProvider);
+      if (reports[activeSlot]?.success) return;
+      if (reports[resolveCareerStorageSlot(activeSystem, 'gemini_pro')]?.success) {
+        setSelectedProvider('gemini_pro');
+      } else if (reports[resolveCareerStorageSlot(activeSystem, 'claude_fable')]?.success) {
+        setSelectedProvider('claude_fable');
+      }
     }
-  }, [reports.gemini_pro?.success, reports.claude_fable?.success, selectedProvider]);
+  }, [
+    activeSystem,
+    selectedProvider,
+    reports.gemini_pro?.success,
+    reports.claude_fable?.success,
+    reports.kp_gemini_pro?.success,
+    reports.kp_claude_fable?.success
+  ]);
 
   const computedContext = useMemo(() => {
     return buildCareerIntelligenceContext({
@@ -136,22 +156,71 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
       apiIntervals: loadedIntervals,
       enrichment: loadedEnrichment || enrichment,
       birthOverride,
+      systemId: activeSystem,
       customQuestion: customCareerQuestion
     });
-  }, [personId, profile, placements, loadedIntervals, loadedEnrichment, enrichment, birthOverride, customCareerQuestion]);
+  }, [
+    personId,
+    profile,
+    placements,
+    loadedIntervals,
+    loadedEnrichment,
+    enrichment,
+    birthOverride,
+    activeSystem,
+    customCareerQuestion
+  ]);
 
-  const handleRunSelectedProvider = async (overrideProvider?: CareerProviderId) => {
+  const activeSlot = resolveCareerStorageSlot(activeSystem, selectedProvider);
+  const parasharaSlot = resolveCareerStorageSlot('parashara_jaimini', selectedProvider);
+  const kpSlot = resolveCareerStorageSlot('kp_system', selectedProvider);
+  const parasharaReport = reports[parasharaSlot];
+  const kpReport = reports[kpSlot];
+  const activeReport = reports[activeSlot];
+
+  const isGeminiReady = Boolean(reports[resolveCareerStorageSlot(activeSystem, 'gemini_pro')]?.success);
+  const isFableReady = Boolean(reports[resolveCareerStorageSlot(activeSystem, 'claude_fable')]?.success);
+  const isParasharaReadyForProv = Boolean(parasharaReport?.success);
+  const isKpReadyForProv = Boolean(kpReport?.success);
+  const bothSystemsReady = isParasharaReadyForProv && isKpReadyForProv;
+
+  useEffect(() => {
+    if (!bothSystemsReady && compareMode) {
+      setCompareMode(false);
+    }
+  }, [bothSystemsReady, compareMode]);
+
+  const handleRunSelectedProvider = async (
+    overrideProvider?: CareerProviderId,
+    overrideSystem?: CareerSystemId
+  ) => {
     const providerId = overrideProvider || selectedProvider;
-    if (runningProvider !== null || runningFollowUpProvider !== null) return;
+    const systemToRun = overrideSystem || activeSystem;
+    const targetSlot = resolveCareerStorageSlot(systemToRun, providerId);
+    if (runningSlot !== null || runningFollowUpSlot !== null) return;
 
     userPickedProviderRef.current = true;
     setSelectedProvider(providerId);
-    setRunningProvider(providerId);
+    setActiveSystem(systemToRun);
+    setRunningSlot(targetSlot);
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      let ctxToRun = computedContext;
+      let ctxToRun =
+        systemToRun === activeSystem
+          ? computedContext
+          : buildCareerIntelligenceContext({
+              personId,
+              profile,
+              placements,
+              apiIntervals: loadedIntervals,
+              enrichment: loadedEnrichment || enrichment,
+              birthOverride,
+              systemId: systemToRun,
+              customQuestion: customCareerQuestion
+            });
+
       if (!loadedIntervals) {
         const bundle = await fetchPersonFullLifelineBundle(personId, profile, placements);
         if (bundle.apiIntervals?.length || bundle.enrichment) {
@@ -164,6 +233,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
             apiIntervals: bundle.apiIntervals,
             enrichment: bundle.enrichment || loadedEnrichment || enrichment,
             birthOverride,
+            systemId: systemToRun,
             customQuestion: customCareerQuestion
           });
         }
@@ -174,10 +244,10 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
         context: ctxToRun,
         abortSignal: controller.signal
       });
-      onReportGenerated(providerId, result);
+      onReportGenerated(targetSlot, result);
     } finally {
       abortRef.current = null;
-      setRunningProvider(null);
+      setRunningSlot(null);
     }
   };
 
@@ -185,7 +255,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
   useEffect(() => {
     if (runTriggerCounter > lastHandledTriggerRef.current) {
       lastHandledTriggerRef.current = runTriggerCounter;
-      void handleRunSelectedProvider(selectedProvider);
+      void handleRunSelectedProvider(selectedProvider, activeSystem);
     }
   }, [runTriggerCounter]);
 
@@ -197,7 +267,6 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
     followUpAbortRef.current?.abort();
   };
 
-  const activeReport = reports[selectedProvider];
   const hasUnsentCustomQuestion = customCareerQuestion.trim().length > 0;
   const fullCopyablePrompt = useMemo(() => {
     const sys =
@@ -238,33 +307,33 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
     setTimeout(() => setCopiedPrompt(false), 2000);
   };
 
-  const handleOpenAskComposer = (providerId: CareerProviderId) => {
-    setAskComposerOpenByProvider(prev => ({ ...prev, [providerId]: true }));
-    setFollowUpErrorByProvider(prev => ({ ...prev, [providerId]: undefined }));
+  const handleOpenAskComposer = (slotId: CareerStorageSlotId) => {
+    setAskComposerOpenBySlot(prev => ({ ...prev, [slotId]: true }));
+    setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
     setTimeout(() => followUpTextareaRef.current?.focus(), 60);
   };
 
-  const handleCopyFollowUpDraftPrompt = async (providerId: CareerProviderId) => {
-    const report = reports[providerId];
+  const handleCopyFollowUpDraftPrompt = async (slotId: CareerStorageSlotId) => {
+    const report = reports[slotId];
     if (!report?.success) return;
-    const draft = (followUpDraftByProvider[providerId] || '').trim() || '[Enter your specific Career question here]';
+    const draft = (followUpDraftBySlot[slotId] || '').trim() || '[Enter your specific Career question here]';
     const { prompt, systemInstruction } = buildCareerFollowUpPrompt({
-      providerId,
+      providerId: selectedProvider,
       context: computedContext,
       priorReport: report,
       followUpQuestion: draft
     });
-    await copyTextToClipboard(formatCareerPromptForCopy(systemInstruction, prompt), `draft-${providerId}`);
+    await copyTextToClipboard(formatCareerPromptForCopy(systemInstruction, prompt), `draft-${slotId}`);
   };
 
-  const handleCopySavedFollowUpPrompt = async (turn: CareerFollowUpTurn, providerId: CareerProviderId) => {
-    const report = reports[providerId];
+  const handleCopySavedFollowUpPrompt = async (turn: CareerFollowUpTurn, slotId: CareerStorageSlotId) => {
+    const report = reports[slotId];
     const built =
       turn.promptUsed && turn.systemInstructionUsed
         ? { prompt: turn.promptUsed, systemInstruction: turn.systemInstructionUsed }
         : report?.success
         ? buildCareerFollowUpPrompt({
-            providerId,
+            providerId: selectedProvider,
             context: computedContext,
             priorReport: report,
             followUpQuestion: turn.question
@@ -275,28 +344,28 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
     await copyTextToClipboard(formatCareerPromptForCopy(built.systemInstruction, built.prompt), turn.id);
   };
 
-  const handleSubmitFollowUpQuestion = async (providerId: CareerProviderId) => {
-    const report = reports[providerId];
-    const question = (followUpDraftByProvider[providerId] || '').trim();
-    if (!report?.success || !question || runningFollowUpProvider !== null || runningProvider !== null) return;
+  const handleSubmitFollowUpQuestion = async (slotId: CareerStorageSlotId) => {
+    const report = reports[slotId];
+    const question = (followUpDraftBySlot[slotId] || '').trim();
+    if (!report?.success || !question || runningFollowUpSlot !== null || runningSlot !== null) return;
 
     const existingFollowUps = Array.isArray(report.followUps) ? report.followUps : [];
     if (existingFollowUps.length >= MAX_CAREER_FOLLOW_UPS) {
-      setFollowUpErrorByProvider(prev => ({
+      setFollowUpErrorBySlot(prev => ({
         ...prev,
-        [providerId]: `Maximum of ${MAX_CAREER_FOLLOW_UPS} career follow-up questions reached for this report.`
+        [slotId]: `Maximum of ${MAX_CAREER_FOLLOW_UPS} career follow-up questions reached for this report.`
       }));
       return;
     }
 
-    setFollowUpErrorByProvider(prev => ({ ...prev, [providerId]: undefined }));
-    setRunningFollowUpProvider(providerId);
+    setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
+    setRunningFollowUpSlot(slotId);
     const controller = new AbortController();
     followUpAbortRef.current = controller;
 
     try {
       const res = await runCareerFollowUpQuestion({
-        providerId,
+        providerId: selectedProvider,
         context: computedContext,
         priorReport: report,
         followUpQuestion: question,
@@ -305,30 +374,47 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 
       if (!res.success || !res.turn) {
         if (!res.cancelled) {
-          setFollowUpErrorByProvider(prev => ({
+          setFollowUpErrorBySlot(prev => ({
             ...prev,
-            [providerId]: res.error || 'Could not answer career follow-up question.'
+            [slotId]: res.error || 'Could not answer career follow-up question.'
           }));
         }
         return;
       }
 
-      onFollowUpGenerated?.(providerId, res.turn);
-      setFollowUpDraftByProvider(prev => ({ ...prev, [providerId]: '' }));
-      setAskComposerOpenByProvider(prev => ({ ...prev, [providerId]: false }));
+      onFollowUpGenerated?.(slotId, res.turn);
+      setFollowUpDraftBySlot(prev => ({ ...prev, [slotId]: '' }));
+      setAskComposerOpenBySlot(prev => ({ ...prev, [slotId]: false }));
     } finally {
       followUpAbortRef.current = null;
-      setRunningFollowUpProvider(null);
+      setRunningFollowUpSlot(null);
     }
   };
 
+  const handleDownloadCareerPdf = (scope: 'active' | 'compare_both') => {
+    downloadCareerPdf({
+      profile,
+      symbolicLabel,
+      context: computedContext,
+      providerId: selectedProvider,
+      systemScope: scope === 'compare_both' ? 'compare_both' : activeSystem,
+      reports
+    });
+  };
+
   const anchors = computedContext.anchors;
-  const isGeminiReady = Boolean(reports.gemini_pro?.success);
-  const isFableReady = Boolean(reports.claude_fable?.success);
   const dualLordLabel =
     anchors.tenthLordRuledHouses.length > 1
       ? `Rules ${anchors.tenthLordRuledHouses.map(h => `H${h}`).join(' & ')}`
       : 'Rules H10';
+
+  const anySystemReady = isParasharaReadyForProv || isKpReadyForProv;
+  const readyBadges = [
+    reports.gemini_pro?.success ? 'Parashara·Gemini' : null,
+    reports.kp_gemini_pro?.success ? 'KP·Gemini' : null,
+    reports.claude_fable?.success ? 'Parashara·Fable' : null,
+    reports.kp_claude_fable?.success ? 'KP·Fable' : null
+  ].filter(Boolean);
 
   return (
     <div id="career-intelligence-section" className="glass-panel rounded-2xl overflow-hidden transition-all scroll-mt-6">
@@ -340,15 +426,13 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
         <div className="flex items-center gap-2">
           <Briefcase className="w-4 h-4 text-amber-700 dark:text-amber-300" />
           <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-            7. Career, Career-Change &amp; Gochara Trigger Intelligence
+            7. Career, Job-Switch &amp; Celestial Gochara (Parashara+Jaimini &amp; KP)
           </h4>
         </div>
         <div className="flex items-center gap-3">
-          {(isGeminiReady || isFableReady) && (
+          {readyBadges.length > 0 && (
             <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              {[isGeminiReady ? 'Gemini Ready' : null, isFableReady ? 'Fable Ready' : null]
-                .filter(Boolean)
-                .join(' · ')}
+              {readyBadges.join(' · ')}
             </span>
           )}
           <button
@@ -363,58 +447,112 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 
       {expanded && (
         <div className="p-4 sm:p-5 space-y-5">
-          {/* Deterministic Career Significators & Gochara Anchors Strip */}
+          {/* Deterministic Career Significators & KP/Gochara Anchors Strip */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="glass-subpanel rounded-xl p-3 space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                10th Lord &amp; Dual Lordship
-              </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                {anchors.tenthSign} · {anchors.tenthLord} ({dualLordLabel})
-              </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                {anchors.tenthLordSummary
-                  ? `D1 ${anchors.tenthLordSummary.signName} L${anchors.tenthLordSummary.hLagna} (${anchors.tenthLordSummary.nakshatra} P${anchors.tenthLordSummary.pada})`
-                  : 'Primary Career Anchor'}
-              </div>
-            </div>
+            {activeSystem === 'kp_system' ? (
+              <>
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                    KP 10th &amp; 6th Cuspal Sub-Lords
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    10th CSL: {anchors.kp10Csl} · 6th CSL: {anchors.kp6Csl}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    10CSL Signifies [{computedContext.kpModel.planets[anchors.kp10Csl]?.allSignifiedHouses.join(',') || '-'}]
+                  </div>
+                </div>
 
-            <div className="glass-subpanel rounded-xl p-3 space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
-                Career Significators (AmK · A10 · D10)
-              </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                AmK: {anchors.amkPlanet} · A10: {anchors.a10Sign}
-              </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                D10 Lagna {anchors.d10LagnaSign} · D10 10L {anchors.d10TenthLord}
-              </div>
-            </div>
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
+                    KP 11th CSL &amp; Career Promise
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    11th CSL: {anchors.kp11Csl}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={anchors.kpPromiseHeadline}>
+                    {anchors.kpPromiseHeadline}
+                  </div>
+                </div>
 
-            <div className="glass-subpanel rounded-xl p-3 space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                Service, Gains &amp; Switch Lords
-              </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                L6 {anchors.sixthLord} · L11 {anchors.eleventhLord} · L2 {anchors.secondLord}
-              </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                A11 {anchors.a11Sign} (L{anchors.a11HouseL}) ·{' '}
-                {anchors.vargottamaPlanets.length > 0 ? `Vargottama: ${anchors.vargottamaPlanets.join(', ')}` : 'D1..D30'}
-              </div>
-            </div>
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    Classical 10L &amp; AmK Reference
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    10L {anchors.tenthLord} ({dualLordLabel}) · AmK {anchors.amkPlanet}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {computedContext.kpModel.cuspBasisNote.slice(0, 48)}
+                  </div>
+                </div>
 
-            <div className="glass-subpanel rounded-xl p-3 space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
-                Gochara Move Triggers (36M)
-              </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-white truncate" title={anchors.upcomingGocharaHeadline}>
-                {anchors.upcomingGocharaHeadline}
-              </div>
-              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={anchors.careerSignificatorsLine}>
-                Natal × Dasha × Transit Switch Matrix Ready
-              </div>
-            </div>
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    KP Transit Star-Sub Locks
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate" title={anchors.upcomingGocharaHeadline}>
+                    {anchors.upcomingGocharaHeadline}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                    [2,6,10,11] Placement &amp; [3,5,9] Switch Matrix Ready
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                    10th Lord &amp; Dual Lordship
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    {anchors.tenthSign} · {anchors.tenthLord} ({dualLordLabel})
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {anchors.tenthLordSummary
+                      ? `D1 ${anchors.tenthLordSummary.signName} L${anchors.tenthLordSummary.hLagna} (${anchors.tenthLordSummary.nakshatra} P${anchors.tenthLordSummary.pada})`
+                      : 'Primary Career Anchor'}
+                  </div>
+                </div>
+
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
+                    Career Significators (AmK · A10 · D10)
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    AmK: {anchors.amkPlanet} · A10: {anchors.a10Sign}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                    D10 Lagna {anchors.d10LagnaSign} · D10 10L {anchors.d10TenthLord}
+                  </div>
+                </div>
+
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                    Service, Gains &amp; Switch Lords
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    L6 {anchors.sixthLord} · L11 {anchors.eleventhLord} · L2 {anchors.secondLord}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                    A11 {anchors.a11Sign} (L{anchors.a11HouseL}) ·{' '}
+                    {anchors.vargottamaPlanets.length > 0 ? `Vargottama: ${anchors.vargottamaPlanets.join(', ')}` : 'D1..D30'}
+                  </div>
+                </div>
+
+                <div className="glass-subpanel rounded-xl p-3 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                    Celestial Move &amp; Placement (36M)
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate" title={anchors.upcomingGocharaHeadline}>
+                    {anchors.upcomingGocharaHeadline}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate" title={anchors.careerSignificatorsLine}>
+                    Jup 10L/11L Star &amp; Vakra + Sat Gochara Shifts
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Birth Metadata Strip */}
@@ -465,15 +603,67 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
             )}
           </div>
 
-          {/* Workspace Card: Single Adapter Switcher + Question Input + Run + Copy Prompt + Report */}
+          {/* Workspace Card: System Switcher (Parashara vs KP) + Adapter Switcher + PDF + Question Input + Run */}
           <div className="glass-subpanel rounded-2xl overflow-hidden">
             <div className="glass-header-slab px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              {/* Single-Adapter Selector */}
+              {/* System Selector + Engine Selector + Primary Action */}
               <div className="flex flex-wrap items-center gap-2">
+                {/* Astrology System Switcher: Parashara & Jaimini vs KP System */}
                 <div className="glass-segmented flex items-center p-1 rounded-xl">
                   <button
                     type="button"
-                    disabled={runningProvider !== null || runningFollowUpProvider !== null}
+                    disabled={runningSlot !== null || runningFollowUpSlot !== null}
+                    onClick={() => {
+                      setCompareMode(false);
+                      setActiveSystem('parashara_jaimini');
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                      !compareMode && activeSystem === 'parashara_jaimini'
+                        ? 'glass-nav-active text-white dark:text-amber-100'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span>Parashara &amp; Jaimini</span>
+                    {isParasharaReadyForProv && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={runningSlot !== null || runningFollowUpSlot !== null}
+                    onClick={() => {
+                      setCompareMode(false);
+                      setActiveSystem('kp_system');
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                      !compareMode && activeSystem === 'kp_system'
+                        ? 'bg-indigo-600 text-white shadow'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <span>KP System</span>
+                    {isKpReadyForProv && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />}
+                  </button>
+                  {bothSystemsReady && (
+                    <button
+                      type="button"
+                      onClick={() => setCompareMode(!compareMode)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                        compareMode
+                          ? 'bg-emerald-600 text-white shadow'
+                          : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'
+                      }`}
+                      title="Compare Parashara & Jaimini vs KP System side by side"
+                    >
+                      <Columns className="w-3.5 h-3.5" />
+                      <span>Compare Both</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Single-Adapter Selector */}
+                <div className="glass-segmented flex items-center p-1 rounded-xl">
+                  <button
+                    type="button"
+                    disabled={runningSlot !== null || runningFollowUpSlot !== null}
                     onClick={() => {
                       userPickedProviderRef.current = true;
                       setSelectedProvider('gemini_pro');
@@ -489,7 +679,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                   </button>
                   <button
                     type="button"
-                    disabled={runningProvider !== null || runningFollowUpProvider !== null}
+                    disabled={runningSlot !== null || runningFollowUpSlot !== null}
                     onClick={() => {
                       userPickedProviderRef.current = true;
                       setSelectedProvider('claude_fable');
@@ -508,15 +698,15 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                 {/* Primary Run / Re-run Action */}
                 <button
                   type="button"
-                  disabled={runningProvider !== null || runningFollowUpProvider !== null || isLoadingSavedReports}
-                  onClick={() => handleRunSelectedProvider(selectedProvider)}
+                  disabled={runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports}
+                  onClick={() => handleRunSelectedProvider(selectedProvider, activeSystem)}
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                    runningProvider !== null || runningFollowUpProvider !== null || isLoadingSavedReports
+                    runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports
                       ? 'glass-control text-slate-400 cursor-not-allowed'
                       : 'glass-btn-primary text-slate-950 cursor-pointer'
                   }`}
                 >
-                  {runningProvider === selectedProvider ? (
+                  {runningSlot === activeSlot ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : activeReport?.success ? (
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -524,17 +714,17 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                     <Briefcase className="w-3.5 h-3.5 text-amber-900" />
                   )}
                   <span>
-                    {runningProvider === selectedProvider
-                      ? `Running ${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}...`
+                    {runningSlot === activeSlot
+                      ? `Running ${activeSystem === 'kp_system' ? 'KP' : 'Parashara'} (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'})...`
                       : activeReport?.success
                       ? hasUnsentCustomQuestion
-                        ? `Re-run ${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'} with Question`
-                        : `Re-run ${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}`
-                      : `Run ${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'} Career Report`}
+                        ? `Re-run ${activeSystem === 'kp_system' ? 'KP' : 'Parashara'} (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}) + Q`
+                        : `Re-run ${activeSystem === 'kp_system' ? 'KP' : 'Parashara'} (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'})`
+                      : `Run ${activeSystem === 'kp_system' ? 'KP System' : 'Parashara'} (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'})`}
                   </span>
                 </button>
 
-                {runningProvider !== null && (
+                {runningSlot !== null && (
                   <button
                     type="button"
                     onClick={handleCancelRun}
@@ -546,8 +736,38 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                 )}
               </div>
 
-              {/* Copy Prompt & Inspect Prompt Controls */}
-              <div className="flex items-center gap-2">
+              {/* Copy Prompt, Inspect Prompt & PDF Download Controls */}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadCareerPdf(compareMode ? 'compare_both' : 'active')}
+                  className="glass-control px-3 py-2 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 hover:text-amber-700 dark:hover:text-amber-300 flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                  title={
+                    compareMode
+                      ? 'Download Side-by-Side Comparison PDF (Parashara+Jaimini & KP System)'
+                      : `Download ${activeSystem === 'kp_system' ? 'KP System' : 'Parashara & Jaimini'} Career PDF`
+                  }
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {compareMode
+                      ? 'Download Compare PDF'
+                      : `Download ${activeSystem === 'kp_system' ? 'KP' : 'Career'} PDF`}
+                  </span>
+                </button>
+
+                {anySystemReady && !compareMode && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadCareerPdf('compare_both')}
+                    className="glass-control px-3 py-2 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:opacity-85 flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                    title="Download combined Parashara+Jaimini vs KP System Comparison PDF"
+                  >
+                    <Columns className="w-3.5 h-3.5" />
+                    <span>Compare PDF</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowPromptPreview(!showPromptPreview)}
@@ -581,7 +801,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
               </div>
             </div>
 
-            {/* Dedicated Specific Career Question Input (Auto-injected into Career Report Prompt) */}
+            {/* Dedicated Specific Career Question Input */}
             <div className="px-4 sm:px-5 pt-3.5">
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -589,12 +809,16 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                   value={customCareerQuestion}
                   onChange={e => setCustomCareerQuestion(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter' && customCareerQuestion.trim() && runningProvider === null) {
+                    if (e.key === 'Enter' && customCareerQuestion.trim() && runningSlot === null) {
                       e.preventDefault();
-                      void handleRunSelectedProvider(selectedProvider);
+                      void handleRunSelectedProvider(selectedProvider, activeSystem);
                     }
                   }}
-                  placeholder={`Ask a specific career question for this report (e.g., When will a career move happen via ${anchors.tenthLord} [${dualLordLabel}] + Gochara triggers?)...`}
+                  placeholder={
+                    activeSystem === 'kp_system'
+                      ? `Ask a KP career question (e.g., Does 10CSL ${anchors.kp10Csl} support salaried [2,6,10,11] or business, and when will a switch trigger?)...`
+                      : `Ask a specific career question (e.g., If without a job, when will Jupiter in ${anchors.tenthLord} star give placement, or Saturn shift trigger a switch?)...`
+                  }
                   className="glass-control flex-1 min-w-[260px] rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
                 />
                 {hasUnsentCustomQuestion && (
@@ -614,7 +838,8 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
               <div className="mt-3 border-y border-slate-200/80 dark:border-white/10 bg-slate-100/75 dark:bg-slate-950/60 p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-400">
                   <span>
-                    Exact Career, Change-Period &amp; Gochara Prompt ({computedContext.promptResult.charCount.toLocaleString()} chars · ~
+                    {activeSystem === 'kp_system' ? 'KP System' : 'Parashara & Jaimini'} Career Prompt (
+                    {computedContext.promptResult.charCount.toLocaleString()} chars · ~
                     {computedContext.promptResult.approxTokens.toLocaleString()} tokens)
                   </span>
                   <span>
@@ -627,17 +852,60 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
               </div>
             )}
 
-            {/* Report Body */}
+            {/* Report Body (Single OR Side-by-Side Comparison) */}
             <div className="p-4 sm:p-5">
-              {runningProvider === selectedProvider ? (
+              {compareMode && bothSystemsReady && parasharaReport && kpReport ? (
+                <div className="space-y-4">
+                  <div className="glass-subpanel rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 border border-emerald-500/30 bg-emerald-500/5">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Columns className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>
+                        Side-by-Side Comparison ({selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}): Parashara &amp; Jaimini vs. KP System
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadCareerPdf('compare_both')}
+                      className="glass-btn-primary px-3 py-1.5 rounded-lg text-xs font-bold text-slate-950 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Side-by-Side PDF</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                    <article className="rounded-2xl border border-amber-300/70 dark:border-amber-500/30 bg-white/80 dark:bg-slate-950/45 shadow-sm overflow-hidden">
+                      <div className="px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-amber-50/70 dark:bg-amber-950/20 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                        <span>Parashara &amp; Jaimini + Gochara</span>
+                        <span className="font-mono text-slate-600 dark:text-slate-300">{parasharaReport.modelUsed}</span>
+                      </div>
+                      <div className="max-h-[760px] overflow-y-auto px-5 py-5">
+                        {renderEditorialMarkdown(parasharaReport.answerMarkdown)}
+                      </div>
+                    </article>
+
+                    <article className="rounded-2xl border border-indigo-300/70 dark:border-indigo-500/30 bg-white/80 dark:bg-slate-950/45 shadow-sm overflow-hidden">
+                      <div className="px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-indigo-50/70 dark:bg-indigo-950/20 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">
+                        <span>KP System (Krishnamurti Paddhati)</span>
+                        <span className="font-mono text-slate-600 dark:text-slate-300">{kpReport.modelUsed}</span>
+                      </div>
+                      <div className="max-h-[760px] overflow-y-auto px-5 py-5">
+                        {renderEditorialMarkdown(kpReport.answerMarkdown)}
+                      </div>
+                    </article>
+                  </div>
+                </div>
+              ) : runningSlot === activeSlot ? (
                 <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
                   <Loader2 className="w-7 h-7 text-amber-600 dark:text-amber-400 animate-spin" />
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Generating Career, Career-Change &amp; Gochara Trigger Report via{' '}
+                    Generating {activeSystem === 'kp_system' ? 'KP System (CSL + 4-Step ABCD + DBA)' : 'Parashara & Jaimini + Celestial Gochara'} Career Report via{' '}
                     {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}...
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl leading-relaxed">
-                    Synthesizing all career significators &amp; dual-lordships ({anchors.tenthLord} {dualLordLabel}), D1..D30, SAV/BAV, Shadbala, Vimshottari career-change periods, and 36-month Gochara natal × transit triggers.
+                    {activeSystem === 'kp_system'
+                      ? `Evaluating 10th CSL (${anchors.kp10Csl}), 6th CSL (${anchors.kp6Csl}), 11th CSL (${anchors.kp11Csl}), 4-Step ABCD significators, Untenanted strength, DBA dates, and KP Transit Sign-Star-Sub career placement/switch locks.`
+                      : `Synthesizing all career significators (${anchors.tenthLord} ${dualLordLabel}), D1..D30, SAV/BAV, Shadbala, Vimshottari career-change periods, and 36-month Celestial Jupiter/Saturn Nakshatra & Retrograde triggers for Unemployed Placement vs. Employed Career Switch.`}
                   </p>
                 </div>
               ) : activeReport ? (
@@ -647,7 +915,8 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                       <div className="flex items-center gap-2 text-[11px] font-sans font-semibold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">
                         <Briefcase className="w-3.5 h-3.5" />
                         <span>
-                          {selectedProvider === 'gemini_pro' ? 'Gemini Career Intelligence' : 'Fable Career Intelligence'}
+                          {activeSystem === 'kp_system' ? 'KP System' : 'Parashara & Jaimini'} ·{' '}
+                          {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'} Career
                         </span>
                         <span className="text-slate-400 dark:text-slate-500">·</span>
                         <span className="font-mono text-slate-700 dark:text-slate-300">{personId}</span>
@@ -692,20 +961,28 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                       </div>
                     </div>
 
-                    {/* Interactive Career Follow-Up Questions Thread (Up to 5 per report) */}
+                    {/* Interactive Career Follow-Up Questions Thread (Up to 5 per slot) */}
                     {(() => {
                       const followUps = Array.isArray(activeReport.followUps) ? activeReport.followUps : [];
                       const remaining = Math.max(0, MAX_CAREER_FOLLOW_UPS - followUps.length);
-                      const isAskOpen = Boolean(askComposerOpenByProvider[selectedProvider]);
-                      const followUpDraft = followUpDraftByProvider[selectedProvider] || '';
-                      const followUpError = followUpErrorByProvider[selectedProvider];
-                      const isAskingThis = runningFollowUpProvider === selectedProvider;
+                      const isAskOpen = Boolean(askComposerOpenBySlot[activeSlot]);
+                      const followUpDraft = followUpDraftBySlot[activeSlot] || '';
+                      const followUpError = followUpErrorBySlot[activeSlot];
+                      const isAskingThis = runningFollowUpSlot === activeSlot;
                       const providerName = selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable';
-                      const starterQuestions = [
-                        `Explain all Career Significators and how ${anchors.tenthLord} (${dualLordLabel}) links career changes with external agreements.`,
-                        'List exact Career Change / Job Switch MD > AD > PD periods and whether each is a promotion, switch, or exit.',
-                        `Show exact Gochara triggers over natal ${anchors.tenthLord}, L10, L6 & L11 (Double Transit + ${anchors.tenthLord} transits) that force a career move.`
-                      ];
+                      const sysName = activeSystem === 'kp_system' ? 'KP System' : 'Parashara+Jaimini';
+                      const starterQuestions =
+                        activeSystem === 'kp_system'
+                          ? [
+                              `Analyze KP 10th CSL (${anchors.kp10Csl}) & 6th CSL (${anchors.kp6Csl}): salaried [2,6,10,11] stability vs business [7,10,11].`,
+                              'Pinpoint exact DBA (MD > AD > PD) dates activating [3,5,9,10] career switches and [2,6,10,11] salary jumps.',
+                              'Show KP Transit Sign-Star-Sub agreements for Unemployed Job Placement (Jupiter) vs Employed Switch (Saturn).'
+                            ]
+                          : [
+                              `If without a job, which Jupiter transits in 10L (${anchors.tenthLord}) / 11L Nakshatra & Retrograde windows trigger job placement & revenue?`,
+                              'List exact Employed Career Switch / Job Change MD > AD > PD periods and Saturn Gochara shifts.',
+                              `Explain all Career Significators (${anchors.tenthLord} ${dualLordLabel}, AmK ${anchors.amkPlanet}) and worst watch-out periods.`
+                            ];
 
                       return (
                         <div className="border-t border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.025] px-6 py-5 sm:px-10 sm:py-6 space-y-4">
@@ -713,13 +990,13 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                             <div className="flex items-center gap-2">
                               <MessageSquarePlus
                                 className={`w-4 h-4 ${
-                                  selectedProvider === 'gemini_pro'
-                                    ? 'text-amber-700 dark:text-amber-300'
-                                    : 'text-purple-700 dark:text-purple-300'
+                                  activeSystem === 'kp_system'
+                                    ? 'text-indigo-700 dark:text-indigo-300'
+                                    : 'text-amber-700 dark:text-amber-300'
                                 }`}
                               />
                               <h5 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                                Follow-Up Career Questions ({providerName})
+                                Follow-Up Career Questions ({sysName} · {providerName})
                               </h5>
                             </div>
                             <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
@@ -756,17 +1033,12 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 
                                       <button
                                         type="button"
-                                        onClick={() => handleCopySavedFollowUpPrompt(turn, selectedProvider)}
+                                        onClick={() => handleCopySavedFollowUpPrompt(turn, activeSlot)}
                                         className={`h-8 px-2.5 rounded-lg flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition shrink-0 ${
                                           isCopied
                                             ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
                                             : 'glass-control text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300'
                                         }`}
-                                        title={
-                                          isCopied
-                                            ? 'Career follow-up prompt copied!'
-                                            : 'Copy the exact Career + Follow-Up prompt sent for this question'
-                                        }
                                       >
                                         {isCopied ? (
                                           <>
@@ -800,10 +1072,10 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                 <Loader2 className="w-5 h-5 text-amber-600 dark:text-amber-400 animate-spin shrink-0" />
                                 <div>
                                   <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                    Asking {providerName} using Career Significators, Dasha &amp; Gochara Context...
+                                    Asking {providerName} ({sysName})...
                                   </div>
                                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                                    Evaluating your question against the full Career Intelligence prompt &amp; generated report.
+                                    Evaluating your question against the full {sysName} Career prompt &amp; generated report.
                                   </div>
                                 </div>
                               </div>
@@ -826,10 +1098,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                   <div className="glass-subpanel rounded-xl p-4 space-y-3 border border-slate-300/70 dark:border-white/15">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                                        Ask a specific Career question on {providerName}&apos;s report ({remaining} left)
-                                      </span>
-                                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                        Includes Natal Significators, Gochara triggers &amp; generated Career report
+                                        Ask a Career question on {sysName} · {providerName} ({remaining} left)
                                       </span>
                                     </div>
 
@@ -839,9 +1108,9 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                           key={pIdx}
                                           type="button"
                                           onClick={() =>
-                                            setFollowUpDraftByProvider(prev => ({
+                                            setFollowUpDraftBySlot(prev => ({
                                               ...prev,
-                                              [selectedProvider]: preset
+                                              [activeSlot]: preset
                                             }))
                                           }
                                           className="glass-control px-2.5 py-1 rounded-lg text-[11px] text-slate-700 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer transition text-left"
@@ -856,18 +1125,18 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                       rows={3}
                                       value={followUpDraft}
                                       onChange={e =>
-                                        setFollowUpDraftByProvider(prev => ({
+                                        setFollowUpDraftBySlot(prev => ({
                                           ...prev,
-                                          [selectedProvider]: e.target.value
+                                          [activeSlot]: e.target.value
                                         }))
                                       }
                                       onKeyDown={e => {
                                         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && followUpDraft.trim()) {
                                           e.preventDefault();
-                                          void handleSubmitFollowUpQuestion(selectedProvider);
+                                          void handleSubmitFollowUpQuestion(activeSlot);
                                         }
                                       }}
-                                      placeholder={`Ask about a job change date, promotion trigger, salary spike, ${anchors.tenthLord} (${dualLordLabel}) Gochara impact, or watch-out corridor...`}
+                                      placeholder={`Ask about unemployed job placement (Jupiter in ${anchors.tenthLord} star / Retrograde), employed job change (Saturn shift), KP CSLs, or salary peak...`}
                                       className="glass-control w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
                                     />
 
@@ -882,10 +1151,10 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                       <div className="flex flex-wrap items-center gap-2">
                                         <button
                                           type="button"
-                                          disabled={!followUpDraft.trim() || runningFollowUpProvider !== null || runningProvider !== null}
-                                          onClick={() => handleSubmitFollowUpQuestion(selectedProvider)}
+                                          disabled={!followUpDraft.trim() || runningFollowUpSlot !== null || runningSlot !== null}
+                                          onClick={() => handleSubmitFollowUpQuestion(activeSlot)}
                                           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
-                                            !followUpDraft.trim() || runningFollowUpProvider !== null || runningProvider !== null
+                                            !followUpDraft.trim() || runningFollowUpSlot !== null || runningSlot !== null
                                               ? 'glass-control text-slate-400 cursor-not-allowed'
                                               : selectedProvider === 'gemini_pro'
                                               ? 'glass-btn-primary text-slate-950 cursor-pointer'
@@ -898,14 +1167,14 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 
                                         <button
                                           type="button"
-                                          onClick={() => handleCopyFollowUpDraftPrompt(selectedProvider)}
+                                          onClick={() => handleCopyFollowUpDraftPrompt(activeSlot)}
                                           className={`h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition ${
-                                            copiedFollowUpKey === `draft-${selectedProvider}`
+                                            copiedFollowUpKey === `draft-${activeSlot}`
                                               ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
                                               : 'glass-control text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300'
                                           }`}
                                         >
-                                          {copiedFollowUpKey === `draft-${selectedProvider}` ? (
+                                          {copiedFollowUpKey === `draft-${activeSlot}` ? (
                                             <>
                                               <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                               <span>Prompt Copied</span>
@@ -921,7 +1190,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
 
                                       <button
                                         type="button"
-                                        onClick={() => setAskComposerOpenByProvider(prev => ({ ...prev, [selectedProvider]: false }))}
+                                        onClick={() => setAskComposerOpenBySlot(prev => ({ ...prev, [activeSlot]: false }))}
                                         className="glass-control px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
                                       >
                                         Close
@@ -931,7 +1200,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                 ) : (
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenAskComposer(selectedProvider)}
+                                    onClick={() => handleOpenAskComposer(activeSlot)}
                                     className="glass-control px-4 py-2.5 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 hover:text-amber-700 dark:hover:text-amber-300 flex items-center gap-2 cursor-pointer transition"
                                   >
                                     <MessageSquarePlus className="w-4 h-4 text-amber-700 dark:text-amber-300" />
@@ -940,7 +1209,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                                 )
                               ) : (
                                 <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                  All {MAX_CAREER_FOLLOW_UPS} Career follow-up questions used for this {providerName} report. Re-run the report above or clear a new focus question.
+                                  All {MAX_CAREER_FOLLOW_UPS} Career follow-up questions used for this report. Re-run to start a fresh thread.
                                 </div>
                               )}
                             </>
@@ -966,10 +1235,12 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                     <Sparkles className="w-5 h-5" />
                   </div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Ready to Analyze Career Significators, Change Periods, Gochara Triggers &amp; Earning Peak
+                    Ready for {activeSystem === 'kp_system' ? 'KP System (Cuspal Sub-Lords & DBA)' : 'Parashara & Jaimini + Celestial Gochara'} Career Analysis
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
-                    Click <strong>Run {selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'} Career Report</strong> above (optionally typing a custom Career Question first) to analyze every Career Significator ({anchors.tenthLord} {dualLordLabel}), role fit, earning periods, Career Change windows, Gochara natal × transit triggers, job travel, career peak, and watch-out corridors.
+                    {activeSystem === 'kp_system'
+                      ? `Run KP System (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}) above to analyze 10th CSL (${anchors.kp10Csl}), 6th CSL (${anchors.kp6Csl}), 11th CSL (${anchors.kp11Csl}), 4-Step ABCD houses, DBA switches, and KP Transit Sign-Star-Sub locks — then compare & download alongside Parashara+Jaimini.`
+                      : `Run Parashara & Jaimini (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'}) above to analyze ${anchors.tenthLord} (${dualLordLabel}), role fit, Unemployed Placement triggers (Jupiter in 10L/11L Star & Retrograde), Employed Job Switches (Saturn shifts), and Peak/Watch-Out periods — or switch to KP System to compare both.`}
                   </p>
                 </div>
               )}

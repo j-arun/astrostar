@@ -4709,21 +4709,24 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         const payload = JSON.parse(bodyText || '{}');
         const code = sanitizePersonCode(payload.person_id);
         const providerId = String(payload.provider_id || '');
+        const action = String(payload.action || 'save_report');
         const report = payload.report;
+        const followUp = payload.follow_up;
+        const allowedProviders = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
 
         if (!code) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
           return;
         }
-        if (providerId !== 'gemini_pro' && providerId !== 'claude_fable') {
+        if (!allowedProviders.has(providerId)) {
           res.statusCode = 400;
-          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro or claude_fable.' }));
-          return;
-        }
-        if (!report || typeof report !== 'object') {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ success: false, error: 'Missing report payload.' }));
+          res.end(
+            JSON.stringify({
+              success: false,
+              error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.'
+            })
+          );
           return;
         }
 
@@ -4749,10 +4752,82 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           }
         }
 
+        if (action === 'append_follow_up') {
+          if (!followUp || typeof followUp !== 'object' || !String(followUp.question || '').trim()) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: 'Missing follow_up payload or question.' }));
+            return;
+          }
+          if (!existing.reports[providerId]?.success) {
+            res.statusCode = 400;
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: `Cannot add follow-up before ${providerId} Romance report has been generated.`
+              })
+            );
+            return;
+          }
+          const currentFollowUps = Array.isArray(existing.reports[providerId].followUps)
+            ? existing.reports[providerId].followUps
+            : [];
+          if (currentFollowUps.length >= 5) {
+            res.statusCode = 409;
+            res.end(
+              JSON.stringify({
+                success: false,
+                limitReached: true,
+                error: `Maximum of 5 love follow-up questions reached for ${code} (${providerId}).`,
+                personId: code,
+                reports: existing.reports,
+                filePath: relPath
+              })
+            );
+            return;
+          }
+
+          const nowIso = new Date().toISOString();
+          existing.reports[providerId] = {
+            ...existing.reports[providerId],
+            followUps: [
+              ...currentFollowUps,
+              {
+                ...followUp,
+                createdAt: followUp.createdAt || nowIso
+              }
+            ]
+          };
+          existing.updatedAt = nowIso;
+
+          fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), 'utf-8');
+
+          res.statusCode = 200;
+          res.end(
+            JSON.stringify({
+              success: true,
+              personId: code,
+              reports: existing.reports,
+              updatedAt: nowIso,
+              filePath: relPath
+            })
+          );
+          return;
+        }
+
+        if (!report || typeof report !== 'object') {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing report payload.' }));
+          return;
+        }
+
         const nowIso = new Date().toISOString();
+        const prevFollowUps = Array.isArray(existing.reports[providerId]?.followUps)
+          ? existing.reports[providerId].followUps
+          : [];
         existing.reports[providerId] = {
           ...report,
-          savedAt: report.savedAt || nowIso
+          savedAt: report.savedAt || nowIso,
+          followUps: Array.isArray(report.followUps) ? report.followUps : prevFollowUps
         };
         existing.updatedAt = nowIso;
 
@@ -4851,14 +4926,20 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         const report = payload.report;
         const followUp = payload.follow_up;
 
+        const allowedCareerProviders = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
         if (!code) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
           return;
         }
-        if (providerId !== 'gemini_pro' && providerId !== 'claude_fable') {
+        if (!allowedCareerProviders.has(providerId)) {
           res.statusCode = 400;
-          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro or claude_fable.' }));
+          res.end(
+            JSON.stringify({
+              success: false,
+              error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.'
+            })
+          );
           return;
         }
 

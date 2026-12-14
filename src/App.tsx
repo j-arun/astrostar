@@ -77,6 +77,7 @@ import {
   loadCachedRomanceReportsMap,
   loadProfileRomanceReports,
   RomanceReportsByProvider,
+  saveProfileRomanceFollowUp,
   saveProfileRomanceReport
 } from './services/romanceCompatibilityService';
 import { ChartCareerIntelligenceSection } from './components/ChartCareerIntelligenceSection';
@@ -1441,16 +1442,16 @@ export default function App() {
           isLoadingSavedReports={loadingRomancePersonId === activePersonId}
           defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
           runTriggerCounter={romanceRunTriggerCounter}
-          onReportGenerated={(providerId, result) => {
+          onReportGenerated={(slotId, result) => {
             setRomanceReportsByPerson(prev => ({
               ...prev,
               [activePersonId]: {
                 ...(prev[activePersonId] || {}),
-                [providerId]: result
+                [slotId]: result
               }
             }));
             if (result.success) {
-              saveProfileRomanceReport(activePersonId, providerId, result).then(savedReports => {
+              saveProfileRomanceReport(activePersonId, slotId, result).then(savedReports => {
                 setRomanceReportsByPerson(prev => ({
                   ...prev,
                   [activePersonId]: {
@@ -1460,6 +1461,33 @@ export default function App() {
                 }));
               });
             }
+          }}
+          onFollowUpGenerated={(slotId, turn) => {
+            setRomanceReportsByPerson(prev => {
+              const personReports = prev[activePersonId] || {};
+              const existingReport = personReports[slotId];
+              if (!existingReport) return prev;
+              const currentFollowUps = Array.isArray(existingReport.followUps) ? existingReport.followUps : [];
+              return {
+                ...prev,
+                [activePersonId]: {
+                  ...personReports,
+                  [slotId]: {
+                    ...existingReport,
+                    followUps: [...currentFollowUps, turn]
+                  }
+                }
+              };
+            });
+            saveProfileRomanceFollowUp(activePersonId, slotId, turn).then(savedReports => {
+              setRomanceReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: {
+                  ...(prev[activePersonId] || {}),
+                  ...savedReports
+                }
+              }));
+            });
           }}
         />
 

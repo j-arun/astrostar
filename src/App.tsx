@@ -66,11 +66,11 @@ import {
   buildCompleteLifeHistoryContext,
   LifeHistoryComputedContext,
   LifeHistoryProviderId,
+  LifeHistoryReportsByProvider,
   loadCachedLifeHistoriesMap,
   loadProfileLifeHistories,
   saveProfileLifeHistory,
-  saveProfileLifeHistoryFollowUp,
-  StoredLifeHistoryReport
+  saveProfileLifeHistoryFollowUp
 } from './services/lifeHistoryService';
 import { ChartRomanceCompatibilitySection } from './components/ChartRomanceCompatibilitySection';
 import {
@@ -195,7 +195,7 @@ export default function App() {
 
   // Per-person Complete Life History LLM reports (Gemini & Fable stored separately & persisted per profile)
   const [lifeHistoryReportsByPerson, setLifeHistoryReportsByPerson] = useState<
-    Record<string, Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>>
+    Record<string, LifeHistoryReportsByProvider>
   >(() => loadCachedLifeHistoriesMap());
   const [loadingLifeHistoryPersonId, setLoadingLifeHistoryPersonId] = useState<string | null>(null);
   const [lifeHistoryContext, setLifeHistoryContext] = useState<LifeHistoryComputedContext | null>(null);

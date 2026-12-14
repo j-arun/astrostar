@@ -11,7 +11,14 @@ import {
   NatalDashaPromiseEvaluation,
   NatalMdOption
 } from './natalDashaPromiseEngine';
-import { LifeHistoryProviderId, StoredLifeHistoryReport } from './lifeHistoryService';
+import {
+  LifeHistoryProviderId,
+  LifeHistoryReportsByProvider,
+  LifeHistoryStorageSlotId,
+  LifeHistorySystemId,
+  resolveLifeHistoryStorageSlot
+} from './lifeHistoryService';
+import { KpChartModel, KpGeneralDomainsEvaluation } from './kpAstrologyEngine';
 
 export interface LifeHistoryPdfExportInput {
   profile: Partial<Omit<PersonMaster, 'age'>> & { person_id: string; person_name?: string; age?: number | null };
@@ -21,7 +28,10 @@ export interface LifeHistoryPdfExportInput {
   evaluation: NatalDashaPromiseEvaluation;
   lifetimeEval: LifetimeNatalEvaluation;
   providerScope: LifeHistoryProviderId | 'both';
-  reports: Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
+  reports: LifeHistoryReportsByProvider;
+  systemScope?: LifeHistorySystemId | 'compare_both';
+  kpModel?: KpChartModel;
+  kpDomains?: KpGeneralDomainsEvaluation;
 }
 
 interface ChartCellDef {
@@ -120,7 +130,10 @@ export function buildLifeHistoryPdfDoc(input: LifeHistoryPdfExportInput): jsPDF 
     evaluation,
     lifetimeEval,
     providerScope,
-    reports
+    reports,
+    systemScope = 'parashara_jaimini',
+    kpModel,
+    kpDomains
   } = input;
 
   const writer = new PdfLayoutWriter();
@@ -134,30 +147,58 @@ export function buildLifeHistoryPdfDoc(input: LifeHistoryPdfExportInput): jsPDF 
     hour12: true
   });
 
-  const activeProviders: LifeHistoryProviderId[] =
-    providerScope === 'both'
-      ? (['gemini_pro', 'claude_fable'] as LifeHistoryProviderId[]).filter(p => Boolean(reports[p]))
-      : [providerScope];
+  const baseProviders: LifeHistoryProviderId[] =
+    providerScope === 'both' ? ['gemini_pro', 'claude_fable'] : [providerScope];
+
+  const activeSlots: Array<{ slotId: LifeHistoryStorageSlotId; providerId: LifeHistoryProviderId; systemLabel: string }> = [];
+  if (systemScope === 'compare_both') {
+    for (const p of baseProviders) {
+      activeSlots.push({ slotId: resolveLifeHistoryStorageSlot('parashara_jaimini', p), providerId: p, systemLabel: 'Parashara & Jaimini' });
+      activeSlots.push({ slotId: resolveLifeHistoryStorageSlot('kp_system', p), providerId: p, systemLabel: 'KP System Only' });
+    }
+  } else {
+    const chosenSlots = baseProviders.map(p => ({
+      slotId: resolveLifeHistoryStorageSlot(systemScope, p),
+      providerId: p,
+      systemLabel: systemScope === 'kp_system' ? 'KP System Only' : 'Parashara & Jaimini'
+    }));
+    if (providerScope === 'both') {
+      activeSlots.push(...chosenSlots.filter(s => Boolean(reports[s.slotId])));
+    } else {
+      activeSlots.push(...chosenSlots);
+    }
+  }
 
   const scopeBadge =
-    providerScope === 'gemini_pro'
+    (providerScope === 'gemini_pro'
       ? 'Google Gemini Pro'
       : providerScope === 'claude_fable'
       ? 'Claude Fable 5.1'
-      : 'Gemini Pro + Claude Fable 5.1';
+      : 'Gemini Pro + Claude Fable 5.1') +
+    (systemScope === 'kp_system'
+      ? ' | KP System Only'
+      : systemScope === 'compare_both'
+      ? ' | Parashara vs KP'
+      : '');
 
   // =========================================================================
   // PAGE 1 BANNER
   // =========================================================================
   writer.doc.setFillColor(...COLORS.slate950);
   writer.doc.roundedRect(writer.margin, writer.y, writer.contentWidth, 21, 1.5, 1.5, 'F');
-  writer.doc.setFillColor(...COLORS.amber500);
+  writer.doc.setFillColor(...(systemScope === 'kp_system' ? COLORS.emerald500 : COLORS.amber500));
   writer.doc.rect(writer.margin, writer.y, 3, 21, 'F');
 
   writer.doc.setFont('helvetica', 'bold');
   writer.doc.setFontSize(12.5);
   writer.doc.setTextColor(...COLORS.white);
-  writer.doc.text('HOROSCOPE ENGINE - COMPLETE LIFE HISTORY & OVERVIEW', writer.margin + 6, writer.y + 7.5);
+  writer.doc.text(
+    systemScope === 'kp_system'
+      ? 'HOROSCOPE ENGINE - KP SYSTEM ONLY GENERAL PREDICTION & OVERVIEW'
+      : 'HOROSCOPE ENGINE - COMPLETE LIFE HISTORY & OVERVIEW',
+    writer.margin + 6,
+    writer.y + 7.5
+  );
 
   writer.doc.setFont('helvetica', 'normal');
   writer.doc.setFontSize(8);
@@ -174,7 +215,11 @@ export function buildLifeHistoryPdfDoc(input: LifeHistoryPdfExportInput): jsPDF 
   writer.doc.setTextColor(203, 213, 225);
   writer.doc.text(
     cleanAscii(
-      `Generated: ${generatedAt}  |  Overview, D1/D9 Charts, 11-Body Placements, Life Lifeline & Full AI Life History`
+      `Generated: ${generatedAt}  |  ${
+        systemScope === 'kp_system'
+          ? 'KP 12 Cusps, 4-Step ABCD, Money Capability, Earning Periods, Status & Health + KP Transits'
+          : 'Overview, D1/D9 Charts, 11-Body Placements, Life Lifeline & Full AI Life History'
+      }`
     ),
     writer.margin + 6,
     writer.y + 18
@@ -482,17 +527,74 @@ export function buildLifeHistoryPdfDoc(input: LifeHistoryPdfExportInput): jsPDF 
   );
 
   // =========================================================================
-  // 5. COMPLETE LIFE HISTORY NARRATIVE (GEMINI / FABLE)
+  // 4B. KP SYSTEM ONLY MATRICES (WHEN KP SYSTEM OR COMPARE BOTH SELECTED)
   // =========================================================================
-  for (const provId of activeProviders) {
-    const rep = reports[provId];
-    const provLabel = provId === 'gemini_pro' ? 'Google Gemini Pro' : 'Claude Fable 5.1';
-    const accent = provId === 'gemini_pro' ? COLORS.amber700 : COLORS.purple700;
-    const bg = provId === 'gemini_pro' ? COLORS.amber50 : COLORS.purple50;
-    const border = provId === 'gemini_pro' ? COLORS.amber500 : COLORS.purple500;
+  if ((systemScope === 'kp_system' || systemScope === 'compare_both') && kpModel && kpDomains) {
+    writer.renderSectionHeading(
+      '4B. KP System Only — 12 Bhava Cusps & General Domain Scorecard',
+      'Pure KP Sub-Lords | Money Capability, Earning, Status & Health'
+    );
+
+    writer.renderTable(
+      ['KP Domain', 'Strength', 'Cuspal Sub-Lord Basis & 4-Step ABCD Finding'],
+      [
+        ['Money Capability', `${kpDomains.moneyCapabilityScore}% (${kpDomains.moneyCapabilityBand})`, kpDomains.moneyDetail],
+        ['Status & Authority', kpDomains.statusBand, kpDomains.statusDetail],
+        ['Health & Vitality', kpDomains.healthBand, kpDomains.healthDetail],
+        ['Property & Marriage', 'KP CSL', `${kpDomains.propertyHeadline} | ${kpDomains.marriageHeadline}`]
+      ],
+      { colWeights: [20, 16, 64], fontSize: 7.1, headerBg: COLORS.emerald700, headerText: COLORS.white }
+    );
+
+    writer.renderTable(
+      ['Cusp', 'Sign & Deg', 'Sign Lord', 'Star Lord', 'Sub-Lord (CSL)', 'Sub-Sub', 'Occupants'],
+      kpModel.cusps.map(c => [
+        `Cusp ${String(c.cuspNumber).padStart(2, '0')}`,
+        `${c.signName} ${c.degInSignStr}`,
+        c.signLord,
+        `${c.starLord} (${c.nakshatra})`,
+        c.subLord,
+        c.subSubLord,
+        c.occupants.join(', ') || '-'
+      ]),
+      { colWeights: [10, 18, 12, 22, 14, 12, 12], fontSize: 6.8 }
+    );
+
+    const formatKpDbaRows = (label: string, rows: typeof kpDomains.moneyTopPeriods) =>
+      rows.slice(0, 4).map((r, i) => [
+        `${label} #${i + 1}`,
+        `${r.mdLord} MD > ${r.adLord} AD`,
+        `${r.startDate}..${r.endDate}`,
+        r.horizon.toUpperCase(),
+        `${r.kpScore}%`,
+        r.topPdNote
+      ]);
+
+    writer.renderTable(
+      ['Domain & Rank', 'DBA Window', 'Dates', 'Horizon', 'KP %', 'Top PD Sub-Windows'],
+      [
+        ...formatKpDbaRows('Money/Earn', kpDomains.moneyTopPeriods),
+        ...formatKpDbaRows('Status/Peak', kpDomains.statusTopPeriods),
+        ...formatKpDbaRows('Health Watch', kpDomains.healthWatchPeriods)
+      ],
+      { colWeights: [16, 20, 18, 11, 8, 27], fontSize: 6.7 }
+    );
+  }
+
+  // =========================================================================
+  // 5. COMPLETE LIFE HISTORY / KP GENERAL PREDICTION NARRATIVE
+  // =========================================================================
+  for (const slot of activeSlots) {
+    const rep = reports[slot.slotId];
+    const baseName = slot.providerId === 'gemini_pro' ? 'Google Gemini Pro' : 'Claude Fable 5.1';
+    const provLabel = `${baseName} (${slot.systemLabel})`;
+    const isKpSlot = slot.systemLabel === 'KP System Only';
+    const accent = isKpSlot ? COLORS.emerald700 : slot.providerId === 'gemini_pro' ? COLORS.amber700 : COLORS.purple700;
+    const bg = isKpSlot ? COLORS.emerald50 : slot.providerId === 'gemini_pro' ? COLORS.amber50 : COLORS.purple50;
+    const border = isKpSlot ? COLORS.emerald500 : slot.providerId === 'gemini_pro' ? COLORS.amber500 : COLORS.purple500;
 
     writer.renderSectionHeading(
-      `5. Complete Life History Synthesis — ${provLabel}`,
+      `5. ${isKpSlot ? 'KP-Only General Prediction' : 'Complete Life History Synthesis'} — ${provLabel}`,
       rep ? cleanAscii(rep.modelUsed) : 'Not Yet Generated'
     );
 
@@ -517,8 +619,8 @@ export function buildLifeHistoryPdfDoc(input: LifeHistoryPdfExportInput): jsPDF 
       writer.doc.setFontSize(7);
       writer.doc.setTextColor(...COLORS.slate600);
       const tokText = rep.tokenTelemetry
-        ? `Tokens: ${rep.tokenTelemetry.inputTokens.toLocaleString()} in / ${rep.tokenTelemetry.outputTokens.toLocaleString()} out | Scope: Full Life Lifeline, Family, Career, Health, Love & Income/Revenue`
-        : 'Scope: Full Life Lifeline, Family, Career, Health, Love, Marriage & Income/Revenue';
+        ? `Tokens: ${rep.tokenTelemetry.inputTokens.toLocaleString()} in / ${rep.tokenTelemetry.outputTokens.toLocaleString()} out | Scope: ${slot.systemLabel}`
+        : `Scope: ${slot.systemLabel}`;
       writer.doc.text(cleanAscii(tokText), writer.margin + 5, writer.y + 9.1);
       writer.y += 14.5;
 
@@ -568,7 +670,7 @@ export function buildLifeHistoryPdfDoc(input: LifeHistoryPdfExportInput): jsPDF 
         cleanAscii(
           rep?.error
             ? `${provLabel} run error: ${rep.error}`
-            : `No ${provLabel} Life History has been generated yet. Trigger the ${provLabel} button first to include AI narrative.`
+            : `No ${provLabel} report has been generated yet. Trigger the ${provLabel} button first to include AI narrative.`
         ),
         writer.margin + 4,
         writer.y + 7.2
@@ -620,5 +722,11 @@ export function downloadLifeHistoryPdf(input: LifeHistoryPdfExportInput): void {
       : input.providerScope === 'claude_fable'
       ? 'Fable'
       : 'Gemini_and_Fable';
-  doc.save(`Life_History_Overview_${safeId}_${provTag}_${ts}.pdf`);
+  const sysTag =
+    input.systemScope === 'kp_system'
+      ? '_KP_Only'
+      : input.systemScope === 'compare_both'
+      ? '_Compare_Parashara_vs_KP'
+      : '';
+  doc.save(`Life_History_Overview_${safeId}_${provTag}${sysTag}_${ts}.pdf`);
 }

@@ -16,8 +16,28 @@ import {
   NatalDashaPromptResult,
   runNatalDashaAISynthesis
 } from './natalDashaPromptBuilder';
+import {
+  buildKpChartModel,
+  buildKpGeneralFollowUpPrompt,
+  buildKpGeneralLifetimePrompt,
+  evaluateKpGeneralDomains,
+  KpChartModel,
+  KpGeneralDomainsEvaluation
+} from './kpAstrologyEngine';
 
 export type LifeHistoryProviderId = 'gemini_pro' | 'claude_fable';
+export type LifeHistorySystemId = 'parashara_jaimini' | 'kp_system';
+export type LifeHistoryStorageSlotId = 'gemini_pro' | 'claude_fable' | 'kp_gemini_pro' | 'kp_claude_fable';
+
+export function resolveLifeHistoryStorageSlot(
+  systemId: LifeHistorySystemId,
+  providerId: LifeHistoryProviderId
+): LifeHistoryStorageSlotId {
+  if (systemId === 'kp_system') {
+    return providerId === 'gemini_pro' ? 'kp_gemini_pro' : 'kp_claude_fable';
+  }
+  return providerId;
+}
 
 export const MAX_LIFE_HISTORY_FOLLOW_UPS = 3;
 
@@ -44,15 +64,18 @@ export interface StoredLifeHistoryReport extends NatalDashaAiSynthesisResult {
   followUps?: LifeHistoryFollowUpTurn[];
 }
 
-export type LifeHistoryReportsByProvider = Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
+export type LifeHistoryReportsByProvider = Partial<Record<LifeHistoryStorageSlotId, StoredLifeHistoryReport>>;
 
 export interface LifeHistoryComputedContext {
   personId: string;
+  systemId: LifeHistorySystemId;
   profile: NatalPersonProfileInput;
   placements: NatalPlacement[];
   dashaTree: NatalMdOption[];
   evaluation: NatalDashaPromiseEvaluation;
   lifetimeEval: LifetimeNatalEvaluation;
+  kpModel: KpChartModel;
+  kpDomains: KpGeneralDomainsEvaluation;
   promptResult: NatalDashaPromptResult;
 }
 
@@ -110,7 +133,7 @@ export async function loadProfileLifeHistories(personId: string): Promise<LifeHi
 
 export async function saveProfileLifeHistory(
   personId: string,
-  providerId: LifeHistoryProviderId,
+  slotId: LifeHistoryStorageSlotId,
   report: StoredLifeHistoryReport
 ): Promise<LifeHistoryReportsByProvider> {
   const cached = loadCachedLifeHistoriesMap()[personId] || {};
@@ -120,7 +143,7 @@ export async function saveProfileLifeHistory(
   };
   const optimistic: LifeHistoryReportsByProvider = {
     ...cached,
-    [providerId]: enrichedReport
+    [slotId]: enrichedReport
   };
   writeCachedLifeHistoryEntry(personId, optimistic);
 
@@ -130,7 +153,7 @@ export async function saveProfileLifeHistory(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         person_id: personId,
-        provider_id: providerId,
+        provider_id: slotId,
         report: enrichedReport
       })
     });
@@ -149,18 +172,18 @@ export async function saveProfileLifeHistory(
 
 export async function saveProfileLifeHistoryFollowUp(
   personId: string,
-  providerId: LifeHistoryProviderId,
+  slotId: LifeHistoryStorageSlotId,
   followUpTurn: LifeHistoryFollowUpTurn
 ): Promise<LifeHistoryReportsByProvider> {
   const cached = loadCachedLifeHistoriesMap()[personId] || {};
-  const currentReport = cached[providerId];
+  const currentReport = cached[slotId];
   const existingFollowUps = Array.isArray(currentReport?.followUps) ? currentReport.followUps : [];
   const nextFollowUps = [...existingFollowUps, followUpTurn].slice(0, MAX_LIFE_HISTORY_FOLLOW_UPS);
 
   const optimistic: LifeHistoryReportsByProvider = currentReport
     ? {
         ...cached,
-        [providerId]: {
+        [slotId]: {
           ...currentReport,
           followUps: nextFollowUps
         }
@@ -177,7 +200,7 @@ export async function saveProfileLifeHistoryFollowUp(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         person_id: personId,
-        provider_id: providerId,
+        provider_id: slotId,
         action: 'append_follow_up',
         follow_up: followUpTurn
       })
@@ -236,8 +259,17 @@ export function buildCompleteLifeHistoryContext(params: {
   apiIntervals?: DashaIntervalItem[];
   enrichment?: NatalV1EnrichmentInput;
   customFocusNote?: string;
+  systemId?: LifeHistorySystemId;
 }): LifeHistoryComputedContext {
-  const { personId, profile, placements, apiIntervals, enrichment, customFocusNote } = params;
+  const {
+    personId,
+    profile,
+    placements,
+    apiIntervals,
+    enrichment,
+    customFocusNote,
+    systemId = 'parashara_jaimini'
+  } = params;
 
   const { dashaTree, evaluation } = evaluateNatalDashaPromise({
     personId,
@@ -249,8 +281,37 @@ export function buildCompleteLifeHistoryContext(params: {
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const lifetimeEval = evaluateLifetimeNatalWindows(evaluation, dashaTree, todayIso);
+  const kpModel = buildKpChartModel(evaluation, placements as NatalPlacementRow[]);
+  const kpDomains = evaluateKpGeneralDomains(kpModel, lifetimeEval, dashaTree);
 
   const cleanNote = (customFocusNote || '').trim();
+
+  if (systemId === 'kp_system') {
+    const kpPromptResult = buildKpGeneralLifetimePrompt({
+      evaluation,
+      lifetimeEval,
+      dashaTree,
+      kpModel,
+      kpDomains,
+      includeKpTransits: true,
+      focusQuestion: cleanNote || undefined,
+      todayIso
+    });
+
+    return {
+      personId,
+      systemId: 'kp_system',
+      profile: profile as NatalPersonProfileInput,
+      placements,
+      dashaTree,
+      evaluation,
+      lifetimeEval,
+      kpModel,
+      kpDomains,
+      promptResult: kpPromptResult
+    };
+  }
+
   const focusQ = cleanNote
     ? `${COMPLETE_LIFE_HISTORY_QUESTION} Additional native focus note: ${cleanNote}`
     : COMPLETE_LIFE_HISTORY_QUESTION;
@@ -286,11 +347,14 @@ export function buildCompleteLifeHistoryContext(params: {
 
   return {
     personId,
+    systemId: 'parashara_jaimini',
     profile: profile as NatalPersonProfileInput,
     placements,
     dashaTree,
     evaluation,
     lifetimeEval,
+    kpModel,
+    kpDomains,
     promptResult
   };
 }
@@ -388,6 +452,22 @@ export function buildLifeHistoryFollowUpPrompt(params: {
     priorReport.systemInstructionUsed && priorReport.systemInstructionUsed.trim()
       ? priorReport.systemInstructionUsed
       : context.promptResult.systemInstruction;
+
+  if (context.systemId === 'kp_system') {
+    const priorFollowUps = (Array.isArray(priorReport.followUps) ? priorReport.followUps : []).map(t => ({
+      question: t.question,
+      answerMarkdown: t.answerMarkdown
+    }));
+    return buildKpGeneralFollowUpPrompt({
+      basePrompt,
+      baseSystemInstruction: systemInstruction,
+      priorReportMarkdown: priorReport.answerMarkdown || '',
+      priorFollowUps,
+      followUpQuestion,
+      includeKpTransits: true,
+      providerLabel
+    });
+  }
 
   const outMarker = '\n\n[OUTPUT STRUCTURE]\n';
   const outIdx = basePrompt.indexOf(outMarker);

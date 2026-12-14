@@ -34,7 +34,11 @@ import {
   LifeHistoryComputedContext,
   LifeHistoryFollowUpTurn,
   LifeHistoryProviderId,
+  LifeHistoryReportsByProvider,
+  LifeHistoryStorageSlotId,
+  LifeHistorySystemId,
   MAX_LIFE_HISTORY_FOLLOW_UPS,
+  resolveLifeHistoryStorageSlot,
   runLifeHistoryFollowUpQuestion,
   runSingleProviderLifeHistory,
   StoredLifeHistoryReport
@@ -49,10 +53,10 @@ interface ChartLifeHistorySectionProps {
   enrichment?: NatalV1EnrichmentInput;
   expanded: boolean;
   onToggleExpand: () => void;
-  reports: Partial<Record<LifeHistoryProviderId, StoredLifeHistoryReport>>;
+  reports: LifeHistoryReportsByProvider;
   isLoadingSavedReports?: boolean;
-  onReportGenerated: (providerId: LifeHistoryProviderId, result: StoredLifeHistoryReport) => void;
-  onFollowUpGenerated?: (providerId: LifeHistoryProviderId, turn: LifeHistoryFollowUpTurn) => void;
+  onReportGenerated: (slotId: LifeHistoryStorageSlotId, result: StoredLifeHistoryReport) => void;
+  onFollowUpGenerated?: (slotId: LifeHistoryStorageSlotId, turn: LifeHistoryFollowUpTurn) => void;
   onContextReady?: (ctx: LifeHistoryComputedContext) => void;
 }
 
@@ -553,17 +557,19 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
   const [loadedEnrichment, setLoadedEnrichment] = useState<NatalV1EnrichmentInput | undefined>(enrichment);
   const [customFocusNote, setCustomFocusNote] = useState<string>('');
+  const [activeSystem, setActiveSystem] = useState<LifeHistorySystemId>('parashara_jaimini');
+  const [compareSystems, setCompareSystems] = useState<boolean>(false);
   const [activeProviderTab, setActiveProviderTab] = useState<LifeHistoryProviderId>(() =>
     reports.claude_fable?.success && !reports.gemini_pro?.success ? 'claude_fable' : 'gemini_pro'
   );
   const userPickedTabRef = useRef(false);
-  const [runningProvider, setRunningProvider] = useState<LifeHistoryProviderId | null>(null);
+  const [runningSlot, setRunningSlot] = useState<LifeHistoryStorageSlotId | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
 
-  const [askComposerOpenByProvider, setAskComposerOpenByProvider] = useState<Partial<Record<LifeHistoryProviderId, boolean>>>({});
-  const [followUpDraftByProvider, setFollowUpDraftByProvider] = useState<Partial<Record<LifeHistoryProviderId, string>>>({});
-  const [runningFollowUpProvider, setRunningFollowUpProvider] = useState<LifeHistoryProviderId | null>(null);
-  const [followUpErrorByProvider, setFollowUpErrorByProvider] = useState<Partial<Record<LifeHistoryProviderId, string>>>({});
+  const [askComposerOpenBySlot, setAskComposerOpenBySlot] = useState<Partial<Record<LifeHistoryStorageSlotId, boolean>>>({});
+  const [followUpDraftBySlot, setFollowUpDraftBySlot] = useState<Partial<Record<LifeHistoryStorageSlotId, string>>>({});
+  const [runningFollowUpSlot, setRunningFollowUpSlot] = useState<LifeHistoryStorageSlotId | null>(null);
+  const [followUpErrorBySlot, setFollowUpErrorBySlot] = useState<Partial<Record<LifeHistoryStorageSlotId, string>>>({});
   const [copiedFollowUpKey, setCopiedFollowUpKey] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -574,9 +580,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     let cancelled = false;
     setLoadedIntervals(undefined);
     setLoadedEnrichment(enrichment);
-    setAskComposerOpenByProvider({});
-    setFollowUpDraftByProvider({});
-    setFollowUpErrorByProvider({});
+    setAskComposerOpenBySlot({});
+    setFollowUpDraftBySlot({});
+    setFollowUpErrorBySlot({});
+    setCompareSystems(false);
 
     fetchPersonFullLifelineBundle(personId, profile, placements).then(bundle => {
       if (cancelled) return;
@@ -598,33 +605,42 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
       placements,
       apiIntervals: loadedIntervals,
       enrichment: loadedEnrichment || enrichment,
-      customFocusNote
+      customFocusNote,
+      systemId: activeSystem
     });
-  }, [personId, profile, placements, loadedIntervals, loadedEnrichment, enrichment, customFocusNote]);
+  }, [personId, profile, placements, loadedIntervals, loadedEnrichment, enrichment, customFocusNote, activeSystem]);
 
   useEffect(() => {
     onContextReady?.(computedContext);
   }, [computedContext]);
 
+  const activeSlotId = resolveLifeHistoryStorageSlot(activeSystem, activeProviderTab);
+  const geminiSlotId = resolveLifeHistoryStorageSlot(activeSystem, 'gemini_pro');
+  const fableSlotId = resolveLifeHistoryStorageSlot(activeSystem, 'claude_fable');
+
   useEffect(() => {
-    if (!userPickedTabRef.current && !reports.gemini_pro?.success && reports.claude_fable?.success) {
+    if (!userPickedTabRef.current && !reports[geminiSlotId]?.success && reports[fableSlotId]?.success) {
       setActiveProviderTab('claude_fable');
     }
-  }, [reports.gemini_pro?.success, reports.claude_fable?.success]);
+  }, [reports, geminiSlotId, fableSlotId]);
 
-  const geminiReport = reports.gemini_pro;
-  const fableReport = reports.claude_fable;
+  const geminiReport = reports[geminiSlotId];
+  const fableReport = reports[fableSlotId];
   const isGeminiGenerated = Boolean(geminiReport?.success);
   const isFableGenerated = Boolean(fableReport?.success);
 
+  const parasharaForActiveProv = reports[resolveLifeHistoryStorageSlot('parashara_jaimini', activeProviderTab)];
+  const kpForActiveProv = reports[resolveLifeHistoryStorageSlot('kp_system', activeProviderTab)];
+  const canCompareBothSystems = Boolean(parasharaForActiveProv?.success && kpForActiveProv?.success);
+
   const handleRunProvider = async (providerId: LifeHistoryProviderId) => {
-    if (runningProvider !== null || isLoadingSavedReports) return;
-    if (providerId === 'gemini_pro' && isGeminiGenerated) return;
-    if (providerId === 'claude_fable' && isFableGenerated) return;
+    const slotId = resolveLifeHistoryStorageSlot(activeSystem, providerId);
+    if (runningSlot !== null || isLoadingSavedReports) return;
+    if (reports[slotId]?.success) return;
 
     userPickedTabRef.current = true;
     setActiveProviderTab(providerId);
-    setRunningProvider(providerId);
+    setRunningSlot(slotId);
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -641,7 +657,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
             placements: bundle.placements,
             apiIntervals: bundle.apiIntervals,
             enrichment: bundle.enrichment || loadedEnrichment || enrichment,
-            customFocusNote
+            customFocusNote,
+            systemId: activeSystem
           });
         }
       }
@@ -651,10 +668,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
         context: ctxToRun,
         abortSignal: controller.signal
       });
-      onReportGenerated(providerId, result);
+      onReportGenerated(slotId, result);
     } finally {
       abortRef.current = null;
-      setRunningProvider(null);
+      setRunningSlot(null);
     }
   };
 
@@ -662,7 +679,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     abortRef.current?.abort();
   };
 
-  const activeReport = reports[activeProviderTab];
+  const activeReport = reports[activeSlotId];
 
   const copyPlainText = async (text: string) => {
     try {
@@ -696,18 +713,21 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     setTimeout(() => setCopiedPrompt(false), 2000);
   };
 
-  const handleOpenAskComposer = (providerId: LifeHistoryProviderId) => {
-    setFollowUpErrorByProvider(prev => ({ ...prev, [providerId]: undefined }));
-    setAskComposerOpenByProvider(prev => ({ ...prev, [providerId]: true }));
+  const handleOpenAskComposer = (slotId: LifeHistoryStorageSlotId) => {
+    setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
+    setAskComposerOpenBySlot(prev => ({ ...prev, [slotId]: true }));
     requestAnimationFrame(() => {
       followUpTextareaRef.current?.focus();
     });
   };
 
-  const handleCopyFollowUpDraftPrompt = async (providerId: LifeHistoryProviderId) => {
-    const targetReport = reports[providerId];
+  const handleCopyFollowUpDraftPrompt = async (
+    providerId: LifeHistoryProviderId,
+    slotId: LifeHistoryStorageSlotId
+  ) => {
+    const targetReport = reports[slotId];
     if (!targetReport?.success) return;
-    const draft = (followUpDraftByProvider[providerId] || '').trim();
+    const draft = (followUpDraftBySlot[slotId] || '').trim();
     const { prompt, systemInstruction } = buildLifeHistoryFollowUpPrompt({
       providerId,
       context: computedContext,
@@ -715,16 +735,17 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
       followUpQuestion: draft || '(Write your specific follow-up question here)'
     });
     await copyPlainText(formatLifeHistoryPromptForCopy(systemInstruction, prompt));
-    const key = `draft-${providerId}`;
+    const key = `draft-${slotId}`;
     setCopiedFollowUpKey(key);
     setTimeout(() => setCopiedFollowUpKey(prev => (prev === key ? null : prev)), 2000);
   };
 
   const handleCopySavedFollowUpPrompt = async (
     turn: LifeHistoryFollowUpTurn,
-    providerId: LifeHistoryProviderId
+    providerId: LifeHistoryProviderId,
+    slotId: LifeHistoryStorageSlotId
   ) => {
-    const targetReport = reports[providerId];
+    const targetReport = reports[slotId];
     let sys = turn.systemInstructionUsed || '';
     let usr = turn.promptUsed || '';
     if (!usr && targetReport?.success) {
@@ -742,17 +763,20 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     setTimeout(() => setCopiedFollowUpKey(prev => (prev === turn.id ? null : prev)), 2000);
   };
 
-  const handleSubmitFollowUpQuestion = async (providerId: LifeHistoryProviderId) => {
-    const targetReport = reports[providerId];
-    const questionText = (followUpDraftByProvider[providerId] || '').trim();
+  const handleSubmitFollowUpQuestion = async (
+    providerId: LifeHistoryProviderId,
+    slotId: LifeHistoryStorageSlotId
+  ) => {
+    const targetReport = reports[slotId];
+    const questionText = (followUpDraftBySlot[slotId] || '').trim();
     const existingFollowUps = Array.isArray(targetReport?.followUps) ? targetReport.followUps : [];
 
     if (!targetReport?.success || !questionText) return;
     if (existingFollowUps.length >= MAX_LIFE_HISTORY_FOLLOW_UPS) return;
-    if (runningFollowUpProvider !== null || runningProvider !== null || isLoadingSavedReports) return;
+    if (runningFollowUpSlot !== null || runningSlot !== null || isLoadingSavedReports) return;
 
-    setFollowUpErrorByProvider(prev => ({ ...prev, [providerId]: undefined }));
-    setRunningFollowUpProvider(providerId);
+    setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
+    setRunningFollowUpSlot(slotId);
     const controller = new AbortController();
     followUpAbortRef.current = controller;
 
@@ -769,7 +793,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
             placements: bundle.placements,
             apiIntervals: bundle.apiIntervals,
             enrichment: bundle.enrichment || loadedEnrichment || enrichment,
-            customFocusNote
+            customFocusNote,
+            systemId: activeSystem
           });
         }
       }
@@ -783,18 +808,18 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
       });
 
       if (result.success && result.turn) {
-        onFollowUpGenerated?.(providerId, result.turn);
-        setFollowUpDraftByProvider(prev => ({ ...prev, [providerId]: '' }));
-        setAskComposerOpenByProvider(prev => ({ ...prev, [providerId]: false }));
+        onFollowUpGenerated?.(slotId, result.turn);
+        setFollowUpDraftBySlot(prev => ({ ...prev, [slotId]: '' }));
+        setAskComposerOpenBySlot(prev => ({ ...prev, [slotId]: false }));
       } else if (!result.cancelled) {
-        setFollowUpErrorByProvider(prev => ({
+        setFollowUpErrorBySlot(prev => ({
           ...prev,
-          [providerId]: result.error || 'Failed to get clarification for this question.'
+          [slotId]: result.error || 'Failed to get clarification for this question.'
         }));
       }
     } finally {
       followUpAbortRef.current = null;
-      setRunningFollowUpProvider(null);
+      setRunningFollowUpSlot(null);
     }
   };
 
@@ -802,7 +827,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
     followUpAbortRef.current?.abort();
   };
 
-  const handleDownloadActivePdf = () => {
+  const handleDownloadActivePdf = (forceCompare?: boolean) => {
+    const scopeSystem = forceCompare ? 'compare_both' : activeSystem;
     downloadLifeHistoryPdf({
       profile: computedContext.profile,
       symbolicLabel,
@@ -811,12 +837,21 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
       evaluation: computedContext.evaluation,
       lifetimeEval: computedContext.lifetimeEval,
       providerScope: activeProviderTab,
-      reports
+      reports,
+      systemScope: scopeSystem,
+      kpModel: computedContext.kpModel,
+      kpDomains: computedContext.kpDomains
     });
   };
 
   const activePdfTitle =
-    activeProviderTab === 'gemini_pro' ? 'Download Gemini Overview PDF' : 'Download Fable Overview PDF';
+    activeSystem === 'kp_system'
+      ? activeProviderTab === 'gemini_pro'
+        ? 'Download KP Gemini General PDF'
+        : 'Download KP Fable General PDF'
+      : activeProviderTab === 'gemini_pro'
+      ? 'Download Gemini Overview PDF'
+      : 'Download Fable Overview PDF';
 
   const pillars: Array<{ id: NatalAspectId; title: string; icon: React.ComponentType<{ className?: string }>; color: string }> = [
     { id: 'family', title: 'Family Life', icon: Users, color: 'text-purple-700 dark:text-purple-300' },
@@ -859,42 +894,170 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
       {expanded && (
         <div className="p-4 sm:p-5 space-y-5">
-          {/* 5-Pillar Natal Summary + Life Lifeline Preview */}
+          {/* System Mode Switcher: Parashara & Jaimini vs KP System (KP Only) */}
+          <div className="glass-subpanel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                Astrology System:
+              </span>
+              <div className="flex items-center gap-1 glass-segmented rounded-xl p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSystem('parashara_jaimini');
+                    setCompareSystems(false);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                    activeSystem === 'parashara_jaimini' && !compareSystems
+                      ? 'glass-control text-amber-800 dark:text-amber-300 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Parashara &amp; Jaimini
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSystem('kp_system');
+                    setCompareSystems(false);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                    activeSystem === 'kp_system' && !compareSystems
+                      ? 'bg-emerald-500 text-slate-950 shadow'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  KP System (KP Only)
+                </button>
+                {canCompareBothSystems && (
+                  <button
+                    type="button"
+                    onClick={() => setCompareSystems(v => !v)}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition cursor-pointer ${
+                      compareSystems
+                        ? 'bg-sky-500 text-slate-950 shadow'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Compare Both
+                  </button>
+                )}
+              </div>
+            </div>
+            <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+              {activeSystem === 'kp_system'
+                ? 'KP Only: 12 Bhava Cuspal Sub-Lords · 4-Step ABCD · Money, Status & Health + KP Transits'
+                : 'Parashara + Jaimini + Divisional Vargas (D1–D30) + SAV/Shadbala'}
+            </span>
+          </div>
+
+          {/* 5-Pillar Natal Summary (or KP Money/Status/Health Scorecard) + Life Lifeline Preview */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-7 glass-subpanel rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between border-b border-slate-300/60 dark:border-white/10 pb-2">
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                  5 Core Life History Pillars (Chart Baseline)
+                  {activeSystem === 'kp_system'
+                    ? 'KP General Prediction Baseline (Money Capability, Earning, Status & Health)'
+                    : '5 Core Life History Pillars (Chart Baseline)'}
                 </span>
                 <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
-                  D1 + D9 + Vargas + SAV + Shadbala
+                  {activeSystem === 'kp_system'
+                    ? '12 CSLs + 4-Step ABCD + DBA'
+                    : 'D1 + D9 + Vargas + SAV + Shadbala'}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {pillars.map(p => {
-                  const Icon = p.icon;
-                  const base = computedContext.evaluation.baselineAspects[p.id];
-                  return (
-                    <div
-                      key={p.id}
-                      className="glass-control rounded-xl p-2.5 flex items-start justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                          <Icon className={`w-3.5 h-3.5 shrink-0 ${p.color}`} />
-                          <span>{p.title}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate" title={base.verdict}>
-                          {base.verdict}
-                        </div>
+
+              {activeSystem === 'kp_system' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="glass-control rounded-xl p-2.5 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                        <Wallet className="w-3.5 h-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+                        <span>Money Capability</span>
                       </div>
-                      <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 tabular-nums shrink-0">
-                        {base.score}%
-                      </span>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate" title={computedContext.kpDomains.moneyDetail}>
+                        {computedContext.kpDomains.moneyHeadline}
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+                    <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
+                      {computedContext.kpDomains.moneyCapabilityScore}% ({computedContext.kpDomains.moneyCapabilityBand})
+                    </span>
+                  </div>
+
+                  <div className="glass-control rounded-xl p-2.5 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                        <Briefcase className="w-3.5 h-3.5 shrink-0 text-cyan-700 dark:text-cyan-300" />
+                        <span>Next Peak Earning DBA</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate">
+                        {computedContext.kpDomains.moneyTopPeriods[0]
+                          ? `${computedContext.kpDomains.moneyTopPeriods[0].mdLord} > ${computedContext.kpDomains.moneyTopPeriods[0].adLord} (${computedContext.kpDomains.moneyTopPeriods[0].startDate.slice(0, 7)}..${computedContext.kpDomains.moneyTopPeriods[0].endDate.slice(0, 7)})`
+                          : 'Evaluate via DBA stream'}
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 tabular-nums shrink-0">
+                      {computedContext.kpDomains.moneyTopPeriods[0]?.kpScore ?? '-'}%
+                    </span>
+                  </div>
+
+                  <div className="glass-control rounded-xl p-2.5 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0 text-sky-700 dark:text-sky-300" />
+                        <span>Status &amp; Authority</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate" title={computedContext.kpDomains.statusDetail}>
+                        {computedContext.kpDomains.statusHeadline}
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-sky-700 dark:text-sky-300 shrink-0">
+                      {computedContext.kpDomains.statusBand}
+                    </span>
+                  </div>
+
+                  <div className="glass-control rounded-xl p-2.5 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                        <Activity className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+                        <span>Health &amp; Vitality</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate" title={computedContext.kpDomains.healthDetail}>
+                        {computedContext.kpDomains.healthHeadline}
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
+                      {computedContext.kpDomains.healthBand}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {pillars.map(p => {
+                    const Icon = p.icon;
+                    const base = computedContext.evaluation.baselineAspects[p.id];
+                    return (
+                      <div
+                        key={p.id}
+                        className="glass-control rounded-xl p-2.5 flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                            <Icon className={`w-3.5 h-3.5 shrink-0 ${p.color}`} />
+                            <span>{p.title}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 truncate" title={base.verdict}>
+                            {base.verdict}
+                          </div>
+                        </div>
+                        <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 tabular-nums shrink-0">
+                          {base.score}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="lg:col-span-5 glass-subpanel rounded-2xl p-4 space-y-3">
@@ -941,10 +1104,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
           {/* Unified Complete Life History Workspace */}
           <div className="glass-subpanel rounded-2xl overflow-hidden">
-            {/* Toolbar: State-Transitioning Provider Controls + Icon-Only PDF Download */}
+            {/* Toolbar: State-Transitioning Provider Controls + Contextual & Compare PDF Downloads */}
             <div className="glass-header-slab px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                {/* Gemini control: Generate before creation -> Gemini Life History once generated */}
+                {/* Gemini control */}
                 {isGeminiGenerated ? (
                   <button
                     type="button"
@@ -958,33 +1121,45 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                         : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                     }`}
                   >
-                    <span>Gemini Life History</span>
+                    <span>{activeSystem === 'kp_system' ? 'Gemini KP General' : 'Gemini Life History'}</span>
                     <CheckCircle2 className="w-3.5 h-3.5" />
                   </button>
                 ) : (
                   <button
                     type="button"
-                    disabled={runningProvider !== null || isLoadingSavedReports}
+                    disabled={runningSlot !== null || isLoadingSavedReports}
                     onClick={() => handleRunProvider('gemini_pro')}
-                    title="Generate Complete Life History using Google Gemini"
+                    title={
+                      activeSystem === 'kp_system'
+                        ? 'Generate KP-Only General Prediction (Money, Status, Health) using Google Gemini'
+                        : 'Generate Complete Life History using Google Gemini'
+                    }
                     className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                      runningProvider !== null || isLoadingSavedReports
+                      runningSlot !== null || isLoadingSavedReports
                         ? 'glass-control text-slate-400 cursor-not-allowed'
+                        : activeSystem === 'kp_system'
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer shadow'
                         : 'glass-btn-primary text-slate-950 cursor-pointer'
                     }`}
                   >
-                    {runningProvider === 'gemini_pro' ? (
+                    {runningSlot === geminiSlotId ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <Sparkles className="w-3.5 h-3.5" />
                     )}
                     <span>
-                      {runningProvider === 'gemini_pro' ? 'Generating Gemini...' : 'Gemini Generate'}
+                      {runningSlot === geminiSlotId
+                        ? activeSystem === 'kp_system'
+                          ? 'Generating KP Gemini...'
+                          : 'Generating Gemini...'
+                        : activeSystem === 'kp_system'
+                        ? 'KP Gemini Generate'
+                        : 'Gemini Generate'}
                     </span>
                   </button>
                 )}
 
-                {/* Fable control: Generate before creation -> Fable Life History once generated */}
+                {/* Fable control */}
                 {isFableGenerated ? (
                   <button
                     type="button"
@@ -998,33 +1173,43 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                         : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                     }`}
                   >
-                    <span>Fable Life History</span>
+                    <span>{activeSystem === 'kp_system' ? 'Fable KP General' : 'Fable Life History'}</span>
                     <CheckCircle2 className="w-3.5 h-3.5" />
                   </button>
                 ) : (
                   <button
                     type="button"
-                    disabled={runningProvider !== null || isLoadingSavedReports}
+                    disabled={runningSlot !== null || isLoadingSavedReports}
                     onClick={() => handleRunProvider('claude_fable')}
-                    title="Generate Complete Life History using Fable"
+                    title={
+                      activeSystem === 'kp_system'
+                        ? 'Generate KP-Only General Prediction (Money, Status, Health) using Fable'
+                        : 'Generate Complete Life History using Fable'
+                    }
                     className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                      runningProvider !== null || isLoadingSavedReports
+                      runningSlot !== null || isLoadingSavedReports
                         ? 'glass-control text-slate-400 cursor-not-allowed'
                         : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer border-t border-purple-300/40 shadow'
                     }`}
                   >
-                    {runningProvider === 'claude_fable' ? (
+                    {runningSlot === fableSlotId ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <ScrollText className="w-3.5 h-3.5" />
                     )}
                     <span>
-                      {runningProvider === 'claude_fable' ? 'Generating Fable...' : 'Fable Generate'}
+                      {runningSlot === fableSlotId
+                        ? activeSystem === 'kp_system'
+                          ? 'Generating KP Fable...'
+                          : 'Generating Fable...'
+                        : activeSystem === 'kp_system'
+                        ? 'KP Fable Generate'
+                        : 'Fable Generate'}
                     </span>
                   </button>
                 )}
 
-                {runningProvider !== null && (
+                {runningSlot !== null && (
                   <button
                     type="button"
                     onClick={handleCancelRun}
@@ -1046,7 +1231,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   title={
                     copiedPrompt
                       ? 'Generation prompt copied to clipboard!'
-                      : 'Copy the exact prompt used to generate this Life History'
+                      : 'Copy the exact prompt used to generate this report'
                   }
                   aria-label="Copy generation prompt to clipboard"
                 >
@@ -1061,26 +1246,42 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 </button>
               </div>
 
-              {/* Icon-only Contextual Download Button (Gemini or Fable Overview PDF based on selection) */}
-              <button
-                type="button"
-                onClick={handleDownloadActivePdf}
-                className="glass-btn-primary w-9 h-9 rounded-xl flex items-center justify-center text-slate-950 cursor-pointer transition shrink-0"
-                title={activePdfTitle}
-                aria-label={activePdfTitle}
-              >
-                <Download className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {canCompareBothSystems && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadActivePdf(true)}
+                    className="px-3 h-9 rounded-xl glass-control hover:brightness-105 text-xs font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1.5 cursor-pointer transition"
+                    title="Download side-by-side Parashara vs KP General Overview PDF"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Compare PDF</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDownloadActivePdf(false)}
+                  className="glass-btn-primary w-9 h-9 rounded-xl flex items-center justify-center text-slate-950 cursor-pointer transition shrink-0"
+                  title={activePdfTitle}
+                  aria-label={activePdfTitle}
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Optional focus note shown only while at least one engine has not yet generated */}
-            {(!isGeminiGenerated || !isFableGenerated) && (
+            {(!isGeminiGenerated || !isFableGenerated) && !compareSystems && (
               <div className="px-4 sm:px-5 pt-3.5">
                 <input
                   type="text"
                   value={customFocusNote}
                   onChange={e => setCustomFocusNote(e.target.value)}
-                  placeholder="Optional focus note before generating (e.g., Emphasize middle-life revenue streams or marriage timing)..."
+                  placeholder={
+                    activeSystem === 'kp_system'
+                      ? 'Optional KP focus note (e.g., Focus deeply on capability to earn & retain money, status peaks, and health cautions)...'
+                      : 'Optional focus note before generating (e.g., Emphasize middle-life revenue streams or marriage timing)...'
+                  }
                   className="glass-control w-full rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
                 />
               </div>
@@ -1088,15 +1289,49 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
             {/* Narrative Content Area */}
             <div className="p-4 sm:p-5">
-              {runningProvider === activeProviderTab ? (
+              {compareSystems && canCompareBothSystems ? (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                  {[
+                    {
+                      label: `Parashara & Jaimini (${activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'})`,
+                      rep: parasharaForActiveProv!,
+                      badgeCls: 'text-amber-800 dark:text-amber-300'
+                    },
+                    {
+                      label: `KP System Only (${activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'})`,
+                      rep: kpForActiveProv!,
+                      badgeCls: 'text-emerald-800 dark:text-emerald-300'
+                    }
+                  ].map((col, cIdx) => (
+                    <article
+                      key={cIdx}
+                      className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-slate-950/45 shadow-sm overflow-hidden flex flex-col"
+                    >
+                      <div className="px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/75 dark:bg-white/[0.02] flex items-center justify-between gap-2">
+                        <span className={`text-xs font-extrabold uppercase tracking-wider ${col.badgeCls}`}>
+                          {col.label}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                          {col.rep.modelUsed} · {(col.rep.executionTimeMs / 1000).toFixed(1)}s
+                        </span>
+                      </div>
+                      <div className="max-h-[680px] overflow-y-auto px-5 py-5">
+                        {renderEditorialMarkdown(col.rep.answerMarkdown)}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : runningSlot === activeSlotId ? (
                 <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
                   <Loader2 className="w-7 h-7 text-amber-600 dark:text-amber-400 animate-spin" />
                   <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Generating Complete Life History via{' '}
+                    Generating {activeSystem === 'kp_system' ? 'KP-Only General Prediction' : 'Complete Life History'} via{' '}
                     {activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'}...
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-lg leading-relaxed">
-                    Synthesizing D1, D9, Divisional Vargas, SAV/BAV, Shadbala, Yogas, and the full Vimshottari Mahadasha spine across early, middle, and later life.
+                    {activeSystem === 'kp_system'
+                      ? 'Evaluating 12 Bhava Cuspal Sub-Lords, 4-step ABCD significators, Money Earning Capability, Status, Health, and Vimshottari DBA + KP Transit locks.'
+                      : 'Synthesizing D1, D9, Divisional Vargas, SAV/BAV, Shadbala, Yogas, and the full Vimshottari Mahadasha spine across early, middle, and later life.'}
                   </p>
                 </div>
               ) : activeReport ? (
@@ -1104,9 +1339,19 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                   <article className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-slate-950/45 shadow-sm overflow-hidden">
                     {/* Classy Editorial Masthead */}
                     <div className="px-6 py-4 sm:px-10 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/75 dark:bg-white/[0.02] flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-[11px] font-sans font-semibold uppercase tracking-[0.14em] text-amber-800 dark:text-amber-300">
+                      <div
+                        className={`flex items-center gap-2 text-[11px] font-sans font-semibold uppercase tracking-[0.14em] ${
+                          activeSystem === 'kp_system'
+                            ? 'text-emerald-800 dark:text-emerald-300'
+                            : 'text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
                         <span>
-                          {activeProviderTab === 'gemini_pro'
+                          {activeSystem === 'kp_system'
+                            ? activeProviderTab === 'gemini_pro'
+                              ? 'KP System Only · Gemini General Prediction'
+                              : 'KP System Only · Fable General Prediction'
+                            : activeProviderTab === 'gemini_pro'
                             ? 'Gemini Life History'
                             : 'Fable Life History'}
                         </span>
@@ -1157,20 +1402,27 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                       </div>
                     </div>
 
-                    {/* Follow-Up Clarifications & Ask Question Section (Up to 3 per Life History report) */}
+                    {/* Follow-Up Clarifications & Ask Question Section (Up to 3 per report) */}
                     {(() => {
                       const followUps = Array.isArray(activeReport.followUps) ? activeReport.followUps : [];
                       const remaining = Math.max(0, MAX_LIFE_HISTORY_FOLLOW_UPS - followUps.length);
-                      const isAskOpen = Boolean(askComposerOpenByProvider[activeProviderTab]);
-                      const followUpDraft = followUpDraftByProvider[activeProviderTab] || '';
-                      const followUpError = followUpErrorByProvider[activeProviderTab];
-                      const isAskingThis = runningFollowUpProvider === activeProviderTab;
+                      const isAskOpen = Boolean(askComposerOpenBySlot[activeSlotId]);
+                      const followUpDraft = followUpDraftBySlot[activeSlotId] || '';
+                      const followUpError = followUpErrorBySlot[activeSlotId];
+                      const isAskingThis = runningFollowUpSlot === activeSlotId;
                       const providerName = activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable';
-                      const starterQuestions = [
-                        'Clarify marriage timing, spouse nature, and what married life will look like from this report.',
-                        'Break down the middle-life revenue streams, income shape, and exact MD > AD > PD windows.',
-                        'Explain the key career transitions and health watch-out corridors mentioned in this Life History.'
-                      ];
+                      const starterQuestions =
+                        activeSystem === 'kp_system'
+                          ? [
+                              'Clarify exact MD > AD > PD dates and KP Cuspal Sub-Lords for my strongest Money & Earning Periods.',
+                              'Why does my chart give this specific capability to get and retain wealth under KP 2nd/6th/10th/11th CSLs?',
+                              'Break down my peak Status windows (1st/9th/10th/11th CSLs) and Health watch-out corridors (1st/6th/8th/12th CSLs).'
+                            ]
+                          : [
+                              'Clarify marriage timing, spouse nature, and what married life will look like from this report.',
+                              'Break down the middle-life revenue streams, income shape, and exact MD > AD > PD windows.',
+                              'Explain the key career transitions and health watch-out corridors mentioned in this Life History.'
+                            ];
 
                       return (
                         <div className="border-t border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.025] px-6 py-5 sm:px-10 sm:py-6 space-y-4">
@@ -1184,7 +1436,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                 }`}
                               />
                               <h5 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                                Follow-Up Questions on {providerName} Life History
+                                Follow-Up Questions on {providerName} {activeSystem === 'kp_system' ? 'KP General Report' : 'Life History'}
                               </h5>
                             </div>
                             <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
@@ -1221,7 +1473,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
                                       <button
                                         type="button"
-                                        onClick={() => handleCopySavedFollowUpPrompt(turn, activeProviderTab)}
+                                        onClick={() => handleCopySavedFollowUpPrompt(turn, activeProviderTab, activeSlotId)}
                                         className={`h-8 px-2.5 rounded-lg flex items-center gap-1 text-[11px] font-semibold cursor-pointer transition shrink-0 ${
                                           isCopied
                                             ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
@@ -1230,7 +1482,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                         title={
                                           isCopied
                                             ? 'Follow-up prompt copied!'
-                                            : 'Copy the exact Life History + Follow-Up prompt sent for this question'
+                                            : 'Copy the exact prompt sent for this question'
                                         }
                                       >
                                         {isCopied ? (
@@ -1265,10 +1517,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                 <Loader2 className="w-5 h-5 text-amber-600 dark:text-amber-400 animate-spin shrink-0" />
                                 <div>
                                   <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                    Asking {providerName} using Life History Prompt &amp; Report...
+                                    Asking {providerName} ({activeSystem === 'kp_system' ? 'KP System Only' : 'Parashara'})...
                                   </div>
                                   <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                                    Sending your specific question along with the complete natal prompt and {providerName} Life History report.
+                                    Sending your specific question along with the complete chart prompt and {providerName} report.
                                   </div>
                                 </div>
                               </div>
@@ -1291,10 +1543,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                   <div className="glass-subpanel rounded-xl p-4 space-y-3 border border-slate-300/70 dark:border-white/15">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                                        Ask a specific question about {providerName}&apos;s Life History ({remaining} left)
+                                        Ask a specific question about {providerName}&apos;s report ({remaining} left)
                                       </span>
                                       <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                        Includes original Life History prompt + generated report
+                                        Includes original prompt + generated report
                                       </span>
                                     </div>
 
@@ -1304,9 +1556,9 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                           key={pIdx}
                                           type="button"
                                           onClick={() =>
-                                            setFollowUpDraftByProvider(prev => ({
+                                            setFollowUpDraftBySlot(prev => ({
                                               ...prev,
-                                              [activeProviderTab]: preset
+                                              [activeSlotId]: preset
                                             }))
                                           }
                                           className="glass-control px-2.5 py-1 rounded-lg text-[11px] text-slate-700 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 cursor-pointer transition text-left"
@@ -1321,18 +1573,18 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                       rows={3}
                                       value={followUpDraft}
                                       onChange={e =>
-                                        setFollowUpDraftByProvider(prev => ({
+                                        setFollowUpDraftBySlot(prev => ({
                                           ...prev,
-                                          [activeProviderTab]: e.target.value
+                                          [activeSlotId]: e.target.value
                                         }))
                                       }
                                       onKeyDown={e => {
                                         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && followUpDraft.trim()) {
                                           e.preventDefault();
-                                          handleSubmitFollowUpQuestion(activeProviderTab);
+                                          handleSubmitFollowUpQuestion(activeProviderTab, activeSlotId);
                                         }
                                       }}
-                                      placeholder={`Ask a specific question on what ${providerName} wrote (e.g., timing of a career shift, spouse traits, property window, or a specific MD/AD date range)...`}
+                                      placeholder={`Ask a specific question on what ${providerName} wrote (e.g., exact MD/AD/PD money windows, status rise, or health caution)...`}
                                       className="glass-control w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/60"
                                     />
 
@@ -1347,10 +1599,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                       <div className="flex flex-wrap items-center gap-2">
                                         <button
                                           type="button"
-                                          disabled={!followUpDraft.trim() || runningFollowUpProvider !== null || runningProvider !== null}
-                                          onClick={() => handleSubmitFollowUpQuestion(activeProviderTab)}
+                                          disabled={!followUpDraft.trim() || runningFollowUpSlot !== null || runningSlot !== null}
+                                          onClick={() => handleSubmitFollowUpQuestion(activeProviderTab, activeSlotId)}
                                           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
-                                            !followUpDraft.trim() || runningFollowUpProvider !== null || runningProvider !== null
+                                            !followUpDraft.trim() || runningFollowUpSlot !== null || runningSlot !== null
                                               ? 'glass-control text-slate-400 cursor-not-allowed'
                                               : activeProviderTab === 'gemini_pro'
                                               ? 'glass-btn-primary text-slate-950 cursor-pointer'
@@ -1363,15 +1615,15 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
 
                                         <button
                                           type="button"
-                                          onClick={() => handleCopyFollowUpDraftPrompt(activeProviderTab)}
+                                          onClick={() => handleCopyFollowUpDraftPrompt(activeProviderTab, activeSlotId)}
                                           className={`h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition ${
-                                            copiedFollowUpKey === `draft-${activeProviderTab}`
+                                            copiedFollowUpKey === `draft-${activeSlotId}`
                                               ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
                                               : 'glass-control text-slate-700 dark:text-slate-200 hover:text-amber-700 dark:hover:text-amber-300'
                                           }`}
-                                          title="Copy the full Life History + Follow-Up prompt to clipboard"
+                                          title="Copy the full Follow-Up prompt to clipboard"
                                         >
-                                          {copiedFollowUpKey === `draft-${activeProviderTab}` ? (
+                                          {copiedFollowUpKey === `draft-${activeSlotId}` ? (
                                             <>
                                               <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                                               <span>Prompt Copied</span>
@@ -1388,9 +1640,9 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                       <button
                                         type="button"
                                         onClick={() =>
-                                          setAskComposerOpenByProvider(prev => ({
+                                          setAskComposerOpenBySlot(prev => ({
                                             ...prev,
-                                            [activeProviderTab]: false
+                                            [activeSlotId]: false
                                           }))
                                         }
                                         className="glass-control px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition"
@@ -1402,7 +1654,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                 ) : (
                                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                                     <p className="text-xs text-slate-600 dark:text-slate-400">
-                                      Want clarification on anything in this {providerName} Life History? You can ask{' '}
+                                      Want clarification on anything in this {providerName} report? You can ask{' '}
                                       <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
                                         {remaining} more {remaining === 1 ? 'question' : 'questions'}
                                       </span>
@@ -1410,10 +1662,10 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                     </p>
                                     <button
                                       type="button"
-                                      disabled={runningFollowUpProvider !== null || runningProvider !== null}
-                                      onClick={() => handleOpenAskComposer(activeProviderTab)}
+                                      disabled={runningFollowUpSlot !== null || runningSlot !== null}
+                                      onClick={() => handleOpenAskComposer(activeSlotId)}
                                       className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition shrink-0 ${
-                                        runningFollowUpProvider !== null || runningProvider !== null
+                                        runningFollowUpSlot !== null || runningSlot !== null
                                           ? 'glass-control text-slate-400 cursor-not-allowed'
                                           : activeProviderTab === 'gemini_pro'
                                           ? 'glass-btn-primary text-slate-950 cursor-pointer'
@@ -1428,8 +1680,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                               ) : (
                                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                                   <span className="text-xs text-slate-600 dark:text-slate-400">
-                                    All {MAX_LIFE_HISTORY_FOLLOW_UPS} follow-up questions have been answered and saved to this profile for{' '}
-                                    {providerName} Life History.
+                                    All {MAX_LIFE_HISTORY_FOLLOW_UPS} follow-up questions have been answered and saved to this profile.
                                   </span>
                                   <button
                                     type="button"
@@ -1461,12 +1712,19 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
               ) : (
                 <div className="py-10 text-center space-y-2 text-slate-600 dark:text-slate-400">
                   <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    No Life History generated yet for{' '}
+                    No {activeSystem === 'kp_system' ? 'KP-Only General Prediction' : 'Life History'} generated yet for{' '}
                     <span className="text-amber-700 dark:text-amber-300 font-mono">{personId}</span>.
                   </div>
                   <p className="text-[11px] max-w-xl mx-auto leading-relaxed">
-                    Click <strong className="text-slate-900 dark:text-slate-100">Gemini Generate</strong> or{' '}
-                    <strong className="text-slate-900 dark:text-slate-100">Fable Generate</strong> above to generate the complete natal life history. You can also click the download icon anytime for the chart overview PDF.
+                    Click{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {activeSystem === 'kp_system' ? 'KP Gemini Generate' : 'Gemini Generate'}
+                    </strong>{' '}
+                    or{' '}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {activeSystem === 'kp_system' ? 'KP Fable Generate' : 'Fable Generate'}
+                    </strong>{' '}
+                    above to generate. Click the download icon anytime for the PDF.
                   </p>
                 </div>
               )}

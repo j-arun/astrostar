@@ -12,6 +12,7 @@ import {
 import { NatalDashaAiSynthesisResult } from './natalDashaPromptBuilder';
 import { LLM_PROVIDERS, LLMProviderId } from './llm/types';
 import { createReportFilenameTimestamp } from './reportFilename';
+import type { KpChartModel, KpGeneralDomainsEvaluation } from './kpAstrologyEngine';
 
 export type NatalDashaPdfLevelKey = 'md' | 'ad' | `pd-${number}`;
 export type NatalDashaDualProviderId = 'gemini_pro' | 'claude_fable';
@@ -1796,8 +1797,24 @@ export function exportLifetimeGeneralReportPdf(input: {
   report?: NatalDashaAiSynthesisResult;
   followUps: NatalDashaPdfFollowUpTurn[];
   question?: string;
+  systemScope?: 'parashara_jaimini' | 'kp_system' | 'compare_both';
+  kpModel?: KpChartModel;
+  kpDomains?: KpGeneralDomainsEvaluation;
+  companionReport?: NatalDashaAiSynthesisResult;
 }): string {
-  const { evaluation, profile, lifetimeEval, providerId, report, followUps, question } = input;
+  const {
+    evaluation,
+    profile,
+    lifetimeEval,
+    providerId,
+    report,
+    followUps,
+    question,
+    systemScope = 'parashara_jaimini',
+    kpModel,
+    kpDomains,
+    companionReport
+  } = input;
   const writer = new PdfLayoutWriter();
   const provName = providerDisplayName(providerId);
   const generatedAt = new Date().toLocaleString('en-US', {
@@ -1809,6 +1826,18 @@ export function exportLifetimeGeneralReportPdf(input: {
     hour12: true
   });
 
+  const bannerTitle =
+    systemScope === 'kp_system'
+      ? `KP-ONLY LIFETIME GENERAL PREDICTIONS - ${provName.toUpperCase()}`
+      : systemScope === 'compare_both'
+      ? `LIFETIME GENERAL PREDICTIONS (PARASHARA VS KP) - ${provName.toUpperCase()}`
+      : `LIFETIME GENERAL NATAL PREDICTIONS - ${provName.toUpperCase()}`;
+
+  const bannerSub =
+    systemScope === 'kp_system'
+      ? `${evaluation.personId}${profile?.person_name ? ` (${profile.person_name})` : ''}  |  KP SYSTEM ONLY (NO TRANSITS)  |  Money, Status & Health`
+      : `${evaluation.personId}${profile?.person_name ? ` (${profile.person_name})` : ''}  |  All Natal Artifacts Only  |  Upcoming First, Past Last`;
+
   writer.doc.setFillColor(...COLORS.slate950);
   writer.doc.roundedRect(writer.margin, writer.y, writer.contentWidth, 22, 1.8, 1.8, 'F');
   writer.doc.setFillColor(...COLORS.emerald500);
@@ -1817,16 +1846,12 @@ export function exportLifetimeGeneralReportPdf(input: {
   writer.doc.setFont('helvetica', 'bold');
   writer.doc.setFontSize(12.2);
   writer.doc.setTextColor(...COLORS.white);
-  writer.doc.text(pdfSafe(`LIFETIME GENERAL NATAL PREDICTIONS - ${provName.toUpperCase()}`), writer.margin + 6, writer.y + 8);
+  writer.doc.text(pdfSafe(bannerTitle), writer.margin + 6, writer.y + 8);
 
   writer.doc.setFont('helvetica', 'normal');
   writer.doc.setFontSize(7.8);
   writer.doc.setTextColor(167, 243, 208);
-  writer.doc.text(
-    pdfSafe(`${evaluation.personId}${profile?.person_name ? ` (${profile.person_name})` : ''}  |  All Natal Artifacts Only  |  Upcoming First, Past Last`),
-    writer.margin + 6,
-    writer.y + 13.8
-  );
+  writer.doc.text(pdfSafe(bannerSub), writer.margin + 6, writer.y + 13.8);
 
   writer.doc.setFontSize(7.1);
   writer.doc.setTextColor(203, 213, 225);
@@ -1837,40 +1862,96 @@ export function exportLifetimeGeneralReportPdf(input: {
   );
   writer.y += 26;
 
-  writer.renderSectionHeading(
-    '1. TOP 4 RANKED LIFETIME WINDOWS (UPCOMING FIRST, PAST LAST + PD SUB-WINDOWS)',
-    `Reference Date: ${lifetimeEval.referenceDateIso}`
-  );
+  if ((systemScope === 'kp_system' || systemScope === 'compare_both') && kpModel && kpDomains) {
+    writer.renderSectionHeading(
+      '1. KP SYSTEM ONLY — 12 CUSPAL SUB-LORDS & MONEY / STATUS / HEALTH SCORECARD',
+      `Reference Date: ${lifetimeEval.referenceDateIso} | Zero Transits`
+    );
 
-  const cats: Array<{ id: 'marriage' | 'house' | 'watchout'; title: string; metric: string }> = [
-    { id: 'marriage', title: 'Marriage & Partnership', metric: 'Possibility %' },
-    { id: 'house', title: 'Buying a House / Property', metric: 'Possibility %' },
-    { id: 'watchout', title: 'Entire-Life Watch-Out Windows', metric: 'Risk %' }
-  ];
-  for (const c of cats) {
-    const rows = (lifetimeEval.top4WithPastLast[c.id] || []).map((w, idx) => [
-      `#${idx + 1} (${w.horizon === 'active' ? 'ACTIVE' : w.horizon === 'upcoming' ? 'UPCOMING' : 'PAST LAST'})`,
-      `${w.mdLord} MD > ${w.adLord} AD\n${w.startDate}..${w.endDate}`,
-      `${w.score}%`,
-      w.topPds.map(p => `PD#${p.pdIndex} ${p.pdLord} (${p.startDate}..${p.endDate}, ${p.score}%)`).join('\n') || '-',
-      w.rationale
-    ]);
-    writer.renderRichParagraph(`**${c.title}**`, writer.margin, writer.contentWidth, { fontSize: 8.1, lineHeight: 3.8, baseColor: COLORS.slate950 });
-    writer.renderTable(['Rank & Status', 'MD > AD Window', c.metric, 'Top PD Sub-Windows', 'Natal Proof'], rows, {
-      colWeights: [15, 20, 9, 26, 30],
-      fontSize: 6.9,
-      headerBg: COLORS.slate100,
-      headerText: COLORS.slate950
-    });
+    writer.renderTable(
+      ['KP Life Domain', 'Strength', 'Cuspal Sub-Lord Basis & 4-Step ABCD Finding'],
+      [
+        ['Money Capability', `${kpDomains.moneyCapabilityScore}% (${kpDomains.moneyCapabilityBand})`, kpDomains.moneyDetail],
+        ['Status & Authority', kpDomains.statusBand, kpDomains.statusDetail],
+        ['Health & Vitality', kpDomains.healthBand, kpDomains.healthDetail],
+        ['Property & Marriage', 'KP CSL', `${kpDomains.propertyHeadline} | ${kpDomains.marriageHeadline}`]
+      ],
+      { colWeights: [20, 16, 64], fontSize: 7.1, headerBg: COLORS.emerald700, headerText: COLORS.white }
+    );
+
+    writer.renderTable(
+      ['Cusp', 'Sign & Deg', 'Sign Lord', 'Star Lord', 'Sub-Lord (CSL)', 'Sub-Sub', 'Occupants'],
+      kpModel.cusps.map(c => [
+        `Cusp ${String(c.cuspNumber).padStart(2, '0')}`,
+        `${c.signName} ${c.degInSignStr}`,
+        c.signLord,
+        `${c.starLord} (${c.nakshatra})`,
+        c.subLord,
+        c.subSubLord,
+        c.occupants.join(', ') || '-'
+      ]),
+      { colWeights: [10, 18, 12, 22, 14, 12, 12], fontSize: 6.7, headerBg: COLORS.slate100, headerText: COLORS.slate950 }
+    );
+
+    const kpDbaCats: Array<{ title: string; rows: typeof kpDomains.moneyTopPeriods; metric: string }> = [
+      { title: 'KP Money & Earning Periods ([2,6,10,11] vs [5,8,12] Drain)', rows: kpDomains.moneyTopPeriods, metric: 'Earning %' },
+      { title: 'KP Status & Peak Authority Periods ([1,9,10,11])', rows: kpDomains.statusTopPeriods, metric: 'Status %' },
+      { title: 'KP Health Watch-Out Corridors ([1,6,8,12] + Maraka [2,7])', rows: kpDomains.healthWatchPeriods, metric: 'Watch %' }
+    ];
+    for (const kc of kpDbaCats) {
+      writer.renderRichParagraph(`**${kc.title}**`, writer.margin, writer.contentWidth, { fontSize: 8.1, lineHeight: 3.8, baseColor: COLORS.slate950 });
+      writer.renderTable(
+        ['Rank & Status', 'MD > AD Window', kc.metric, 'Top PD Sub-Windows', 'KP 4-Step ABCD Agreement'],
+        kc.rows.map((w, idx) => [
+          `#${idx + 1} (${w.horizon === 'active' ? 'ACTIVE' : w.horizon === 'upcoming' ? 'UPCOMING' : 'PAST LAST'})`,
+          `${w.mdLord} MD > ${w.adLord} AD\n${w.startDate}..${w.endDate}`,
+          `${w.kpScore}%`,
+          w.topPdNote,
+          w.kpAgreementNote
+        ]),
+        { colWeights: [15, 20, 9, 26, 30], fontSize: 6.8, headerBg: COLORS.slate100, headerText: COLORS.slate950 }
+      );
+    }
+  }
+
+  if (systemScope !== 'kp_system') {
+    writer.renderSectionHeading(
+      systemScope === 'compare_both'
+        ? '1B. PARASHARA & JAIMINI — TOP 4 RANKED LIFETIME WINDOWS'
+        : '1. TOP 4 RANKED LIFETIME WINDOWS (UPCOMING FIRST, PAST LAST + PD SUB-WINDOWS)',
+      `Reference Date: ${lifetimeEval.referenceDateIso}`
+    );
+
+    const cats: Array<{ id: 'marriage' | 'house' | 'watchout'; title: string; metric: string }> = [
+      { id: 'marriage', title: 'Marriage & Partnership', metric: 'Possibility %' },
+      { id: 'house', title: 'Buying a House / Property', metric: 'Possibility %' },
+      { id: 'watchout', title: 'Entire-Life Watch-Out Windows', metric: 'Risk %' }
+    ];
+    for (const c of cats) {
+      const rows = (lifetimeEval.top4WithPastLast[c.id] || []).map((w, idx) => [
+        `#${idx + 1} (${w.horizon === 'active' ? 'ACTIVE' : w.horizon === 'upcoming' ? 'UPCOMING' : 'PAST LAST'})`,
+        `${w.mdLord} MD > ${w.adLord} AD\n${w.startDate}..${w.endDate}`,
+        `${w.score}%`,
+        w.topPds.map(p => `PD#${p.pdIndex} ${p.pdLord} (${p.startDate}..${p.endDate}, ${p.score}%)`).join('\n') || '-',
+        w.rationale
+      ]);
+      writer.renderRichParagraph(`**${c.title}**`, writer.margin, writer.contentWidth, { fontSize: 8.1, lineHeight: 3.8, baseColor: COLORS.slate950 });
+      writer.renderTable(['Rank & Status', 'MD > AD Window', c.metric, 'Top PD Sub-Windows', 'Natal Proof'], rows, {
+        colWeights: [15, 20, 9, 26, 30],
+        fontSize: 6.9,
+        headerBg: COLORS.slate100,
+        headerText: COLORS.slate950
+      });
+    }
   }
 
   if (report || followUps.length > 0) {
     writer.renderSectionHeading(
-      `2. ${provName.toUpperCase()} LIFETIME REPORT & FOLLOW-UP Q&As`,
+      `2. ${provName.toUpperCase()} ${systemScope === 'kp_system' ? 'KP-ONLY ' : ''}LIFETIME REPORT & FOLLOW-UP Q&As`,
       question?.trim() ? `Question: ${question.trim()}` : 'General Life Blueprint'
     );
     renderAiReportAndFollowUps(writer, {
-      levelLabel: 'General Lifetime Natal Reading',
+      levelLabel: systemScope === 'kp_system' ? 'KP System Only General Lifetime Reading' : 'General Lifetime Natal Reading',
       dateSpan: 'Entire Life Stream (Upcoming First, Past Last)',
       providerId,
       report,
@@ -1879,9 +1960,28 @@ export function exportLifetimeGeneralReportPdf(input: {
     });
   }
 
+  if (systemScope === 'compare_both' && companionReport?.success) {
+    const companionIsKp = Boolean(companionReport.promptSent?.includes('KP SYSTEM ONLY'));
+    const companionTitle = companionIsKp
+      ? 'KP System Only General Lifetime Reading'
+      : 'Parashara & Jaimini Lifetime Reading';
+    writer.renderSectionHeading(
+      `3. COMPANION SYSTEM REPORT (${provName.toUpperCase()})`,
+      companionTitle
+    );
+    renderAiReportAndFollowUps(writer, {
+      levelLabel: companionTitle,
+      dateSpan: 'Entire Life Stream (Upcoming First, Past Last)',
+      providerId,
+      report: companionReport,
+      followUps: [],
+      defaultFocusQuestion: question
+    });
+  }
+
   applyHeadersAndFooters(
     writer,
-    `${evaluation.personId} | Lifetime General Natal Predictions | ${provName}`,
+    `${evaluation.personId} | ${systemScope === 'kp_system' ? 'KP-Only Lifetime' : 'Lifetime General'} | ${provName}`,
     `Purely Natal Synthesis (Zero Gochara Transits) | ${generatedAt}`,
     `${evaluation.personId} | Lifetime`
   );
@@ -1899,7 +1999,13 @@ export function exportLifetimeGeneralReportPdf(input: {
       : providerId === 'local_qwen'
       ? 'Local-Qwen'
       : 'Claude';
-  const filename = `${evaluation.personId}_Lifetime_General_Natal_${provTag}_${ts}.pdf`;
+  const sysTag =
+    systemScope === 'kp_system'
+      ? '_KP_Only'
+      : systemScope === 'compare_both'
+      ? '_Compare_Parashara_vs_KP'
+      : '';
+  const filename = `${evaluation.personId}_Lifetime_General_Natal_${provTag}${sysTag}_${ts}.pdf`;
   writer.doc.save(filename);
   return filename;
 }

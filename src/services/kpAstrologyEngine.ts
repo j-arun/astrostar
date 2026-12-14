@@ -6,10 +6,13 @@ import {
 import {
   cleanNatalPlanetName,
   cleanNatalSignName,
+  LifetimeNatalEvaluation,
   NatalDashaPromiseEvaluation,
+  NatalMdOption,
   NatalPlacementRow,
   PlanetD1Summary
 } from './natalDashaPromiseEngine';
+import type { NatalDashaPromptResult } from './natalDashaPromptBuilder';
 
 const SIGN_NAMES_EN = [
   'Aries',
@@ -940,3 +943,559 @@ export function buildCelestialLoveStarTransitLines(params: {
 
   return { loveStarLines, doubleTransitLoveLines, kpLoveTransitLines };
 }
+
+// ============================================================================
+// KP-ONLY GENERAL LIFE PREDICTION ENGINE (MONEY CAPABILITY, EARNING, STATUS, HEALTH)
+// Strict KP System ONLY: 12 Bhava Cuspal Sub-Lords, 4-Step ABCD (S1..S4),
+// Untenanted Priority, Nodal Agents (Rahu/Ketu), DBA (MD > AD > PD).
+// ============================================================================
+
+export interface KpDbaWindowSummary {
+  mdIndex: number;
+  adIndex: number;
+  mdLord: string;
+  adLord: string;
+  startDate: string;
+  endDate: string;
+  horizon: 'active' | 'upcoming' | 'past';
+  isPast: boolean;
+  kpScore: number;
+  kpAgreementNote: string;
+  topPdNote: string;
+}
+
+export interface KpGeneralDomainsEvaluation {
+  moneyCapabilityBand: 'Strong' | 'Medium' | 'Weak';
+  moneyCapabilityScore: number;
+  moneyHeadline: string;
+  moneyDetail: string;
+  statusBand: 'Strong' | 'Medium' | 'Weak';
+  statusHeadline: string;
+  statusDetail: string;
+  healthBand: 'Strong' | 'Medium' | 'Weak';
+  healthHeadline: string;
+  healthDetail: string;
+  propertyHeadline: string;
+  marriageHeadline: string;
+  moneyTopPeriods: KpDbaWindowSummary[];
+  statusTopPeriods: KpDbaWindowSummary[];
+  healthWatchPeriods: KpDbaWindowSummary[];
+  propertyTopPeriods: KpDbaWindowSummary[];
+  marriageTopPeriods: KpDbaWindowSummary[];
+}
+
+function getKpCslSummary(kp: KpChartModel, cuspNum: number): {
+  cusp: KpCuspInfo | undefined;
+  subLord: string;
+  starLord: string;
+  subSubLord: string;
+  allHouses: number[];
+  strongHouses: number[];
+  untenanted: boolean;
+} {
+  const cusp = kp.cusps.find(c => c.cuspNumber === cuspNum);
+  const subLord = cusp?.subLord || 'Moon';
+  const sig = kp.planets[subLord];
+  return {
+    cusp,
+    subLord,
+    starLord: sig?.starLord || cusp?.starLord || 'Moon',
+    subSubLord: cusp?.subSubLord || subLord,
+    allHouses: sig?.allSignifiedHouses || [],
+    strongHouses: sig?.strongSignifiedHouses || [],
+    untenanted: Boolean(sig?.untenanted)
+  };
+}
+
+function scoreKpPlanetForDomain(
+  kp: KpChartModel,
+  planet: string,
+  favorable: number[],
+  adverse: number[]
+): { score: number; favHits: number[]; advHits: number[]; isStrong: boolean } {
+  const sig = kp.planets[planet];
+  if (!sig) return { score: 45, favHits: [], advHits: [], isStrong: false };
+  const strongSet = new Set(sig.strongSignifiedHouses);
+  const favHits = favorable.filter(h => sig.allSignifiedHouses.includes(h));
+  const advHits = adverse.filter(h => sig.allSignifiedHouses.includes(h));
+
+  let s = 48;
+  for (const h of favHits) {
+    s += strongSet.has(h) ? 14 : 9;
+  }
+  for (const h of advHits) {
+    s -= strongSet.has(h) ? 11 : 6;
+  }
+  if (sig.untenanted && favHits.length > 0) s += 6;
+  return {
+    score: Math.max(15, Math.min(96, Math.round(s))),
+    favHits,
+    advHits,
+    isStrong: favHits.some(h => strongSet.has(h))
+  };
+}
+
+function rankKpDomainWindows(params: {
+  kp: KpChartModel;
+  lifetimeEval: LifetimeNatalEvaluation;
+  dashaTree: NatalMdOption[];
+  favorable: number[];
+  adverse: number[];
+  referenceIso: string;
+  limit?: number;
+}): KpDbaWindowSummary[] {
+  const { kp, lifetimeEval, dashaTree, favorable, adverse, referenceIso, limit = 6 } = params;
+
+  const pdPool = new Map<string, Array<{ pdIndex: number; pdLord: string; startDate: string; endDate: string; kpScore: number }>>();
+  for (const md of dashaTree) {
+    for (const ad of md.antardashas) {
+      const pds = (ad.pds || []).map(pd => {
+        const sc = scoreKpPlanetForDomain(kp, pd.cleanPdLord, favorable, adverse);
+        return {
+          pdIndex: pd.index,
+          pdLord: pd.cleanPdLord,
+          startDate: pd.startDate,
+          endDate: pd.endDate,
+          kpScore: sc.score
+        };
+      });
+      pds.sort((a, b) => b.kpScore - a.kpScore);
+      pdPool.set(`${md.index}-${ad.index}`, pds.slice(0, 3));
+    }
+  }
+
+  const allWindows: KpDbaWindowSummary[] = lifetimeEval.chronologicalAds.map(ad => {
+    const mdRes = scoreKpPlanetForDomain(kp, ad.mdLord, favorable, adverse);
+    const adRes = scoreKpPlanetForDomain(kp, ad.adLord, favorable, adverse);
+    // KP DBA weight: AD carries strongest event delivery (50%), MD gives base promise (35%), joint synergy (15%)
+    const jointFav = Array.from(new Set([...mdRes.favHits, ...adRes.favHits]));
+    const jointAdv = Array.from(new Set([...mdRes.advHits, ...adRes.advHits]));
+    const synergyBonus = mdRes.favHits.length > 0 && adRes.favHits.length > 0 ? 8 : 0;
+    const kpScore = Math.max(
+      18,
+      Math.min(97, Math.round(mdRes.score * 0.38 + adRes.score * 0.54 + synergyBonus))
+    );
+    const horizon: 'active' | 'upcoming' | 'past' =
+      ad.endDate < referenceIso ? 'past' : ad.startDate <= referenceIso ? 'active' : 'upcoming';
+
+    const topPds = pdPool.get(`${ad.mdIndex}-${ad.adIndex}`) || [];
+    const topPdNote = topPds.length
+      ? topPds.map(p => `PD#${p.pdIndex} ${p.pdLord} (${p.startDate}..${p.endDate}, ${p.kpScore}%)`).join('; ')
+      : 'See AD sub-tree';
+
+    return {
+      mdIndex: ad.mdIndex,
+      adIndex: ad.adIndex,
+      mdLord: ad.mdLord,
+      adLord: ad.adLord,
+      startDate: ad.startDate,
+      endDate: ad.endDate,
+      horizon,
+      isPast: horizon === 'past',
+      kpScore,
+      kpAgreementNote: `MD(${ad.mdLord})->[${mdRes.favHits.join(',') || '-'}] | AD(${ad.adLord})->[${adRes.favHits.join(',') || '-'}]${
+        jointAdv.length ? ` | Drain/Friction:[${jointAdv.join(',')}]` : ''
+      } (Joint [${jointFav.join(',') || '-'}])`,
+      topPdNote
+    };
+  });
+
+  // Strict Upcoming / Active FIRST, Past LAST ordering (sorted by KP score within each bucket)
+  const activeOrUpcoming = allWindows
+    .filter(w => !w.isPast)
+    .sort((a, b) => b.kpScore - a.kpScore || a.startDate.localeCompare(b.startDate));
+  const past = allWindows
+    .filter(w => w.isPast)
+    .sort((a, b) => b.kpScore - a.kpScore || a.startDate.localeCompare(b.startDate));
+
+  return [...activeOrUpcoming.slice(0, Math.max(4, limit - 2)), ...past.slice(0, 2)].slice(0, limit);
+}
+
+export function evaluateKpGeneralDomains(
+  kp: KpChartModel,
+  lifetimeEval: LifetimeNatalEvaluation,
+  dashaTree: NatalMdOption[] = []
+): KpGeneralDomainsEvaluation {
+  const refIso = lifetimeEval.referenceDateIso || new Date().toISOString().slice(0, 10);
+
+  // 1. MONEY CAPABILITY & EARNING ([2, 6, 10, 11] inflow vs [5, 8, 12] drain)
+  const csl2 = getKpCslSummary(kp, 2);
+  const csl11 = getKpCslSummary(kp, 11);
+  const csl6 = getKpCslSummary(kp, 6);
+  const csl10 = getKpCslSummary(kp, 10);
+
+  const moneySubScores = [
+    scoreKpPlanetForDomain(kp, csl2.subLord, [2, 6, 10, 11], [5, 8, 12]).score,
+    scoreKpPlanetForDomain(kp, csl11.subLord, [2, 6, 10, 11], [5, 8, 12]).score,
+    scoreKpPlanetForDomain(kp, csl6.subLord, [2, 6, 10, 11], [5, 8, 12]).score,
+    scoreKpPlanetForDomain(kp, csl10.subLord, [2, 6, 10, 11], [5, 8, 12]).score
+  ];
+  const moneyCapabilityScore = Math.round(moneySubScores.reduce((a, b) => a + b, 0) / moneySubScores.length);
+  const moneyCapabilityBand: 'Strong' | 'Medium' | 'Weak' =
+    moneyCapabilityScore >= 68 ? 'Strong' : moneyCapabilityScore >= 48 ? 'Medium' : 'Weak';
+
+  const moneyHeadline = `2nd CSL ${csl2.subLord} [${csl2.allHouses.join(',')}] · 11th CSL ${csl11.subLord} [${csl11.allHouses.join(',')}]`;
+  const moneyDetail = `Wealth Capability ${moneyCapabilityScore}% (${moneyCapabilityBand}) — 2nd CSL ${csl2.subLord} (Star:${csl2.starLord}) -> [${csl2.allHouses.join(',') || '-'}]; 11th CSL ${csl11.subLord} (Star:${csl11.starLord}) -> [${csl11.allHouses.join(',') || '-'}]; 6th CSL ${csl6.subLord} -> [${csl6.allHouses.join(',') || '-'}].`;
+
+  // 2. STATUS, RANK & RISE ([1, 9, 10, 11])
+  const csl1 = getKpCslSummary(kp, 1);
+  const csl9 = getKpCslSummary(kp, 9);
+  const statusScore = Math.round(
+    (scoreKpPlanetForDomain(kp, csl1.subLord, [1, 9, 10, 11], [6, 8, 12]).score +
+      scoreKpPlanetForDomain(kp, csl9.subLord, [1, 9, 10, 11], [6, 8, 12]).score +
+      scoreKpPlanetForDomain(kp, csl10.subLord, [1, 9, 10, 11], [8, 12]).score +
+      scoreKpPlanetForDomain(kp, csl11.subLord, [1, 9, 10, 11], [8, 12]).score) /
+      4
+  );
+  const statusBand: 'Strong' | 'Medium' | 'Weak' =
+    statusScore >= 66 ? 'Strong' : statusScore >= 48 ? 'Medium' : 'Weak';
+  const statusHeadline = `1st CSL ${csl1.subLord} · 9th CSL ${csl9.subLord} · 10th CSL ${csl10.subLord}`;
+  const statusDetail = `Status & Authority ${statusScore}% (${statusBand}) — 1st CSL ${csl1.subLord} -> [${csl1.allHouses.join(',') || '-'}], 9th CSL ${csl9.subLord} -> [${csl9.allHouses.join(',') || '-'}], 10th CSL ${csl10.subLord} -> [${csl10.allHouses.join(',') || '-'}].`;
+
+  // 3. HEALTH, VITALITY & VULNERABILITIES ([1, 5, 11] recovery vs [1, 6, 8, 12] + Maraka [2, 7] risk)
+  const csl8 = getKpCslSummary(kp, 8);
+  const csl12 = getKpCslSummary(kp, 12);
+  const vitalityScore = scoreKpPlanetForDomain(kp, csl1.subLord, [1, 5, 11, 9], [6, 8, 12]).score;
+  const riskOverlapCount = [csl1, csl6, csl8, csl12].filter(
+    c => c.allHouses.includes(6) || c.allHouses.includes(8) || c.allHouses.includes(12)
+  ).length;
+  const healthBand: 'Strong' | 'Medium' | 'Weak' =
+    vitalityScore >= 66 && riskOverlapCount <= 2 ? 'Strong' : vitalityScore >= 46 ? 'Medium' : 'Weak';
+  const healthHeadline = `1st CSL ${csl1.subLord} [${csl1.allHouses.join(',')}] · 6th CSL ${csl6.subLord} · 8th CSL ${csl8.subLord}`;
+  const healthDetail = `Vitality ${vitalityScore}% (${healthBand}) — 1st CSL ${csl1.subLord} -> [${csl1.allHouses.join(',') || '-'}]; 6th CSL ${csl6.subLord} -> [${csl6.allHouses.join(',') || '-'}]; 8th CSL ${csl8.subLord} -> [${csl8.allHouses.join(',') || '-'}]; 12th CSL ${csl12.subLord} -> [${csl12.allHouses.join(',') || '-'}].`;
+
+  // 4. PROPERTY & MARRIAGE CSL SNAPSHOTS
+  const csl4 = getKpCslSummary(kp, 4);
+  const csl7 = getKpCslSummary(kp, 7);
+  const propertyHeadline = `4th CSL ${csl4.subLord} -> [${csl4.allHouses.join(',') || '-'}] · 11th CSL ${csl11.subLord} -> [${csl11.allHouses.join(',') || '-'}]`;
+  const marriageHeadline = `7th CSL ${csl7.subLord} -> [${csl7.allHouses.join(',') || '-'}] · 11th CSL ${csl11.subLord} -> [${csl11.allHouses.join(',') || '-'}]`;
+
+  const moneyTopPeriods = rankKpDomainWindows({
+    kp,
+    lifetimeEval,
+    dashaTree,
+    favorable: [2, 6, 10, 11],
+    adverse: [5, 8, 12],
+    referenceIso: refIso,
+    limit: 6
+  });
+  const statusTopPeriods = rankKpDomainWindows({
+    kp,
+    lifetimeEval,
+    dashaTree,
+    favorable: [1, 9, 10, 11],
+    adverse: [8, 12],
+    referenceIso: refIso,
+    limit: 6
+  });
+  const healthWatchPeriods = rankKpDomainWindows({
+    kp,
+    lifetimeEval,
+    dashaTree,
+    favorable: [6, 8, 12, 2, 7],
+    adverse: [5, 11],
+    referenceIso: refIso,
+    limit: 6
+  });
+  const propertyTopPeriods = rankKpDomainWindows({
+    kp,
+    lifetimeEval,
+    dashaTree,
+    favorable: [4, 11, 12, 2],
+    adverse: [3, 8],
+    referenceIso: refIso,
+    limit: 6
+  });
+  const marriageTopPeriods = rankKpDomainWindows({
+    kp,
+    lifetimeEval,
+    dashaTree,
+    favorable: [2, 5, 7, 11],
+    adverse: [1, 6, 10, 12],
+    referenceIso: refIso,
+    limit: 6
+  });
+
+  return {
+    moneyCapabilityBand,
+    moneyCapabilityScore,
+    moneyHeadline,
+    moneyDetail,
+    statusBand,
+    statusHeadline,
+    statusDetail,
+    healthBand,
+    healthHeadline,
+    healthDetail,
+    propertyHeadline,
+    marriageHeadline,
+    moneyTopPeriods,
+    statusTopPeriods,
+    healthWatchPeriods,
+    propertyTopPeriods,
+    marriageTopPeriods
+  };
+}
+
+export function buildKpGeneralTransitAgreementLines(params: {
+  todayIso: string;
+  lagnaIdx: number;
+  moonIdx: number;
+  kpModel: KpChartModel;
+}): string[] {
+  const { todayIso, lagnaIdx, moonIdx, kpModel } = params;
+  const rawSegs = scanNakshatraLevelGochara({
+    todayIso,
+    monthsHorizon: 36,
+    lagnaIdx,
+    moonIdx,
+    trackedGrahas: ['Jupiter', 'Saturn', 'Rahu', 'Ketu']
+  });
+
+  const moneySigs = new Set(
+    ALL_GRAHAS.filter(g => {
+      const hs = kpModel.planets[g]?.allSignifiedHouses || [];
+      return hs.includes(2) || hs.includes(11) || hs.includes(10) || hs.includes(6);
+    })
+  );
+  const statusSigs = new Set(
+    ALL_GRAHAS.filter(g => {
+      const hs = kpModel.planets[g]?.allSignifiedHouses || [];
+      return hs.includes(10) || hs.includes(11) || hs.includes(9) || hs.includes(1);
+    })
+  );
+  const healthSigs = new Set(
+    ALL_GRAHAS.filter(g => {
+      const hs = kpModel.planets[g]?.allSignifiedHouses || [];
+      return hs.includes(6) || hs.includes(8) || hs.includes(12);
+    })
+  );
+
+  const lines: string[] = [];
+  for (const seg of rawSegs) {
+    const signL = SIGN_PRIMARY_LORD[seg.signIndex];
+    const subMoney = Array.from(seg.subLordsSet).filter(s => moneySigs.has(s as any));
+    const subStatus = Array.from(seg.subLordsSet).filter(s => statusSigs.has(s as any));
+    const subHealth = Array.from(seg.subLordsSet).filter(s => healthSigs.has(s as any));
+
+    const tags: string[] = [];
+    if (moneySigs.has(seg.nakshatraLord as any) && subMoney.length > 0) {
+      tags.push(`MONEY[2,6,10,11] StarL:${seg.nakshatraLord} Subs:[${subMoney.join(',')}]`);
+    }
+    if (statusSigs.has(seg.nakshatraLord as any) && subStatus.length > 0) {
+      tags.push(`STATUS[1,9,10,11] StarL:${seg.nakshatraLord} Subs:[${subStatus.join(',')}]`);
+    }
+    if (healthSigs.has(seg.nakshatraLord as any) && subHealth.length > 0 && (seg.graha === 'Saturn' || seg.graha === 'Rahu' || seg.graha === 'Ketu')) {
+      tags.push(`HEALTH-CAUTION[6,8,12] StarL:${seg.nakshatraLord} Subs:[${subHealth.join(',')}]`);
+    }
+
+    if (tags.length > 0) {
+      lines.push(
+        `- KP TRANSIT (${seg.graha}${seg.isRetro ? ' R' : ''}): ${seg.startIso}..${seg.endIso} | ${seg.signName} (SignL:${signL}) | ${seg.nakshatra} (StarL:${seg.nakshatraLord}) | ${tags.join(' || ')}`
+      );
+    }
+  }
+  return lines.slice(0, 60);
+}
+
+export function buildKpGeneralLifetimePrompt(params: {
+  evaluation: NatalDashaPromiseEvaluation;
+  lifetimeEval: LifetimeNatalEvaluation;
+  dashaTree: NatalMdOption[];
+  kpModel: KpChartModel;
+  kpDomains: KpGeneralDomainsEvaluation;
+  includeKpTransits: boolean;
+  focusQuestion?: string;
+  todayIso?: string;
+}): NatalDashaPromptResult {
+  const {
+    evaluation,
+    lifetimeEval,
+    dashaTree,
+    kpModel,
+    kpDomains,
+    includeKpTransits,
+    focusQuestion,
+    todayIso = new Date().toISOString().slice(0, 10)
+  } = params;
+
+  const formatDbaBlock = (title: string, rows: KpDbaWindowSummary[], metricLabel: string) => {
+    const lines = rows.map(
+      (r, i) =>
+        `  #${i + 1} [${r.horizon.toUpperCase()}] ${r.mdLord} MD > ${r.adLord} AD (${r.startDate}..${r.endDate}) | ${metricLabel}: ${r.kpScore}% | ${r.kpAgreementNote} | Top PDs: ${r.topPdNote}`
+    );
+    return `${title}:\n${lines.join('\n') || '  (None computed)'}`;
+  };
+
+  const fullTimelineLines: string[] = [];
+  for (const ad of lifetimeEval.chronologicalAds) {
+    const mdSig = kpModel.planets[ad.mdLord];
+    const adSig = kpModel.planets[ad.adLord];
+    const tag = ad.horizon === 'active' ? 'ACTIVE' : ad.horizon === 'upcoming' ? 'UPCOMING' : 'PAST';
+    fullTimelineLines.push(
+      `- [${tag}] ${ad.mdLord} MD > ${ad.adLord} AD (${ad.startDate}..${ad.endDate}) | MD->[${mdSig?.allSignifiedHouses.join(',') || '-'}] | AD->[${adSig?.allSignifiedHouses.join(',') || '-'}]`
+    );
+  }
+
+  const systemInstruction =
+    'You are a master Krishnamurti Paddhati (KP Astrology) astrologer. Produce an ultra-precise, deeply practical General Lifetime & Life Overview prediction strictly using the KP System ONLY (12 Bhava Cuspal Sub-Lords, Planet -> Star-Lord -> Sub-Lord -> Sub-Sub Lord, 4-Step ABCD House Significations S1..S4, Untenanted Planet Priority, Rahu/Ketu Nodal Agents, and Vimshottari MD > AD > PD DBA Hierarchy). STRICT RULE: Do NOT use Parashara Yogas, Ashtakavarga/SAV/BAV, Shadbala, Divisional Vargas (D9/D10), or Jaimini Karakas/Arudhas anywhere in this KP-only report. Always present Upcoming & Active periods FIRST and Past/Elapsed periods LAST. Mark every predictive claim explicitly with [Strong], [Medium], or [Weak]. Never fabricate any planetary longitudes, sub-lords, or dates outside the supplied data.';
+
+  const transitLines = includeKpTransits
+    ? buildKpGeneralTransitAgreementLines({
+        todayIso,
+        lagnaIdx: evaluation.lagnaIdx,
+        moonIdx: evaluation.moonIdx,
+        kpModel
+      })
+    : [];
+
+  const blocks: string[] = [
+    `[PERSON & BIRTH METADATA — KP SYSTEM ONLY]\nPerson ID: ${evaluation.personId} | Name: ${evaluation.profile?.person_name || evaluation.personId}\nReference Date (Today): ${todayIso}\nKP Lagna Anchor: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL: ${kpModel.lagnaInfo.starLord} | SubL: ${kpModel.lagnaInfo.subLord} | SubSub: ${kpModel.lagnaInfo.subSubLord})\nMoon Rashi / Star: ${evaluation.moonSign} / ${evaluation.janmaStar}\nTransit Inclusion Mode: ${includeKpTransits ? 'KP TRANSIT SIGN-STAR-SUB LOCKS INCLUDED (36-Month Gochara)' : 'ZERO TRANSITS (PURELY NATAL KP + DBA ONLY)'}`,
+
+    `[KP 12 CUSPS, STAR/SUB-LORDS & 4-STEP ABCD SIGNIFICATORS]\n${formatKpModelBlocks(kpModel)}`,
+
+    [
+      '[KP GENERAL PREDICTION SCORECARD: MONEY CAPABILITY, EARNING, STATUS & HEALTH]',
+      `1. MONEY CAPABILITY & WEALTH ACCUMULATION: ${kpDomains.moneyDetail}`,
+      `2. STATUS, POSITION & AUTHORITY RISE: ${kpDomains.statusDetail}`,
+      `3. HEALTH, VITALITY & DISEASE VULNERABILITY: ${kpDomains.healthDetail}`,
+      `4. PROPERTY & FIXED ASSETS BASELINE: ${kpDomains.propertyHeadline}`,
+      `5. MARRIAGE & PARTNERSHIP BASELINE: ${kpDomains.marriageHeadline}`,
+      '',
+      formatDbaBlock('A. KP MONEY & EARNING PERIODS ([2, 6, 10, 11] vs [5, 8, 12] Drain — Upcoming First, Past Last)', kpDomains.moneyTopPeriods, 'KP Earning %'),
+      '',
+      formatDbaBlock('B. KP STATUS, RANK & PEAK RISE PERIODS ([1, 9, 10, 11] — Upcoming First, Past Last)', kpDomains.statusTopPeriods, 'KP Status %'),
+      '',
+      formatDbaBlock('C. KP HEALTH WATCH-OUT & RECOVERY CORRIDORS ([1, 6, 8, 12] + Maraka [2, 7] — Upcoming First, Past Last)', kpDomains.healthWatchPeriods, 'KP Health Watch %'),
+      '',
+      formatDbaBlock('D. KP PROPERTY & MARRIAGE WINDOWS (Upcoming First, Past Last)', [...kpDomains.propertyTopPeriods.slice(0, 3), ...kpDomains.marriageTopPeriods.slice(0, 3)], 'KP Window %')
+    ].join('\n'),
+
+    `[KP VIMSHOTTARI DBA STREAM (${lifetimeEval.chronologicalAds.length} ADs Across ${dashaTree.length} Mahadashas)]\n${fullTimelineLines.join('\n')}`
+  ];
+
+  if (includeKpTransits) {
+    blocks.push(
+      `[KP TRANSIT SIGN-STAR-SUB AGREEMENT (NEXT 36 MONTHS FROM ${todayIso})]\n${
+        transitLines.length > 0 ? transitLines.join('\n') : '(No high-agreement Jupiter/Saturn/Node locks triggered in window)'
+      }`
+    );
+  }
+
+  blocks.push(
+    [
+      '[KP-ONLY TASK & RULES]',
+      '1. Apply pure Krishnamurti Paddhati (KP) judgement ONLY: evaluate each question via its primary Bhava Cuspal Sub-Lord (CSL) and what the CSL signifies via its Star-Lord (Steps 1 & 3 — primary source of results), itself (Steps 2 & 4), and its own Sub-Lord (confirming quality/delivery). Respect Untenanted Planet direct priority and Rahu/Ketu nodal agent chains.',
+      '2. NO Parashara yogas, NO Ashtakavarga/SAV/Shadbala, NO D9/D10 divisional rules, and NO Jaimini Karakas/Arudhas.',
+      includeKpTransits
+        ? '3. Use the supplied [KP TRANSIT SIGN-STAR-SUB AGREEMENT] to lock exact Gochara delivery windows where Sign-Lord + Star-Lord + Sub-Lord agree with active DBA lords.'
+        : '3. STRICTLY ZERO TRANSITS: base every timing call solely on KP Cuspal Sub-Lords + Vimshottari MD > AD > PD DBA windows.',
+      '4. Order every ranked list Upcoming & Active FIRST, and Past/Elapsed LAST. Tag every predictive judgement [Strong], [Medium], or [Weak].'
+    ].join('\n'),
+
+    [
+      '[OUTPUT STRUCTURE]',
+      'Respond in clean, publication-grade Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags like <br> or <b>). Leave blank lines before/after headings, lists, and tables. Deliver ALL 6 sections below thoroughly:',
+      '',
+      '### 1. Native\'s Capability to Earn & Accumulate Money (KP Wealth Promise)',
+      '- Judge the **2nd CSL** (accumulated wealth & cash inflow), **11th CSL** (gains & liquid surplus), **6th CSL** (earning via service/effort/loans), **10th CSL** (professional income), and **5th/9th/12th CSL** links ([2, 6, 10, 11] inflow vs [5, 8, 12] drain/speculation/loss).',
+      '- Explicitly answer: How capable is this native at earning and holding onto money? What kind of income/revenue streams work best under their KP Sub-Lords (salaried, business, consulting, assets, commissions)? Mark capability [Strong], [Medium], or [Weak].',
+      '',
+      '### 2. KP Money & Earning Periods (Exact MD > AD > PD Windows — Upcoming First, Past Last)',
+      '- Provide a ranked table and breakdown of the **strongest Money & Earning Periods** across life (Upcoming/Active first, Past last), naming exact `MD > AD > PD` dates and explaining how each lord connects `[2, 6, 10, 11]` via its Star-Lord & Sub-Lord.',
+      '- Also note any money-drain/expense watch periods (`[5, 8, 12]` without `[2, 11]`).',
+      '',
+      '### 3. Status, Position & Peak Rise (1st, 9th, 10th & 11th CSLs)',
+      '- Judge social/professional status, authority, leadership standing, and recognition via **1st CSL**, **9th CSL**, **10th CSL**, and **11th CSL** connecting `[1, 9, 10, 11]`.',
+      '- Detail the native\'s peak status ceiling and exact `MD > AD > PD` windows for rise, promotion, or reputation surge (Upcoming/Active first, Past last).',
+      '',
+      '### 4. Health, Vitality & Vulnerability Corridors (1st, 6th, 8th & 12th CSLs)',
+      '- Judge constitutional immunity via **1st CSL** (`[1, 5, 11]` recovery/vitality vs `[6, 8, 12]` vulnerability) alongside **6th CSL** (acute/treatable issues), **8th CSL** (chronic/surgical/sudden strain), **12th CSL** (hospitalization/sleep/exhaustion), and Maraka `[2, 7]`.',
+      '- Provide exact caution `MD > AD > PD` corridors (Upcoming/Active first, Past last) and KP healing/recovery windows (`[1, 5, 11]`).',
+      '',
+      '### 5. Overall Life Lifeline, Marriage & Property Snapshot (KP Only)',
+      '- Summarize the chronological Early / Middle / Later Life lifeline across the Mahadashas, plus brief KP-only findings on **Marriage (`7th CSL -> [2, 5, 7, 11]`)** and **Property/Home (`4th CSL -> [4, 11, 12]`)**.',
+      includeKpTransits
+        ? '- Include a subsection highlighting exact **KP Transit Sign-Star-Sub Locks (Next 36 Months)** activating Money, Status, or Health.'
+        : '',
+      '',
+      '### 6. KP Master Summary Matrix & DBA Schedule',
+      '- Provide a clean Markdown pipe table (`| Life Domain | Primary KP CSLs | Signified Houses (4-Step) | Strength Tag | Best Upcoming MD > AD > PD Windows |`) covering Money Capability, Peak Earning, Status/Authority, Health/Recovery, Property, and Marriage.'
+    ]
+      .filter(Boolean)
+      .join('\n'),
+
+    `[FOCUS QUESTION]\n${
+      focusQuestion?.trim()
+        ? focusQuestion.trim()
+        : 'Deliver a complete KP-Only General Prediction covering the native\'s capability to get & keep money, best Money & Earning Periods, Status & Rise, Health & Vulnerabilities, and Overall Life Lifeline (Upcoming/Active first, Past last).'
+    }`
+  );
+
+  const prompt = blocks.join('\n\n');
+  return {
+    prompt,
+    systemInstruction,
+    scope: 'general_lifetime',
+    scopeLabel: includeKpTransits
+      ? 'KP System Only — General Overview (Money, Status, Health + KP Transits)'
+      : 'KP System Only — Lifetime General Predictions (Zero Transits)',
+    sectionSummary: blocks.map((blk, idx) => ({
+      tag: `KP_${idx + 1}`,
+      label: blk.split('\n')[0] || `KP Block ${idx + 1}`,
+      lines: blk.split('\n').length
+    })),
+    charCount: prompt.length,
+    approxTokens: Math.round(prompt.length / 4),
+    zeroTransitsVerified: !includeKpTransits
+  };
+}
+
+export function buildKpGeneralFollowUpPrompt(params: {
+  basePrompt: string;
+  baseSystemInstruction: string;
+  priorReportMarkdown: string;
+  priorFollowUps?: Array<{ question: string; answerMarkdown: string }>;
+  followUpQuestion: string;
+  includeKpTransits: boolean;
+  providerLabel: string;
+}): { prompt: string; systemInstruction: string } {
+  const {
+    basePrompt,
+    baseSystemInstruction,
+    priorReportMarkdown,
+    priorFollowUps = [],
+    followUpQuestion,
+    includeKpTransits,
+    providerLabel
+  } = params;
+
+  const outMarker = '\n\n[OUTPUT STRUCTURE]\n';
+  const outIdx = basePrompt.indexOf(outMarker);
+  const coreBasePrompt = outIdx >= 0 ? basePrompt.slice(0, outIdx) : basePrompt;
+
+  const extraBlocks: string[] = [
+    `[GENERATED KP-ONLY GENERAL REPORT — ${providerLabel.toUpperCase()}]\n${priorReportMarkdown.trim()}`
+  ];
+
+  if (priorFollowUps.length > 0) {
+    extraBlocks.push(
+      `[PRIOR KP FOLLOW-UP CLARIFICATIONS]\n${priorFollowUps
+        .map((t, i) => `Follow-Up Q${i + 1}: ${t.question.trim()}\nFollow-Up A${i + 1}:\n${t.answerMarkdown.trim()}`)
+        .join('\n\n---\n\n')}`
+    );
+  }
+
+  extraBlocks.push(
+    `[OUTPUT STRUCTURE]\nRespond in clean Markdown prose and pipe tables (NO JSON fences, NO raw HTML tags). Strictly use KP System ONLY (12 Bhava Cuspal Sub-Lords, Star-Lord -> Sub-Lord -> Sub-Sub Lord, 4-Step ABCD S1..S4, Untenanted rules, Vimshottari MD > AD > PD${
+      includeKpTransits ? ', and supplied KP Transit locks' : ', and ZERO Gochara transits'
+    }). DO NOT bring in Parashara Yogas, SAV/BAV, Shadbala, D9/D10, or Jaimini.\n### 1. Direct KP Clarification & Verdict ([Strong] / [Medium] / [Weak])\n### 2. KP Cuspal Sub-Lord, 4-Step ABCD & Exact MD > AD > PD Proof (Upcoming First, Past Last)\n### 3. Practical Takeaways`,
+    `[FOLLOW-UP QUESTION]\n${followUpQuestion.trim()}`
+  );
+
+  return {
+    prompt: [coreBasePrompt, ...extraBlocks].join('\n\n'),
+    systemInstruction: baseSystemInstruction
+  };
+}
+

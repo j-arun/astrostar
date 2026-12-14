@@ -73,6 +73,12 @@ import {
   runNatalDashaAISynthesis
 } from '../services/natalDashaPromptBuilder';
 import {
+  buildKpChartModel,
+  buildKpGeneralFollowUpPrompt,
+  buildKpGeneralLifetimePrompt,
+  evaluateKpGeneralDomains
+} from '../services/kpAstrologyEngine';
+import {
   buildPdSplitPlan,
   evaluatePdSplitTransitOverlay,
   PdWindowTransitOverlayEvaluation
@@ -348,6 +354,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   const reportsSectionRef = useRef<HTMLDivElement | null>(null);
 
   // === GENERAL LIFETIME NATAL PREDICTIONS STATE (FINAL REPORT SECTION — ZERO TRANSITS) ===
+  const [lifetimeSystem, setLifetimeSystem] = useState<'parashara_jaimini' | 'kp_system'>('parashara_jaimini');
+  const [lifetimeCompareMode, setLifetimeCompareMode] = useState<boolean>(false);
   const [lifetimeCategory, setLifetimeCategory] = useState<LifetimeCategoryId>('marriage');
   const [lifetimeListMode, setLifetimeListMode] = useState<'top4_upcoming_first' | 'all_upcoming' | 'all_life_upcoming_first'>('top4_upcoming_first');
   const [lifetimeQuestion, setLifetimeQuestion] = useState<string>('');
@@ -360,21 +368,21 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     }
   });
   const [lifetimeReportsByPerson, setLifetimeReportsByPerson] = useState<
-    Record<string, Partial<Record<LLMProviderId, NatalDashaAiSynthesisResult>>>
+    Record<string, Record<string, NatalDashaAiSynthesisResult>>
   >({});
   const [lifetimeLoadingByPerson, setLifetimeLoadingByPerson] = useState<
-    Record<string, Partial<Record<LLMProviderId, boolean>>>
+    Record<string, Record<string, boolean>>
   >({});
   const [lifetimeFollowUpsByPerson, setLifetimeFollowUpsByPerson] = useState<
-    Record<string, Partial<Record<LLMProviderId, FollowUpTurn[]>>>
+    Record<string, Record<string, FollowUpTurn[]>>
   >({});
   const [lifetimeFollowUpLoadingByPerson, setLifetimeFollowUpLoadingByPerson] = useState<
-    Record<string, Partial<Record<LLMProviderId, boolean>>>
+    Record<string, Record<string, boolean>>
   >({});
   const [lifetimeFollowUpDrafts, setLifetimeFollowUpDrafts] = useState<Record<string, string>>({});
   const [lifetimeInspectedPrompt, setLifetimeInspectedPrompt] = useState<NatalDashaPromptResult | null>(null);
   const [lifetimeExpandedPromptByProvider, setLifetimeExpandedPromptByProvider] = useState<
-    Partial<Record<LLMProviderId, boolean>>
+    Record<string, boolean>
   >({});
 
   // === PD 30/60/90-DAY NATAL + TRANSIT OVERLAY STATE (EPHEMERAL / ZERO PERSISTENCE / GEMINI-ONLY) ===
@@ -638,7 +646,32 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     return evaluateLifetimeNatalWindows(evaluation, dashaTree, todayIso);
   }, [evaluation, dashaTree, todayIso]);
 
+  const kpModel = useMemo(() => {
+    return buildKpChartModel(evaluation, rawPlacementsResolved);
+  }, [evaluation, rawPlacementsResolved]);
+
+  const kpDomains = useMemo(() => {
+    return evaluateKpGeneralDomains(kpModel, lifetimeEval, dashaTree);
+  }, [kpModel, lifetimeEval, dashaTree]);
+
+  const resolveLifetimeSlotKey = (
+    sys: 'parashara_jaimini' | 'kp_system',
+    providerId: LLMProviderId
+  ) => (sys === 'kp_system' ? `kp_${providerId}` : providerId);
+
   const activeLifetimePrompt = useMemo(() => {
+    if (lifetimeSystem === 'kp_system') {
+      return buildKpGeneralLifetimePrompt({
+        evaluation,
+        lifetimeEval,
+        dashaTree,
+        kpModel,
+        kpDomains,
+        includeKpTransits: false,
+        focusQuestion: lifetimeQuestion,
+        todayIso
+      });
+    }
     return buildNatalLifetimeGeneralPrompt({
       evaluation,
       rawPlacements: rawPlacementsResolved,
@@ -646,7 +679,17 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       lifetimeEval,
       focusQuestion: lifetimeQuestion
     });
-  }, [evaluation, rawPlacementsResolved, dashaTree, lifetimeEval, lifetimeQuestion]);
+  }, [
+    lifetimeSystem,
+    evaluation,
+    rawPlacementsResolved,
+    dashaTree,
+    lifetimeEval,
+    kpModel,
+    kpDomains,
+    lifetimeQuestion,
+    todayIso
+  ]);
 
   const curatedQuestions = [
     `Do I get married or form a lasting partnership during ${evaluation.selectedMd.cleanMdLord} MD (${evaluation.selectedAd.cleanAdLord} AD)?`,
@@ -1131,23 +1174,36 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   ) => {
     const pid = evaluation.personId;
     const providerId = overrideAdapter || lifetimeAdapter;
+    const slotKey = resolveLifetimeSlotKey(lifetimeSystem, providerId);
     const qToAsk = overrideQuestion !== undefined ? overrideQuestion : lifetimeQuestion;
     if (overrideQuestion !== undefined) {
       setLifetimeQuestion(overrideQuestion);
     }
-    const promptResult = buildNatalLifetimeGeneralPrompt({
-      evaluation,
-      rawPlacements: rawPlacementsResolved,
-      dashaTree,
-      lifetimeEval,
-      focusQuestion: qToAsk
-    });
+    const promptResult =
+      lifetimeSystem === 'kp_system'
+        ? buildKpGeneralLifetimePrompt({
+            evaluation,
+            lifetimeEval,
+            dashaTree,
+            kpModel,
+            kpDomains,
+            includeKpTransits: false,
+            focusQuestion: qToAsk,
+            todayIso
+          })
+        : buildNatalLifetimeGeneralPrompt({
+            evaluation,
+            rawPlacements: rawPlacementsResolved,
+            dashaTree,
+            lifetimeEval,
+            focusQuestion: qToAsk
+          });
 
     setLifetimeLoadingByPerson(prev => ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        [providerId]: true
+        [slotKey]: true
       }
     }));
 
@@ -1161,14 +1217,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        [providerId]: res
+        [slotKey]: res
       }
     }));
     setLifetimeLoadingByPerson(prev => ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        [providerId]: false
+        [slotKey]: false
       }
     }));
   };
@@ -1181,7 +1237,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     const cleanQ = questionText.trim();
     if (!cleanQ) return;
     const pid = evaluation.personId;
-    const targetRep = lifetimeReportsByPerson[pid]?.[providerId];
+    const slotKey = resolveLifetimeSlotKey(lifetimeSystem, providerId);
+    const targetRep = lifetimeReportsByPerson[pid]?.[slotKey];
     if (!targetRep?.success) return;
 
     if (draftKeyToClear) {
@@ -1192,26 +1249,37 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        [providerId]: true
+        [slotKey]: true
       }
     }));
 
-    const priorFups = (lifetimeFollowUpsByPerson[pid]?.[providerId] || [])
+    const priorFups = (lifetimeFollowUpsByPerson[pid]?.[slotKey] || [])
       .filter(t => t.result.success)
       .map(t => ({ question: t.question, answerMarkdown: t.result.answerMarkdown }));
 
-    const fuPrompt = buildNatalLifetimeFollowUpPrompt({
-      evaluation,
-      rawPlacements: rawPlacementsResolved,
-      dashaTree,
-      lifetimeEval,
-      followUpQuestion: cleanQ,
-      followUpContext: {
-        targetProviderLabel: LLM_PROVIDERS[providerId]?.name || providerId,
-        priorPredictionMarkdown: targetRep.answerMarkdown,
-        priorFollowUps: priorFups
-      }
-    });
+    const fuPrompt =
+      lifetimeSystem === 'kp_system'
+        ? buildKpGeneralFollowUpPrompt({
+            basePrompt: targetRep.promptSent || activeLifetimePrompt.prompt,
+            baseSystemInstruction: targetRep.systemInstruction || activeLifetimePrompt.systemInstruction,
+            priorReportMarkdown: targetRep.answerMarkdown,
+            priorFollowUps: priorFups,
+            followUpQuestion: cleanQ,
+            includeKpTransits: false,
+            providerLabel: LLM_PROVIDERS[providerId]?.name || providerId
+          })
+        : buildNatalLifetimeFollowUpPrompt({
+            evaluation,
+            rawPlacements: rawPlacementsResolved,
+            dashaTree,
+            lifetimeEval,
+            followUpQuestion: cleanQ,
+            followUpContext: {
+              targetProviderLabel: LLM_PROVIDERS[providerId]?.name || providerId,
+              priorPredictionMarkdown: targetRep.answerMarkdown,
+              priorFollowUps: priorFups
+            }
+          });
 
     const res = await runNatalDashaAISynthesis({
       providerId,
@@ -1220,7 +1288,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     });
 
     const turn: FollowUpTurn = {
-      id: `lt-${Date.now()}-${providerId}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `lt-${Date.now()}-${slotKey}-${Math.random().toString(36).slice(2, 6)}`,
       question: cleanQ,
       result: res,
       createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -1230,14 +1298,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        [providerId]: [...(prev[pid]?.[providerId] || []), turn]
+        [slotKey]: [...(prev[pid]?.[slotKey] || []), turn]
       }
     }));
     setLifetimeFollowUpLoadingByPerson(prev => ({
       ...prev,
       [pid]: {
         ...(prev[pid] || {}),
-        [providerId]: false
+        [slotKey]: false
       }
     }));
   };
@@ -3535,19 +3603,84 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   General Lifetime Natal Predictions — Entire Life Stream (Final Report)
                 </h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
-                  ZERO TRANSITS &bull; ALL NATAL ARTIFACTS
+                  {lifetimeSystem === 'kp_system'
+                    ? 'KP SYSTEM ONLY • ZERO TRANSITS'
+                    : 'ZERO TRANSITS • ALL NATAL ARTIFACTS'}
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-sky-500/15 text-sky-800 dark:text-sky-300 border border-sky-500/30">
                   UPCOMING FIRST &bull; PAST LAST &bull; INCLUDES PD
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Scans <strong className="text-slate-900 dark:text-slate-200 tabular-nums">{lifetimeEval.chronologicalAds.length} lifetime MD&ndash;AD corridors &amp; all Pratyantardashas (PDs)</strong> using purely natal charts (D1, D9, D2&ndash;D60 Vargas, Shadbala, SAV/BAV, Yogas/Doshas, Jaimini). Upcoming/Active windows rank first by %; Past/Elapsed periods appear last even if higher %.
+                {lifetimeSystem === 'kp_system' ? (
+                  <>
+                    Evaluates <strong className="text-slate-900 dark:text-slate-200 tabular-nums">{lifetimeEval.chronologicalAds.length} MD&ndash;AD corridors &amp; PDs</strong> strictly under <strong className="text-emerald-700 dark:text-emerald-300">KP System Only</strong> (12 Bhava Cuspal Sub-Lords, 4-Step ABCD, Money Capability, Earning Periods, Status &amp; Health).
+                  </>
+                ) : (
+                  <>
+                    Scans <strong className="text-slate-900 dark:text-slate-200 tabular-nums">{lifetimeEval.chronologicalAds.length} lifetime MD&ndash;AD corridors &amp; all Pratyantardashas (PDs)</strong> using purely natal charts (D1, D9, D2&ndash;D60 Vargas, Shadbala, SAV/BAV, Yogas/Doshas, Jaimini). Upcoming/Active windows rank first by %; Past/Elapsed periods appear last even if higher %.
+                  </>
+                )}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* System Mode Switcher */}
+            {(() => {
+              const pid = evaluation.personId;
+              const hasPara = Boolean(lifetimeReportsByPerson[pid]?.[lifetimeAdapter]?.success);
+              const hasKp = Boolean(lifetimeReportsByPerson[pid]?.[`kp_${lifetimeAdapter}`]?.success);
+              const canCompare = hasPara && hasKp;
+              return (
+                <div className="flex items-center gap-1 glass-segmented rounded-xl p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLifetimeSystem('parashara_jaimini');
+                      setLifetimeCompareMode(false);
+                      setLifetimeInspectedPrompt(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                      lifetimeSystem === 'parashara_jaimini' && !lifetimeCompareMode
+                        ? 'glass-control text-amber-800 dark:text-amber-300 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Parashara &amp; Jaimini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLifetimeSystem('kp_system');
+                      setLifetimeCompareMode(false);
+                      setLifetimeInspectedPrompt(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                      lifetimeSystem === 'kp_system' && !lifetimeCompareMode
+                        ? 'bg-emerald-500 text-slate-950 shadow'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    KP System (KP Only)
+                  </button>
+                  {canCompare && (
+                    <button
+                      type="button"
+                      onClick={() => setLifetimeCompareMode(v => !v)}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                        lifetimeCompareMode
+                          ? 'bg-sky-500 text-slate-950 shadow'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Compare Both
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+
             <button
               onClick={() => setLifetimeInspectedPrompt(lifetimeInspectedPrompt ? null : activeLifetimePrompt)}
               className="px-3 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
@@ -3559,8 +3692,16 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
             <button
               onClick={() => {
                 const pid = evaluation.personId;
-                const rep = lifetimeReportsByPerson[pid]?.[lifetimeAdapter];
-                const fUps = lifetimeFollowUpsByPerson[pid]?.[lifetimeAdapter] || [];
+                const slotKey = resolveLifetimeSlotKey(lifetimeSystem, lifetimeAdapter);
+                const rep = lifetimeReportsByPerson[pid]?.[slotKey];
+                const fUps = lifetimeFollowUpsByPerson[pid]?.[slotKey] || [];
+                const otherKey = lifetimeSystem === 'kp_system' ? lifetimeAdapter : `kp_${lifetimeAdapter}`;
+                const companionReport = lifetimeReportsByPerson[pid]?.[otherKey];
+                const scopeMode =
+                  lifetimeCompareMode && rep?.success && companionReport?.success
+                    ? 'compare_both'
+                    : lifetimeSystem;
+
                 exportLifetimeGeneralReportPdf({
                   evaluation,
                   profile: bundle?.profile,
@@ -3568,7 +3709,11 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   providerId: lifetimeAdapter,
                   report: rep,
                   followUps: fUps,
-                  question: lifetimeQuestion
+                  question: lifetimeQuestion,
+                  systemScope: scopeMode,
+                  kpModel,
+                  kpDomains,
+                  companionReport
                 });
                 setCopiedKey('pdf-lifetime');
                 setTimeout(() => setCopiedKey(null), 2200);
@@ -3576,10 +3721,103 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-800 dark:text-emerald-200 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
             >
               {copiedKey === 'pdf-lifetime' ? <Check className="w-3.5 h-3.5" /> : <FileDown className="w-3.5 h-3.5" />}
-              <span>{copiedKey === 'pdf-lifetime' ? 'Lifetime PDF Saved' : 'Download Lifetime PDF'}</span>
+              <span>
+                {copiedKey === 'pdf-lifetime'
+                  ? 'Lifetime PDF Saved'
+                  : lifetimeCompareMode
+                  ? 'Download Compare PDF'
+                  : lifetimeSystem === 'kp_system'
+                  ? 'Download KP Lifetime PDF'
+                  : 'Download Lifetime PDF'}
+              </span>
             </button>
           </div>
         </div>
+
+        {/* KP-Only Scorecard when KP System is selected */}
+        {lifetimeSystem === 'kp_system' && (
+          <div className="glass-subpanel rounded-xl p-3.5 space-y-3 border border-emerald-500/30">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800 pb-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                KP General Prediction Scorecard (12 CSLs &bull; 4-Step ABCD &bull; DBA Upcoming First)
+              </span>
+              <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                Pure KP System Only (Zero Parashara / Zero Transits)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div className="glass-control rounded-xl p-3 space-y-1">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+                  <span className="flex items-center gap-1.5">
+                    <Coins className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    Money Capability
+                  </span>
+                  <span className="font-mono text-emerald-700 dark:text-emerald-300">
+                    {kpDomains.moneyCapabilityScore}% ({kpDomains.moneyCapabilityBand})
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {kpDomains.moneyDetail}
+                </div>
+              </div>
+
+              <div className="glass-control rounded-xl p-3 space-y-1">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+                  <span className="flex items-center gap-1.5">
+                    <Briefcase className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                    Status &amp; Authority Rise
+                  </span>
+                  <span className="font-mono text-sky-700 dark:text-sky-300">{kpDomains.statusBand}</span>
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {kpDomains.statusDetail}
+                </div>
+              </div>
+
+              <div className="glass-control rounded-xl p-3 space-y-1">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+                  <span className="flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Health &amp; Vitality
+                  </span>
+                  <span className="font-mono text-emerald-700 dark:text-emerald-300">{kpDomains.healthBand}</span>
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {kpDomains.healthDetail}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+              {[
+                { title: 'Top KP Money & Earning Periods', rows: kpDomains.moneyTopPeriods, cls: 'text-amber-800 dark:text-amber-300' },
+                { title: 'Top KP Status & Peak Periods', rows: kpDomains.statusTopPeriods, cls: 'text-sky-800 dark:text-sky-300' },
+                { title: 'KP Health Watch-Out Corridors', rows: kpDomains.healthWatchPeriods, cls: 'text-rose-800 dark:text-rose-300' }
+              ].map((grp, gIdx) => (
+                <div key={gIdx} className="glass-control rounded-xl p-3 space-y-1.5">
+                  <div className={`text-[11px] font-extrabold uppercase tracking-wider ${grp.cls}`}>
+                    {grp.title}
+                  </div>
+                  <div className="space-y-1">
+                    {grp.rows.slice(0, 4).map((r, rIdx) => (
+                      <div
+                        key={rIdx}
+                        className="flex items-center justify-between gap-2 text-[11px] font-mono border-t border-slate-300/50 dark:border-slate-800/80 pt-1 first:border-t-0 first:pt-0"
+                      >
+                        <span className={r.isPast ? 'text-slate-500' : 'text-slate-800 dark:text-slate-200'}>
+                          {r.mdLord}&ndash;{r.adLord} ({r.startDate.slice(0, 7)}..{r.endDate.slice(0, 7)})
+                          {r.horizon === 'active' ? ' [ACTIVE]' : r.isPast ? ' [PAST]' : ''}
+                        </span>
+                        <span className="font-bold tabular-nums">{r.kpScore}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Deterministic Lifetime Windows Matrix (Upcoming First by %, Past Last by % + PD Sub-Windows) */}
         <div className="glass-subpanel rounded-xl p-3.5 space-y-3">
@@ -3753,74 +3991,95 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
         </div>
 
         {/* Global Life-Stream Question Input, Single Adapter Chooser & Presets */}
-        <div className="glass-subpanel rounded-xl p-3.5 space-y-2.5">
-          <div className="flex flex-col lg:flex-row gap-2.5">
-            <input
-              type="text"
-              value={lifetimeQuestion}
-              onChange={(e) => setLifetimeQuestion(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter]) {
-                  handleAskLifetimeGeneral();
-                }
-              }}
-              placeholder='Ask any entire-life question (e.g., "When is the benefit period for marriage?" or "When is the benefit period for buying a house?") or leave blank for Full General Life Report...'
-              className="flex-1 glass-control focus:border-emerald-500 dark:focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
-            />
+        {(() => {
+          const activeLtSlotKey = resolveLifetimeSlotKey(lifetimeSystem, lifetimeAdapter);
+          const isCurrentLoading = Boolean(lifetimeLoadingByPerson[evaluation.personId]?.[activeLtSlotKey]);
+          const ltPresets =
+            lifetimeSystem === 'kp_system'
+              ? [
+                  'KP Overall General Prediction: Evaluate Native\'s capability to get & keep money, best Money & Earning Periods, Status & Peak Authority Rise, and Health Watch-Outs (Upcoming First, Past Last).',
+                  'KP Wealth & Money Earning Windows: What is the native\'s capability to accumulate money and which exact MD > AD > PD windows give peak earnings?',
+                  'KP Status & Health Assessment: Evaluate position/reputation ceiling (1st/9th/10th/11th CSLs) and Health/Vitality caution periods (1st/6th/8th/12th CSLs).'
+                ]
+              : [
+                  'When is the benefit period for marriage? Provide the top 3-4 highest-possibility windows with % scores and exact PD sub-windows (upcoming first, past last).',
+                  'When is the benefit period for buying a house or real-estate property? Provide the top 3-4 highest-possibility windows with % scores and exact PD sub-windows (upcoming first, past last).',
+                  'When are the critical periods to watch out for across the entire life? Provide top 3-4 periods with % risk, reasons, and exact PD sub-windows (upcoming first, past last).',
+                  'Give a complete General Life Natal Prediction covering Marriage, Buying a House, Career & Wealth peaks, and Lifetime Watch-Outs with % and PD sub-windows (upcoming first, past last).'
+                ];
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 glass-control rounded-xl px-2.5 py-1.5">
-                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Adapter:</span>
-                <select
-                  value={lifetimeAdapter}
-                  onChange={(e) => handleSelectLifetimeAdapter(e.target.value as LLMProviderId)}
-                  className="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-                  aria-label="Choose LLM Adapter for Lifetime Report"
-                >
-                  <option value="gemini_pro" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.gemini_pro.name}</option>
-                  <option value="claude_fable" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_fable.name}</option>
-                  <option value="claude_sonnet" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_sonnet.name}</option>
-                  <option value="claude_haiku" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_haiku.name}</option>
-                  <option value="local_qwen" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.local_qwen.name}</option>
-                </select>
+          return (
+            <div className="glass-subpanel rounded-xl p-3.5 space-y-2.5">
+              <div className="flex flex-col lg:flex-row gap-2.5">
+                <input
+                  type="text"
+                  value={lifetimeQuestion}
+                  onChange={(e) => setLifetimeQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !isCurrentLoading) {
+                      handleAskLifetimeGeneral();
+                    }
+                  }}
+                  placeholder={
+                    lifetimeSystem === 'kp_system'
+                      ? 'Ask any KP-only lifetime question (money capability, earning periods, status rise, health) or leave blank for Full KP General Report...'
+                      : 'Ask any entire-life question (e.g., "When is the benefit period for marriage?" or "When is the benefit period for buying a house?") or leave blank for Full General Life Report...'
+                  }
+                  className="flex-1 glass-control focus:border-emerald-500 dark:focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
+                />
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 glass-control rounded-xl px-2.5 py-1.5">
+                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Adapter:</span>
+                    <select
+                      value={lifetimeAdapter}
+                      onChange={(e) => handleSelectLifetimeAdapter(e.target.value as LLMProviderId)}
+                      className="bg-transparent text-xs font-bold text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                      aria-label="Choose LLM Adapter for Lifetime Report"
+                    >
+                      <option value="gemini_pro" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.gemini_pro.name}</option>
+                      <option value="claude_fable" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_fable.name}</option>
+                      <option value="claude_sonnet" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_sonnet.name}</option>
+                      <option value="claude_haiku" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.claude_haiku.name}</option>
+                      <option value="local_qwen" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">{LLM_PROVIDERS.local_qwen.name}</option>
+                    </select>
+                  </div>
+                  <button
+                    onClick={() => handleAskLifetimeGeneral()}
+                    disabled={isCurrentLoading}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow"
+                  >
+                    {isCurrentLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {isCurrentLoading
+                        ? 'Synthesizing...'
+                        : lifetimeSystem === 'kp_system'
+                        ? 'Run KP Lifetime Report'
+                        : 'Run Lifetime Report'}
+                    </span>
+                  </button>
+                </div>
               </div>
-              <button
-                onClick={() => handleAskLifetimeGeneral()}
-                disabled={Boolean(lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter])}
-                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow"
-              >
-                {lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter] ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter]
-                    ? 'Synthesizing...'
-                    : 'Run Lifetime Report'}
-                </span>
-              </button>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              'When is the benefit period for marriage? Provide the top 3-4 highest-possibility windows with % scores and exact PD sub-windows (upcoming first, past last).',
-              'When is the benefit period for buying a house or real-estate property? Provide the top 3-4 highest-possibility windows with % scores and exact PD sub-windows (upcoming first, past last).',
-              'When are the critical periods to watch out for across the entire life? Provide top 3-4 periods with % risk, reasons, and exact PD sub-windows (upcoming first, past last).',
-              'Give a complete General Life Natal Prediction covering Marriage, Buying a House, Career & Wealth peaks, and Lifetime Watch-Outs with % and PD sub-windows (upcoming first, past last).'
-            ].map((q, idx) => (
-              <button
-                key={idx}
-                onClick={() => handleAskLifetimeGeneral(q)}
-                disabled={Boolean(lifetimeLoadingByPerson[evaluation.personId]?.[lifetimeAdapter])}
-                className="text-left px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-[11px] text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-emerald-300 transition cursor-pointer disabled:opacity-50"
-              >
-                {q.split('?')[0]}{q.includes('?') ? '?' : ''}
-              </button>
-            ))}
-          </div>
-        </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ltPresets.map((q, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => handleAskLifetimeGeneral(q)}
+                    disabled={isCurrentLoading}
+                    className="text-left px-2.5 py-1 rounded-lg glass-control hover:brightness-105 text-[11px] text-slate-700 dark:text-slate-300 hover:text-emerald-800 dark:hover:text-emerald-300 transition cursor-pointer disabled:opacity-50"
+                  >
+                    {q.split(':')[0]}{q.includes(':') ? ':' : ''} {q.includes('?') ? `${q.split('?')[0].split(':').pop()}?` : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Lifetime Prompt Inspector */}
         {lifetimeInspectedPrompt && (
@@ -3861,20 +4120,47 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           </div>
         )}
 
-        {/* Single Selected Adapter Lifetime AI Report + Follow-Up Thread */}
+        {/* Single Selected Adapter Lifetime AI Report + Compare Both Mode + Follow-Up Thread */}
         {(() => {
           const pid = evaluation.personId;
           const providerId = lifetimeAdapter;
-          const report = lifetimeReportsByPerson[pid]?.[providerId];
-          const isLoading = Boolean(lifetimeLoadingByPerson[pid]?.[providerId]);
+          const slotKey = resolveLifetimeSlotKey(lifetimeSystem, providerId);
+          const paraRep = lifetimeReportsByPerson[pid]?.[providerId];
+          const kpRep = lifetimeReportsByPerson[pid]?.[`kp_${providerId}`];
+
+          if (lifetimeCompareMode && paraRep?.success && kpRep?.success) {
+            return (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {[
+                  { title: `Parashara & Jaimini (${LLM_PROVIDERS[providerId]?.name || providerId})`, rep: paraRep, cls: 'text-amber-800 dark:text-amber-300 border-amber-500/40' },
+                  { title: `KP System Only (${LLM_PROVIDERS[providerId]?.name || providerId})`, rep: kpRep, cls: 'text-emerald-800 dark:text-emerald-300 border-emerald-500/40' }
+                ].map((col, idx) => (
+                  <div key={idx} className={`glass-subpanel rounded-xl p-4 space-y-3 border ${col.cls.split(' ').find(c => c.startsWith('border-')) || ''}`}>
+                    <div className="flex items-center justify-between border-b border-slate-300/60 dark:border-slate-800 pb-2">
+                      <span className={`text-sm font-extrabold ${col.cls.split(' ').filter(c => !c.startsWith('border-')).join(' ')}`}>{col.title}</span>
+                      <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                        {(col.rep.executionTimeMs / 1000).toFixed(1)}s
+                      </span>
+                    </div>
+                    <div className="max-h-[680px] overflow-y-auto pr-1">
+                      {renderSimpleMarkdown(col.rep.answerMarkdown)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          }
+
+          const report = lifetimeReportsByPerson[pid]?.[slotKey];
+          const isLoading = Boolean(lifetimeLoadingByPerson[pid]?.[slotKey]);
           const isGemini = providerId === 'gemini_pro';
           const isFable = providerId === 'claude_fable';
           const displayName = LLM_PROVIDERS[providerId]?.name || providerId;
-          const followUps = lifetimeFollowUpsByPerson[pid]?.[providerId] || [];
-          const isFuLoading = Boolean(lifetimeFollowUpLoadingByPerson[pid]?.[providerId]);
-          const fuDraftKey = `lt|${pid}|${providerId}`;
+          const followUps = lifetimeFollowUpsByPerson[pid]?.[slotKey] || [];
+          const isFuLoading = Boolean(lifetimeFollowUpLoadingByPerson[pid]?.[slotKey]);
+          const fuDraftKey = `lt|${pid}|${slotKey}`;
           const fuDraft = lifetimeFollowUpDrafts[fuDraftKey] || '';
-          const isPromptShown = Boolean(lifetimeExpandedPromptByProvider[providerId]);
+          const isPromptShown = Boolean(lifetimeExpandedPromptByProvider[slotKey]);
 
           const cardBorderCls = isGemini
             ? 'border-amber-500/40'
@@ -3902,7 +4188,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/60 dark:border-slate-800 pb-3">
                 <div>
                   <div className={`text-base font-extrabold ${titleColorCls}`}>
-                    {displayName} &mdash; General Lifetime Report
+                    {displayName} &mdash; {lifetimeSystem === 'kp_system' ? 'KP System Only General Lifetime Report' : 'General Lifetime Report'}
                   </div>
                   <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
                     {report
@@ -3914,15 +4200,15 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                   {report?.success && (
                     <>
                       <button
-                        onClick={() => handleCopyText(`lt-${pid}-${providerId}`, report.answerMarkdown)}
+                        onClick={() => handleCopyText(`lt-${pid}-${slotKey}`, report.answerMarkdown)}
                         className="px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer"
                       >
-                        {copiedKey === `lt-${pid}-${providerId}` ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedKey === `lt-${pid}-${providerId}` ? 'Copied' : 'Copy Report'}</span>
+                        {copiedKey === `lt-${pid}-${slotKey}` ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedKey === `lt-${pid}-${slotKey}` ? 'Copied' : 'Copy Report'}</span>
                       </button>
                       <button
                         onClick={() =>
-                          setLifetimeExpandedPromptByProvider(prev => ({ ...prev, [providerId]: !prev[providerId] }))
+                          setLifetimeExpandedPromptByProvider(prev => ({ ...prev, [slotKey]: !prev[slotKey] }))
                         }
                         className="px-2.5 py-1.5 rounded-lg glass-control hover:brightness-105 text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer"
                       >
@@ -3937,7 +4223,17 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow ${actionBtnCls}`}
                   >
                     {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                    <span>{isLoading ? 'Synthesizing...' : report ? 'Regenerate Lifetime Report' : 'Generate Lifetime Report'}</span>
+                    <span>
+                      {isLoading
+                        ? 'Synthesizing...'
+                        : report
+                        ? lifetimeSystem === 'kp_system'
+                          ? 'Regenerate KP Report'
+                          : 'Regenerate Lifetime Report'
+                        : lifetimeSystem === 'kp_system'
+                        ? 'Generate KP Lifetime Report'
+                        : 'Generate Lifetime Report'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -3945,9 +4241,15 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               {isLoading ? (
                 <div className="py-10 flex flex-col items-center justify-center text-center gap-2 text-xs text-slate-700 dark:text-slate-300">
                   <Loader2 className={`w-7 h-7 animate-spin ${spinnerColorCls}`} />
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">Analyzing Entire Life Stream ({lifetimeEval.chronologicalAds.length} ADs + PDs)</div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    {lifetimeSystem === 'kp_system'
+                      ? `Evaluating KP Cuspal Sub-Lords & Life Stream (${lifetimeEval.chronologicalAds.length} ADs + PDs)`
+                      : `Analyzing Entire Life Stream (${lifetimeEval.chronologicalAds.length} ADs + PDs)`}
+                  </div>
                   <div className="text-slate-600 dark:text-slate-400 max-w-xl">
-                    Sending complete natal charts + lifetime Vimshottari timeline (Upcoming First, Past Last) to {displayName}...
+                    {lifetimeSystem === 'kp_system'
+                      ? `Sending 12 KP Cusps, 4-Step ABCD significators, Money Capability, Status, Health & DBA timeline to ${displayName}...`
+                      : `Sending complete natal charts + lifetime Vimshottari timeline (Upcoming First, Past Last) to ${displayName}...`}
                   </div>
                 </div>
               ) : report ? (
@@ -3964,7 +4266,7 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                     <div className="border-t border-slate-300/60 dark:border-slate-800 pt-4 space-y-3">
                       <div className="text-sm font-extrabold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
                         <MessageSquare className="w-4 h-4" />
-                        <span>Ask Follow-Up on General Lifetime Report ({displayName})</span>
+                        <span>Ask Follow-Up on {lifetimeSystem === 'kp_system' ? 'KP' : 'General'} Lifetime Report ({displayName})</span>
                       </div>
 
                       {followUps.length > 0 && (
@@ -3995,7 +4297,11 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                               handleAskLifetimeFollowUp(providerId, fuDraft, fuDraftKey);
                             }
                           }}
-                          placeholder="Ask a follow-up comparing percentages, PD windows, or specific life events..."
+                          placeholder={
+                            lifetimeSystem === 'kp_system'
+                              ? 'Ask a KP follow-up on Money Capability, Earning Periods, Status, Health, or exact MD > AD > PD windows...'
+                              : 'Ask a follow-up comparing percentages, PD windows, or specific life events...'
+                          }
                           className="flex-1 glass-control focus:border-emerald-500 dark:focus:border-emerald-400 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none"
                         />
                         <button
@@ -4016,7 +4322,10 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 )
               ) : (
                 <div className="py-8 text-center text-xs text-slate-600 dark:text-slate-400">
-                  Choose your adapter above and click a preset question (Marriage, Buying a House, Entire-Life Watch-Out) or <strong className="text-emerald-700 dark:text-emerald-300">Run Lifetime Report</strong>.
+                  Choose your adapter above and click a preset question or{' '}
+                  <strong className="text-emerald-700 dark:text-emerald-300">
+                    {lifetimeSystem === 'kp_system' ? 'Run KP Lifetime Report' : 'Run Lifetime Report'}
+                  </strong>.
                 </div>
               )}
             </div>

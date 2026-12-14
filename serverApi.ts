@@ -4502,9 +4502,10 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
           return;
         }
-        if (providerId !== 'gemini_pro' && providerId !== 'claude_fable') {
+        const allowedProviders = ['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable'];
+        if (!allowedProviders.includes(providerId)) {
           res.statusCode = 400;
-          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro or claude_fable.' }));
+          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.' }));
           return;
         }
         if (payload.action !== 'append_follow_up' && (!report || typeof report !== 'object')) {

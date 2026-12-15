@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Send,
   Sparkles,
+  Trash2,
   XCircle
 } from 'lucide-react';
 import { DashaIntervalItem } from '../data/apiService';
@@ -62,6 +63,7 @@ interface ChartRomanceCompatibilitySectionProps {
     slotId: RomanceStorageSlotId,
     followUpTurn: RomanceFollowUpTurn
   ) => void;
+  onReportDeleted?: (slotId: RomanceStorageSlotId) => Promise<void> | void;
 }
 
 export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilitySectionProps> = ({
@@ -77,7 +79,8 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
   defaultProvider = 'gemini_pro',
   runTriggerCounter = 0,
   onReportGenerated,
-  onFollowUpGenerated
+  onFollowUpGenerated,
+  onReportDeleted
 }) => {
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
   const [loadedEnrichment, setLoadedEnrichment] = useState<NatalV1EnrichmentInput | undefined>(enrichment);
@@ -99,6 +102,8 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
   const [runningFollowUpSlot, setRunningFollowUpSlot] = useState<RomanceStorageSlotId | null>(null);
   const [followUpErrorBySlot, setFollowUpErrorBySlot] = useState<Partial<Record<RomanceStorageSlotId, string>>>({});
   const [copiedFollowUpKey, setCopiedFollowUpKey] = useState<string | null>(null);
+  const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<RomanceStorageSlotId | null>(null);
+  const [isDeletingSlot, setIsDeletingSlot] = useState<RomanceStorageSlotId | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const followUpAbortRef = useRef<AbortController | null>(null);
@@ -189,6 +194,24 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
       setCompareMode(false);
     }
   }, [bothSystemsReady, compareMode]);
+
+  useEffect(() => {
+    setConfirmDeleteSlot(null);
+  }, [personId, activeSlot, activeSystem, compareMode]);
+
+  const handleDeleteReport = async (slotId: RomanceStorageSlotId) => {
+    if (!onReportDeleted || isDeletingSlot) return;
+    setIsDeletingSlot(slotId);
+    try {
+      await onReportDeleted(slotId);
+      setAskComposerOpenBySlot(prev => ({ ...prev, [slotId]: false }));
+      setFollowUpDraftBySlot(prev => ({ ...prev, [slotId]: '' }));
+      setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
+      setConfirmDeleteSlot(null);
+    } finally {
+      setIsDeletingSlot(null);
+    }
+  };
 
   const handleRunSelectedProvider = async (
     overrideProvider?: RomanceCompatibilityProviderId,
@@ -822,6 +845,45 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                   </button>
                 )}
 
+                {onReportDeleted && activeReport && !compareMode && (
+                  confirmDeleteSlot === activeSlot ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isDeletingSlot !== null}
+                        onClick={() => void handleDeleteReport(activeSlot)}
+                        className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50 whitespace-nowrap"
+                        title="Confirm permanent deletion of this Love & Marriage report"
+                      >
+                        {isDeletingSlot === activeSlot ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Confirm Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeletingSlot !== null}
+                        onClick={() => setConfirmDeleteSlot(null)}
+                        className="glass-control px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition whitespace-nowrap"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteSlot(activeSlot)}
+                      className="px-3 py-2 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                      title="Delete this generated Love & Marriage report so you can regenerate it"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowPromptPreview(!showPromptPreview)}
@@ -929,9 +991,41 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
 
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
                     <article className="rounded-2xl border border-rose-300/70 dark:border-rose-500/30 bg-white/80 dark:bg-slate-950/45 shadow-sm overflow-hidden">
-                      <div className="px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-rose-50/70 dark:bg-rose-950/20 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300">
+                      <div className="px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-rose-50/70 dark:bg-rose-950/20 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-rose-800 dark:text-rose-300">
                         <span>Parashara &amp; Jaimini + Gochara</span>
-                        <span className="font-mono text-slate-600 dark:text-slate-300">{parasharaReport.modelUsed}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-slate-600 dark:text-slate-300">{parasharaReport.modelUsed}</span>
+                          {onReportDeleted && (
+                            confirmDeleteSlot === parasharaSlot ? (
+                              <div className="flex items-center gap-1 normal-case tracking-normal">
+                                <button
+                                  type="button"
+                                  disabled={isDeletingSlot !== null}
+                                  onClick={() => void handleDeleteReport(parasharaSlot)}
+                                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSlot(null)}
+                                  className="px-2 py-0.5 rounded glass-control text-[10px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSlot(parasharaSlot)}
+                                className="p-1 rounded hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 cursor-pointer transition"
+                                title="Delete Parashara & Jaimini Love report"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )
+                          )}
+                        </div>
                       </div>
                       <div className="max-h-[760px] overflow-y-auto px-5 py-5">
                         {renderEditorialMarkdown(parasharaReport.answerMarkdown)}
@@ -939,9 +1033,41 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                     </article>
 
                     <article className="rounded-2xl border border-indigo-300/70 dark:border-indigo-500/30 bg-white/80 dark:bg-slate-950/45 shadow-sm overflow-hidden">
-                      <div className="px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-indigo-50/70 dark:bg-indigo-950/20 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">
+                      <div className="px-5 py-3 border-b border-slate-200/80 dark:border-white/10 bg-indigo-50/70 dark:bg-indigo-950/20 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-indigo-800 dark:text-indigo-300">
                         <span>KP System (Krishnamurti Paddhati)</span>
-                        <span className="font-mono text-slate-600 dark:text-slate-300">{kpReport.modelUsed}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-slate-600 dark:text-slate-300">{kpReport.modelUsed}</span>
+                          {onReportDeleted && (
+                            confirmDeleteSlot === kpSlot ? (
+                              <div className="flex items-center gap-1 normal-case tracking-normal">
+                                <button
+                                  type="button"
+                                  disabled={isDeletingSlot !== null}
+                                  onClick={() => void handleDeleteReport(kpSlot)}
+                                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSlot(null)}
+                                  className="px-2 py-0.5 rounded glass-control text-[10px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSlot(kpSlot)}
+                                className="p-1 rounded hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 cursor-pointer transition"
+                                title="Delete KP System Love report"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )
+                          )}
+                        </div>
                       </div>
                       <div className="max-h-[760px] overflow-y-auto px-5 py-5">
                         {renderEditorialMarkdown(kpReport.answerMarkdown)}

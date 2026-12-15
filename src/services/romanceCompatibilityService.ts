@@ -199,16 +199,44 @@ export async function loadProfileRomanceReports(personId: string): Promise<Roman
       const data = await res.json();
       const serverReports: RomanceReportsByProvider =
         data?.reports && typeof data.reports === 'object' ? data.reports : {};
-      const merged: RomanceReportsByProvider = { ...cached, ...serverReports };
-      if (Object.keys(merged).length > 0) {
-        writeCachedRomanceEntry(personId, merged);
-      }
-      return merged;
+      const resolved: RomanceReportsByProvider =
+        data?.updatedAt !== null && data?.updatedAt !== undefined
+          ? serverReports
+          : { ...cached, ...serverReports };
+      writeCachedRomanceEntry(personId, resolved);
+      return resolved;
     }
   } catch {
     // Graceful local cache fallback
   }
   return cached;
+}
+
+export async function deleteProfileRomanceReport(
+  personId: string,
+  slotId: RomanceStorageSlotId
+): Promise<RomanceReportsByProvider> {
+  const cached = loadCachedRomanceReportsMap()[personId] || {};
+  const optimistic: RomanceReportsByProvider = { ...cached };
+  delete optimistic[slotId];
+  writeCachedRomanceEntry(personId, optimistic);
+
+  try {
+    const res = await fetch(
+      `/api/romance-compatibility?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        writeCachedRomanceEntry(personId, data.reports);
+        return data.reports;
+      }
+    }
+  } catch {
+    // Local cache remains updated
+  }
+  return optimistic;
 }
 
 export async function saveProfileRomanceReport(

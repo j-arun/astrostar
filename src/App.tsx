@@ -64,6 +64,7 @@ import { ChartLifeHistorySection } from './components/ChartLifeHistorySection';
 import { downloadLifeHistoryPdf } from './services/lifeHistoryPdfExport';
 import {
   buildCompleteLifeHistoryContext,
+  deleteProfileLifeHistory,
   LifeHistoryComputedContext,
   LifeHistoryProviderId,
   LifeHistoryReportsByProvider,
@@ -74,6 +75,7 @@ import {
 } from './services/lifeHistoryService';
 import { ChartRomanceCompatibilitySection } from './components/ChartRomanceCompatibilitySection';
 import {
+  deleteProfileRomanceReport,
   loadCachedRomanceReportsMap,
   loadProfileRomanceReports,
   RomanceReportsByProvider,
@@ -83,6 +85,7 @@ import {
 import { ChartCareerIntelligenceSection } from './components/ChartCareerIntelligenceSection';
 import {
   CareerReportsByProvider,
+  deleteProfileCareerReport,
   loadCachedCareerReportsMap,
   loadProfileCareerReports,
   saveProfileCareerFollowUp,
@@ -361,15 +364,10 @@ export default function App() {
     loadProfileLifeHistories(activePersonId)
       .then(loadedReports => {
         if (cancelled) return;
-        if (loadedReports && Object.keys(loadedReports).length > 0) {
-          setLifeHistoryReportsByPerson(prev => ({
-            ...prev,
-            [activePersonId]: {
-              ...(prev[activePersonId] || {}),
-              ...loadedReports
-            }
-          }));
-        }
+        setLifeHistoryReportsByPerson(prev => ({
+          ...prev,
+          [activePersonId]: loadedReports || {}
+        }));
       })
       .finally(() => {
         if (!cancelled) {
@@ -381,15 +379,10 @@ export default function App() {
     loadProfileRomanceReports(activePersonId)
       .then(loadedRomance => {
         if (cancelled) return;
-        if (loadedRomance && Object.keys(loadedRomance).length > 0) {
-          setRomanceReportsByPerson(prev => ({
-            ...prev,
-            [activePersonId]: {
-              ...(prev[activePersonId] || {}),
-              ...loadedRomance
-            }
-          }));
-        }
+        setRomanceReportsByPerson(prev => ({
+          ...prev,
+          [activePersonId]: loadedRomance || {}
+        }));
       })
       .finally(() => {
         if (!cancelled) {
@@ -401,15 +394,10 @@ export default function App() {
     loadProfileCareerReports(activePersonId)
       .then(loadedCareer => {
         if (cancelled) return;
-        if (loadedCareer && Object.keys(loadedCareer).length > 0) {
-          setCareerReportsByPerson(prev => ({
-            ...prev,
-            [activePersonId]: {
-              ...(prev[activePersonId] || {}),
-              ...loadedCareer
-            }
-          }));
-        }
+        setCareerReportsByPerson(prev => ({
+          ...prev,
+          [activePersonId]: loadedCareer || {}
+        }));
       })
       .finally(() => {
         if (!cancelled) {
@@ -1426,6 +1414,19 @@ export default function App() {
               }));
             });
           }}
+          onReportDeleted={slotId => {
+            setLifeHistoryReportsByPerson(prev => {
+              const nextPerson = { ...(prev[activePersonId] || {}) };
+              delete nextPerson[slotId];
+              return { ...prev, [activePersonId]: nextPerson };
+            });
+            return deleteProfileLifeHistory(activePersonId, slotId).then(updatedReports => {
+              setLifeHistoryReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: updatedReports
+              }));
+            });
+          }}
           onContextReady={ctx => setLifeHistoryContext(ctx)}
         />
 
@@ -1489,6 +1490,19 @@ export default function App() {
               }));
             });
           }}
+          onReportDeleted={slotId => {
+            setRomanceReportsByPerson(prev => {
+              const nextPerson = { ...(prev[activePersonId] || {}) };
+              delete nextPerson[slotId];
+              return { ...prev, [activePersonId]: nextPerson };
+            });
+            return deleteProfileRomanceReport(activePersonId, slotId).then(updatedReports => {
+              setRomanceReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: updatedReports
+              }));
+            });
+          }}
         />
 
         {/* SECTION 7: Career, Earning Peak & Network Intelligence (Single Adapter Run + Copy Prompt) */}
@@ -1548,6 +1562,19 @@ export default function App() {
                   ...(prev[activePersonId] || {}),
                   ...savedReports
                 }
+              }));
+            });
+          }}
+          onReportDeleted={slotId => {
+            setCareerReportsByPerson(prev => {
+              const nextPerson = { ...(prev[activePersonId] || {}) };
+              delete nextPerson[slotId];
+              return { ...prev, [activePersonId]: nextPerson };
+            });
+            return deleteProfileCareerReport(activePersonId, slotId).then(updatedReports => {
+              setCareerReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: updatedReports
               }));
             });
           }}

@@ -24,7 +24,8 @@ import {
   Cpu,
   FileText,
   FileCode,
-  Download
+  Download,
+  Trash2
 } from 'lucide-react';
 import {
   exportEventEnginePdf,
@@ -496,6 +497,7 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
   const [showPromptModal, setShowPromptModal] = useState<boolean>(false);
   const [promptCopied, setPromptCopied] = useState<boolean>(false);
   const [showDownloadMenu, setShowDownloadMenu] = useState<boolean>(false);
+  const [confirmClearEvents, setConfirmClearEvents] = useState<boolean>(false);
 
   // Timer & AbortController for active synthesis
   const timerRef = useRef<any>(null);
@@ -984,6 +986,14 @@ Return ONLY a valid JSON object matching this schema:
   const handleDownloadHtml = () => {
     const reportData = getReportPayload();
     exportEventEngineHtml(reportData);
+  };
+
+  const handleClearManufacturedEvents = () => {
+    setManufacturedEvents([]);
+    setLastSynthesizedModel(null);
+    setLastExecutionTimeMs(null);
+    setSynthesisError(null);
+    setConfirmClearEvents(false);
   };
 
   return (
@@ -1686,6 +1696,37 @@ Return ONLY a valid JSON object matching this schema:
                 <FileCode className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                 <span>HTML</span>
               </button>
+              {manufacturedEvents.length > 0 && (
+                confirmClearEvents ? (
+                  <div className="flex items-center gap-1 ml-1">
+                    <button
+                      type="button"
+                      onClick={handleClearManufacturedEvents}
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold cursor-pointer transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Confirm Delete</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearEvents(false)}
+                      className="glass-control px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearEvents(true)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11px] font-bold transition cursor-pointer active:scale-95"
+                    title="Delete generated Event Manufacturing events so you can regenerate"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete</span>
+                  </button>
+                )
+              )}
             </div>
           </div>
         </div>

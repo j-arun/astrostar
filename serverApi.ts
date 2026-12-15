@@ -4436,7 +4436,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
   // ---------------------------------------------------------------------------
   app.use('/api/life-history', async (req: Request, res: Response) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
@@ -4640,6 +4640,67 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       return;
     }
 
+    if (req.method === 'DELETE') {
+      try {
+        let rawPersonId = reqUrl.searchParams.get('person_id') || '';
+        let providerId = String(reqUrl.searchParams.get('provider_id') || '');
+        if (!rawPersonId || !providerId) {
+          const bodyText = await readRequestBody(req).catch(() => '');
+          if (bodyText) {
+            try {
+              const payload = JSON.parse(bodyText);
+              if (!rawPersonId) rawPersonId = String(payload?.person_id || '');
+              if (!providerId) providerId = String(payload?.provider_id || '');
+            } catch {
+              // Ignore malformed optional body when query params are used
+            }
+          }
+        }
+        const code = sanitizePersonCode(rawPersonId);
+        const allowedProviders = ['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable'];
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!allowedProviders.includes(providerId)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/life_histories/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedProviderId: providerId, reports: {}, updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        const existingReports = parsed?.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {};
+        delete existingReports[providerId];
+        const nowIso = new Date().toISOString();
+        const nextDoc = {
+          personId: code,
+          reports: existingReports,
+          updatedAt: nowIso
+        };
+        fs.writeFileSync(filePath, JSON.stringify(nextDoc, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          deletedProviderId: providerId,
+          reports: existingReports,
+          updatedAt: nowIso,
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete life history report.' }));
+      }
+      return;
+    }
+
     res.statusCode = 405;
     res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
   });
@@ -4649,7 +4710,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
   // ---------------------------------------------------------------------------
   app.use('/api/romance-compatibility', async (req: Request, res: Response) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
@@ -4853,6 +4914,67 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       return;
     }
 
+    if (req.method === 'DELETE') {
+      try {
+        let rawPersonId = reqUrl.searchParams.get('person_id') || '';
+        let providerId = String(reqUrl.searchParams.get('provider_id') || '');
+        if (!rawPersonId || !providerId) {
+          const bodyText = await readRequestBody(req).catch(() => '');
+          if (bodyText) {
+            try {
+              const payload = JSON.parse(bodyText);
+              if (!rawPersonId) rawPersonId = String(payload?.person_id || '');
+              if (!providerId) providerId = String(payload?.provider_id || '');
+            } catch {
+              // Ignore malformed optional body when query params are used
+            }
+          }
+        }
+        const code = sanitizePersonCode(rawPersonId);
+        const allowedProviders = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!allowedProviders.has(providerId)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/romance_compatibility/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedProviderId: providerId, reports: {}, updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        const existingReports = parsed?.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {};
+        delete existingReports[providerId];
+        const nowIso = new Date().toISOString();
+        const nextDoc = {
+          personId: code,
+          reports: existingReports,
+          updatedAt: nowIso
+        };
+        fs.writeFileSync(filePath, JSON.stringify(nextDoc, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          deletedProviderId: providerId,
+          reports: existingReports,
+          updatedAt: nowIso,
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete romance compatibility report.' }));
+      }
+      return;
+    }
+
     res.statusCode = 405;
     res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
   });
@@ -4862,7 +4984,7 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
   // ---------------------------------------------------------------------------
   app.use('/api/career-intelligence', async (req: Request, res: Response) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
@@ -5062,6 +5184,67 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         res.end(
           JSON.stringify({ success: false, error: err?.message || 'Failed to persist career intelligence report.' })
         );
+      }
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      try {
+        let rawPersonId = reqUrl.searchParams.get('person_id') || '';
+        let providerId = String(reqUrl.searchParams.get('provider_id') || '');
+        if (!rawPersonId || !providerId) {
+          const bodyText = await readRequestBody(req).catch(() => '');
+          if (bodyText) {
+            try {
+              const payload = JSON.parse(bodyText);
+              if (!rawPersonId) rawPersonId = String(payload?.person_id || '');
+              if (!providerId) providerId = String(payload?.provider_id || '');
+            } catch {
+              // Ignore malformed optional body when query params are used
+            }
+          }
+        }
+        const code = sanitizePersonCode(rawPersonId);
+        const allowedCareerProviders = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!allowedCareerProviders.has(providerId)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/career_intelligence/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedProviderId: providerId, reports: {}, updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        const existingReports = parsed?.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {};
+        delete existingReports[providerId];
+        const nowIso = new Date().toISOString();
+        const nextDoc = {
+          personId: code,
+          reports: existingReports,
+          updatedAt: nowIso
+        };
+        fs.writeFileSync(filePath, JSON.stringify(nextDoc, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          deletedProviderId: providerId,
+          reports: existingReports,
+          updatedAt: nowIso,
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete career intelligence report.' }));
       }
       return;
     }

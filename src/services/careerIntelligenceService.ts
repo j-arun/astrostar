@@ -212,16 +212,44 @@ export async function loadProfileCareerReports(personId: string): Promise<Career
       const data = await res.json();
       const serverReports: CareerReportsByProvider =
         data?.reports && typeof data.reports === 'object' ? data.reports : {};
-      const merged: CareerReportsByProvider = { ...cached, ...serverReports };
-      if (Object.keys(merged).length > 0) {
-        writeCachedCareerEntry(personId, merged);
-      }
-      return merged;
+      const resolved: CareerReportsByProvider =
+        data?.updatedAt !== null && data?.updatedAt !== undefined
+          ? serverReports
+          : { ...cached, ...serverReports };
+      writeCachedCareerEntry(personId, resolved);
+      return resolved;
     }
   } catch {
     // Graceful local cache fallback
   }
   return cached;
+}
+
+export async function deleteProfileCareerReport(
+  personId: string,
+  slotId: CareerStorageSlotId
+): Promise<CareerReportsByProvider> {
+  const cached = loadCachedCareerReportsMap()[personId] || {};
+  const optimistic: CareerReportsByProvider = { ...cached };
+  delete optimistic[slotId];
+  writeCachedCareerEntry(personId, optimistic);
+
+  try {
+    const res = await fetch(
+      `/api/career-intelligence?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        writeCachedCareerEntry(personId, data.reports);
+        return data.reports;
+      }
+    }
+  } catch {
+    // Local cache remains updated
+  }
+  return optimistic;
 }
 
 export async function saveProfileCareerReport(

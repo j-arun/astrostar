@@ -136,16 +136,44 @@ export async function loadProfileLifeHistories(personId: string): Promise<LifeHi
       const data = await res.json();
       const serverReports: LifeHistoryReportsByProvider =
         data?.reports && typeof data.reports === 'object' ? data.reports : {};
-      const merged: LifeHistoryReportsByProvider = { ...cached, ...serverReports };
-      if (Object.keys(merged).length > 0) {
-        writeCachedLifeHistoryEntry(personId, merged);
-      }
-      return merged;
+      const resolved: LifeHistoryReportsByProvider =
+        data?.updatedAt !== null && data?.updatedAt !== undefined
+          ? serverReports
+          : { ...cached, ...serverReports };
+      writeCachedLifeHistoryEntry(personId, resolved);
+      return resolved;
     }
   } catch {
     // Fallback to browser cache if backend is temporarily unreachable
   }
   return cached;
+}
+
+export async function deleteProfileLifeHistory(
+  personId: string,
+  slotId: LifeHistoryStorageSlotId
+): Promise<LifeHistoryReportsByProvider> {
+  const cached = loadCachedLifeHistoriesMap()[personId] || {};
+  const optimistic: LifeHistoryReportsByProvider = { ...cached };
+  delete optimistic[slotId];
+  writeCachedLifeHistoryEntry(personId, optimistic);
+
+  try {
+    const res = await fetch(
+      `/api/life-history?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        writeCachedLifeHistoryEntry(personId, data.reports);
+        return data.reports;
+      }
+    }
+  } catch {
+    // Local cache remains updated
+  }
+  return optimistic;
 }
 
 export async function saveProfileLifeHistory(

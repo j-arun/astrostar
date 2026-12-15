@@ -21,7 +21,8 @@ import {
   Copy,
   Check,
   MessageSquarePlus,
-  Send
+  Send,
+  Trash2
 } from 'lucide-react';
 import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
 import { DashaIntervalItem } from '../data/apiService';
@@ -58,6 +59,7 @@ interface ChartLifeHistorySectionProps {
   isLoadingSavedReports?: boolean;
   onReportGenerated: (slotId: LifeHistoryStorageSlotId, result: StoredLifeHistoryReport) => void;
   onFollowUpGenerated?: (slotId: LifeHistoryStorageSlotId, turn: LifeHistoryFollowUpTurn) => void;
+  onReportDeleted?: (slotId: LifeHistoryStorageSlotId) => Promise<void> | void;
   onContextReady?: (ctx: LifeHistoryComputedContext) => void;
 }
 
@@ -553,6 +555,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   isLoadingSavedReports = false,
   onReportGenerated,
   onFollowUpGenerated,
+  onReportDeleted,
   onContextReady
 }) => {
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
@@ -574,6 +577,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   const [runningFollowUpSlot, setRunningFollowUpSlot] = useState<LifeHistoryStorageSlotId | null>(null);
   const [followUpErrorBySlot, setFollowUpErrorBySlot] = useState<Partial<Record<LifeHistoryStorageSlotId, string>>>({});
   const [copiedFollowUpKey, setCopiedFollowUpKey] = useState<string | null>(null);
+  const [confirmDeleteSlot, setConfirmDeleteSlot] = useState<LifeHistoryStorageSlotId | null>(null);
+  const [isDeletingSlot, setIsDeletingSlot] = useState<LifeHistoryStorageSlotId | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const followUpAbortRef = useRef<AbortController | null>(null);
@@ -622,6 +627,24 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   const activeSlotId = resolveLifeHistoryStorageSlot(activeSystem, activeProviderTab);
   const geminiSlotId = resolveLifeHistoryStorageSlot(activeSystem, 'gemini_pro');
   const fableSlotId = resolveLifeHistoryStorageSlot(activeSystem, 'claude_fable');
+
+  useEffect(() => {
+    setConfirmDeleteSlot(null);
+  }, [personId, activeSlotId, activeSystem, compareSystems]);
+
+  const handleDeleteSlot = async (slotId: LifeHistoryStorageSlotId) => {
+    if (!onReportDeleted || isDeletingSlot) return;
+    setIsDeletingSlot(slotId);
+    try {
+      await onReportDeleted(slotId);
+      setAskComposerOpenBySlot(prev => ({ ...prev, [slotId]: false }));
+      setFollowUpDraftBySlot(prev => ({ ...prev, [slotId]: '' }));
+      setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
+      setConfirmDeleteSlot(null);
+    } finally {
+      setIsDeletingSlot(null);
+    }
+  };
 
   useEffect(() => {
     if (!userPickedTabRef.current && !reports[geminiSlotId]?.success && reports[fableSlotId]?.success) {
@@ -1372,6 +1395,45 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                 >
                   <Download className="w-4 h-4" />
                 </button>
+                {onReportDeleted && activeReport && !compareSystems && (
+                  confirmDeleteSlot === activeSlotId ? (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isDeletingSlot !== null}
+                        onClick={() => void handleDeleteSlot(activeSlotId)}
+                        className="h-9 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
+                        title="Confirm permanent deletion of this report"
+                      >
+                        {isDeletingSlot === activeSlotId ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Confirm Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeletingSlot !== null}
+                        onClick={() => setConfirmDeleteSlot(null)}
+                        className="h-9 px-2.5 rounded-xl glass-control text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteSlot(activeSlotId)}
+                      className="h-9 px-2.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                      title="Delete this generated report so you can regenerate it"
+                      aria-label="Delete generated report"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
@@ -1400,11 +1462,13 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                     {
                       label: `Parashara & Jaimini (${activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'})`,
                       rep: parasharaForActiveProv!,
+                      slotId: resolveLifeHistoryStorageSlot('parashara_jaimini', activeProviderTab),
                       badgeCls: 'text-amber-800 dark:text-amber-300'
                     },
                     {
                       label: `KP System Only (${activeProviderTab === 'gemini_pro' ? 'Gemini' : 'Fable'})`,
                       rep: kpForActiveProv!,
+                      slotId: resolveLifeHistoryStorageSlot('kp_system', activeProviderTab),
                       badgeCls: 'text-emerald-800 dark:text-emerald-300'
                     }
                   ].map((col, cIdx) => (
@@ -1416,9 +1480,41 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                         <span className={`text-xs font-extrabold uppercase tracking-wider ${col.badgeCls}`}>
                           {col.label}
                         </span>
-                        <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
-                          {col.rep.modelUsed} · {(col.rep.executionTimeMs / 1000).toFixed(1)}s
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
+                            {col.rep.modelUsed} · {(col.rep.executionTimeMs / 1000).toFixed(1)}s
+                          </span>
+                          {onReportDeleted && (
+                            confirmDeleteSlot === col.slotId ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isDeletingSlot !== null}
+                                  onClick={() => void handleDeleteSlot(col.slotId)}
+                                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSlot(null)}
+                                  className="px-2 py-0.5 rounded glass-control text-[10px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSlot(col.slotId)}
+                                className="p-1 rounded hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 cursor-pointer transition"
+                                title={`Delete ${col.label} report`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )
+                          )}
+                        </div>
                       </div>
                       <div className="max-h-[680px] overflow-y-auto px-5 py-5">
                         {renderEditorialMarkdown(col.rep.answerMarkdown)}

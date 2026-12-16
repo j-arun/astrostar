@@ -45,8 +45,6 @@ export function resolveLifeHistoryStorageSlot(
   return providerId;
 }
 
-export const MAX_LIFE_HISTORY_FOLLOW_UPS = 3;
-
 export interface LifeHistoryFollowUpTurn {
   id: string;
   question: string;
@@ -223,7 +221,7 @@ export async function saveProfileLifeHistoryFollowUp(
   const cached = loadCachedLifeHistoriesMap()[personId] || {};
   const currentReport = cached[slotId];
   const existingFollowUps = Array.isArray(currentReport?.followUps) ? currentReport.followUps : [];
-  const nextFollowUps = [...existingFollowUps, followUpTurn].slice(0, MAX_LIFE_HISTORY_FOLLOW_UPS);
+  const nextFollowUps = [...existingFollowUps, followUpTurn];
 
   const optimistic: LifeHistoryReportsByProvider = currentReport
     ? {

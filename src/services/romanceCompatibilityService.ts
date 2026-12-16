@@ -54,8 +54,6 @@ export function resolveRomanceStorageSlot(
   return providerId;
 }
 
-export const MAX_ROMANCE_FOLLOW_UPS = 5;
-
 export interface RomanceFollowUpTurn {
   id: string;
   question: string;

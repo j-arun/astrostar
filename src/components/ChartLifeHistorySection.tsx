@@ -39,7 +39,6 @@ import {
   LifeHistoryReportsByProvider,
   LifeHistoryStorageSlotId,
   LifeHistorySystemId,
-  MAX_LIFE_HISTORY_FOLLOW_UPS,
   resolveLifeHistoryStorageSlot,
   runLifeHistoryFollowUpQuestion,
   runSingleProviderLifeHistory,
@@ -798,10 +797,8 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
   ) => {
     const targetReport = reports[slotId];
     const questionText = (followUpDraftBySlot[slotId] || '').trim();
-    const existingFollowUps = Array.isArray(targetReport?.followUps) ? targetReport.followUps : [];
 
     if (!targetReport?.success || !questionText) return;
-    if (existingFollowUps.length >= MAX_LIFE_HISTORY_FOLLOW_UPS) return;
     if (runningFollowUpSlot !== null || runningSlot !== null || isLoadingSavedReports) return;
 
     setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
@@ -1603,10 +1600,9 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                       </div>
                     </div>
 
-                    {/* Follow-Up Clarifications & Ask Question Section (Up to 3 per report) */}
+                    {/* Follow-Up Clarifications & Ask Question Section (Unlimited) */}
                     {(() => {
                       const followUps = Array.isArray(activeReport.followUps) ? activeReport.followUps : [];
-                      const remaining = Math.max(0, MAX_LIFE_HISTORY_FOLLOW_UPS - followUps.length);
                       const isAskOpen = Boolean(askComposerOpenBySlot[activeSlotId]);
                       const followUpDraft = followUpDraftBySlot[activeSlotId] || '';
                       const followUpError = followUpErrorBySlot[activeSlotId];
@@ -1641,7 +1637,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                               </h5>
                             </div>
                             <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                              {followUps.length} / {MAX_LIFE_HISTORY_FOLLOW_UPS} Questions Used
+                              {followUps.length} {followUps.length === 1 ? 'Question' : 'Questions'} Asked
                             </span>
                           </div>
 
@@ -1739,12 +1735,11 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                           {/* Ask Question Composer or Trigger Button */}
                           {!isAskingThis && (
                             <>
-                              {remaining > 0 ? (
-                                isAskOpen ? (
+                              {isAskOpen ? (
                                   <div className="glass-subpanel rounded-xl p-4 space-y-3 border border-slate-300/70 dark:border-white/15">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                                        Ask a specific question about {providerName}&apos;s report ({remaining} left)
+                                        Ask a specific question about {providerName}&apos;s report
                                       </span>
                                       <span className="text-[11px] text-slate-500 dark:text-slate-400">
                                         Includes original prompt + generated report
@@ -1855,11 +1850,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                 ) : (
                                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                                     <p className="text-xs text-slate-600 dark:text-slate-400">
-                                      Want clarification on anything in this {providerName} report? You can ask{' '}
-                                      <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                                        {remaining} more {remaining === 1 ? 'question' : 'questions'}
-                                      </span>
-                                      .
+                                      Want clarification on anything in this {providerName} report? Ask a specific follow-up question below.
                                     </p>
                                     <button
                                       type="button"
@@ -1877,22 +1868,7 @@ export const ChartLifeHistorySection: React.FC<ChartLifeHistorySectionProps> = (
                                       <span>Ask Question</span>
                                     </button>
                                   </div>
-                                )
-                              ) : (
-                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                  <span className="text-xs text-slate-600 dark:text-slate-400">
-                                    All {MAX_LIFE_HISTORY_FOLLOW_UPS} follow-up questions have been answered and saved to this profile.
-                                  </span>
-                                  <button
-                                    type="button"
-                                    disabled
-                                    className="glass-control px-3.5 py-1.5 rounded-xl text-xs font-bold text-slate-400 dark:text-slate-500 cursor-not-allowed flex items-center gap-1.5"
-                                  >
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    <span>Ask Question ({MAX_LIFE_HISTORY_FOLLOW_UPS}/{MAX_LIFE_HISTORY_FOLLOW_UPS} Used)</span>
-                                  </button>
-                                </div>
-                              )}
+                                )}
                             </>
                           )}
                         </div>

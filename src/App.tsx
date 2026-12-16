@@ -61,12 +61,8 @@ import {
 // === [ADDON: NATAL_V1_END] ===
 import { downloadChartReportPdf } from './services/chartPdfExport';
 import { ChartLifeHistorySection } from './components/ChartLifeHistorySection';
-import { downloadLifeHistoryPdf } from './services/lifeHistoryPdfExport';
 import {
-  buildCompleteLifeHistoryContext,
   deleteProfileLifeHistory,
-  LifeHistoryComputedContext,
-  LifeHistoryProviderId,
   LifeHistoryReportsByProvider,
   loadCachedLifeHistoriesMap,
   loadProfileLifeHistories,
@@ -201,7 +197,6 @@ export default function App() {
     Record<string, LifeHistoryReportsByProvider>
   >(() => loadCachedLifeHistoriesMap());
   const [loadingLifeHistoryPersonId, setLoadingLifeHistoryPersonId] = useState<string | null>(null);
-  const [lifeHistoryContext, setLifeHistoryContext] = useState<LifeHistoryComputedContext | null>(null);
 
   // Per-person Romance Compatibility reports
   const [romanceReportsByPerson, setRomanceReportsByPerson] = useState<
@@ -457,39 +452,6 @@ export default function App() {
   const activeLifeHistoryReports = lifeHistoryReportsByPerson[activePersonId] || {};
   const activeRomanceReports = romanceReportsByPerson[activePersonId] || {};
   const activeCareerReports = careerReportsByPerson[activePersonId] || {};
-
-  const resolvedLifeHistoryContext = useMemo(() => {
-    if (lifeHistoryContext && lifeHistoryContext.personId === activePersonId) {
-      return lifeHistoryContext;
-    }
-    return buildCompleteLifeHistoryContext({
-      personId: activePersonId,
-      profile: activeProfile,
-      placements: activeRecord.placements || sampleNatalPlacements,
-      enrichment: (activeRecord as any).enrichment
-    });
-  }, [lifeHistoryContext, activePersonId, activeProfile, activeRecord]);
-
-  const getDefaultOverviewProviderScope = (): LifeHistoryProviderId | 'both' => {
-    const hasGemini = Boolean(activeLifeHistoryReports.gemini_pro?.success);
-    const hasFable = Boolean(activeLifeHistoryReports.claude_fable?.success);
-    if (hasGemini && hasFable) return 'both';
-    if (hasFable && !hasGemini) return 'claude_fable';
-    return 'gemini_pro';
-  };
-
-  const handleDownloadOverviewPdf = () => {
-    downloadLifeHistoryPdf({
-      profile: resolvedLifeHistoryContext.profile,
-      symbolicLabel: activeSymbolicLabel,
-      placements: resolvedLifeHistoryContext.placements,
-      dashaTree: resolvedLifeHistoryContext.dashaTree,
-      evaluation: resolvedLifeHistoryContext.evaluation,
-      lifetimeEval: resolvedLifeHistoryContext.lifetimeEval,
-      providerScope: getDefaultOverviewProviderScope(),
-      reports: activeLifeHistoryReports
-    });
-  };
 
   return (
     <div className="min-h-screen glass-canvas text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200 print:bg-white print:text-slate-900">
@@ -1194,17 +1156,6 @@ export default function App() {
               </h4>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
-                <button
-                  type="button"
-                  onClick={handleDownloadOverviewPdf}
-                  className="glass-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-slate-950 text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
-                  title="Download Complete Overview PDF (Profile, Charts, Placements, Lifeline & AI Life History)"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Overview PDF</span>
-                </button>
-              </div>
               <span className="text-xs font-mono font-semibold text-amber-800 dark:text-amber-200">
                 {/* === [ADDON: NATAL_V1_START] === */}
                 {activeSymbolicLabel ? `${activeSymbolicLabel} · ${activeProfile.person_id}` : `${activeProfile.person_name} · ${activeProfile.person_id}`}
@@ -1427,7 +1378,6 @@ export default function App() {
               }));
             });
           }}
-          onContextReady={ctx => setLifeHistoryContext(ctx)}
         />
 
         {/* SECTION 6: Romance Compatibility & Partner Profile (Single Adapter Run + Copy Prompt) */}

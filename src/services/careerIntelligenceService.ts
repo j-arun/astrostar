@@ -55,8 +55,6 @@ export function resolveCareerStorageSlot(
   return providerId;
 }
 
-export const MAX_CAREER_FOLLOW_UPS = 5;
-
 export interface CareerFollowUpTurn {
   id: string;
   question: string;
@@ -301,7 +299,7 @@ export async function saveProfileCareerFollowUp(
   const cached = loadCachedCareerReportsMap()[personId] || {};
   const currentReport = cached[slotId];
   const existingFollowUps = Array.isArray(currentReport?.followUps) ? currentReport.followUps : [];
-  const nextFollowUps = [...existingFollowUps, followUpTurn].slice(0, MAX_CAREER_FOLLOW_UPS);
+  const nextFollowUps = [...existingFollowUps, followUpTurn];
 
   const optimistic: CareerReportsByProvider = currentReport
     ? {

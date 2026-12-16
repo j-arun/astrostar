@@ -4556,20 +4556,6 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           const currentFollowUps = Array.isArray(existing.reports[providerId].followUps)
             ? existing.reports[providerId].followUps
             : [];
-          if (currentFollowUps.length >= 3) {
-            res.statusCode = 409;
-            res.end(
-              JSON.stringify({
-                success: false,
-                limitReached: true,
-                error: `Maximum of 3 follow-up questions reached for ${code} (${providerId}).`,
-                personId: code,
-                reports: existing.reports,
-                filePath: relPath
-              })
-            );
-            return;
-          }
 
           const nowIso = new Date().toISOString();
           existing.reports[providerId] = {
@@ -4833,20 +4819,6 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           const currentFollowUps = Array.isArray(existing.reports[providerId].followUps)
             ? existing.reports[providerId].followUps
             : [];
-          if (currentFollowUps.length >= 5) {
-            res.statusCode = 409;
-            res.end(
-              JSON.stringify({
-                success: false,
-                limitReached: true,
-                error: `Maximum of 5 love follow-up questions reached for ${code} (${providerId}).`,
-                personId: code,
-                reports: existing.reports,
-                filePath: relPath
-              })
-            );
-            return;
-          }
 
           const nowIso = new Date().toISOString();
           existing.reports[providerId] = {
@@ -5107,20 +5079,6 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           const currentFollowUps = Array.isArray(existing.reports[providerId].followUps)
             ? existing.reports[providerId].followUps
             : [];
-          if (currentFollowUps.length >= 5) {
-            res.statusCode = 409;
-            res.end(
-              JSON.stringify({
-                success: false,
-                limitReached: true,
-                error: `Maximum of 5 career follow-up questions reached for ${code} (${providerId}).`,
-                personId: code,
-                reports: existing.reports,
-                filePath: relPath
-              })
-            );
-            return;
-          }
 
           const nowIso = new Date().toISOString();
           existing.reports[providerId] = {

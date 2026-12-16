@@ -28,7 +28,6 @@ import {
   buildRomanceCompatibilityContext,
   buildRomanceFollowUpPrompt,
   formatRomancePromptForCopy,
-  MAX_ROMANCE_FOLLOW_UPS,
   resolveRomanceStorageSlot,
   RomanceBirthOverrideInput,
   RomanceCompatibilityProviderId,
@@ -371,15 +370,6 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
     const report = reports[slotId];
     const question = (followUpDraftBySlot[slotId] || '').trim();
     if (!report?.success || !question || runningFollowUpSlot !== null || runningSlot !== null) return;
-
-    const existingFollowUps = Array.isArray(report.followUps) ? report.followUps : [];
-    if (existingFollowUps.length >= MAX_ROMANCE_FOLLOW_UPS) {
-      setFollowUpErrorBySlot(prev => ({
-        ...prev,
-        [slotId]: `Maximum of ${MAX_ROMANCE_FOLLOW_UPS} Love/Marriage follow-up questions reached for this report.`
-      }));
-      return;
-    }
 
     setFollowUpErrorBySlot(prev => ({ ...prev, [slotId]: undefined }));
     setRunningFollowUpSlot(slotId);
@@ -1141,10 +1131,9 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                       </div>
                     </div>
 
-                    {/* Interactive Love Follow-Up Questions Thread (Up to 5 per slot) */}
+                    {/* Interactive Love Follow-Up Questions Thread (Unlimited) */}
                     {(() => {
                       const followUps = Array.isArray(activeReport.followUps) ? activeReport.followUps : [];
-                      const remaining = Math.max(0, MAX_ROMANCE_FOLLOW_UPS - followUps.length);
                       const isAskOpen = Boolean(askComposerOpenBySlot[activeSlot]);
                       const followUpDraft = followUpDraftBySlot[activeSlot] || '';
                       const followUpError = followUpErrorBySlot[activeSlot];
@@ -1180,7 +1169,7 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                               </h5>
                             </div>
                             <span className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                              {followUps.length} / {MAX_ROMANCE_FOLLOW_UPS} Questions Used
+                              {followUps.length} {followUps.length === 1 ? 'Question' : 'Questions'} Asked
                             </span>
                           </div>
 
@@ -1270,12 +1259,11 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
 
                           {!isAskingThis && (
                             <>
-                              {remaining > 0 ? (
-                                isAskOpen ? (
+                              {isAskOpen ? (
                                   <div className="glass-subpanel rounded-xl p-4 space-y-3 border border-slate-300/70 dark:border-white/15">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                                        Ask a Love/Marriage question on {sysName} · {providerName} ({remaining} left)
+                                        Ask a Love/Marriage question on {sysName} · {providerName}
                                       </span>
                                     </div>
 
@@ -1385,14 +1373,9 @@ export const ChartRomanceCompatibilitySection: React.FC<ChartRomanceCompatibilit
                                     className="glass-control px-4 py-2.5 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 hover:text-rose-700 dark:hover:text-rose-300 flex items-center gap-2 cursor-pointer transition"
                                   >
                                     <MessageSquarePlus className="w-4 h-4 text-rose-700 dark:text-rose-300" />
-                                    <span>Ask a Love &amp; Marriage Question ({remaining} remaining)</span>
+                                    <span>Ask a Love &amp; Marriage Question</span>
                                   </button>
-                                )
-                              ) : (
-                                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                  All {MAX_ROMANCE_FOLLOW_UPS} Love/Marriage follow-up questions used for this report. Re-run to start a fresh thread.
-                                </div>
-                              )}
+                                )}
                             </>
                           )}
                         </div>

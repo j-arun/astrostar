@@ -228,7 +228,7 @@ const HOUSE_TITLES: Record<number, string> = {
 function dateToJD(date: Date): number {
   let year = date.getUTCFullYear();
   let month = date.getUTCMonth() + 1;
-  const day = date.getUTCDate() + (date.getUTCHours() + date.getUTCMinutes() / 60) / 24;
+  const day = date.getUTCDate() + (date.getUTCHours() + (date.getUTCMinutes() + date.getUTCSeconds() / 60) / 60) / 24;
 
   if (month <= 2) {
     year -= 1;
@@ -1287,6 +1287,167 @@ export function calculateSittingGrahasInHouseTimeline(
     };
   });
 }
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const SHORT_MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function formatUtcMsToIst(utcMs: number): {
+  dateLabel: string;
+  timeLabel: string;
+  fullLabel: string;
+  istYear: number;
+  istMonth: number;
+  istDay: number;
+} {
+  const ist = new Date(utcMs + IST_OFFSET_MS);
+  const istYear = ist.getUTCFullYear();
+  const istMonth = ist.getUTCMonth();
+  const istDay = ist.getUTCDate();
+  const hh24 = ist.getUTCHours();
+  const mm = ist.getUTCMinutes();
+  const ampm = hh24 >= 12 ? 'PM' : 'AM';
+  const hh12 = hh24 % 12 === 0 ? 12 : hh24 % 12;
+  const dateLabel = `${SHORT_MONTH_LABELS[istMonth]} ${istDay}`;
+  const timeLabel = `${String(hh12).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${ampm}`;
+  return {
+    dateLabel,
+    timeLabel,
+    fullLabel: `${dateLabel}, ${timeLabel}`,
+    istYear,
+    istMonth,
+    istDay
+  };
+}
+
+function getMoonNakDataAtMs(utcMs: number): { nakIdx: number; pada: number; sidereal: number } {
+  const jd = dateToJD(new Date(utcMs));
+  const ayanamsha = calculateLahiriAyanamsha(jd);
+  const sidereal = normalize360(getPlanetTropicalLongitude('Moon', jd) - ayanamsha);
+  const nakSpan = 40.0 / 3.0;
+  const nakIdx = Math.floor(sidereal / nakSpan) % 27;
+  const padaSpan = 10.0 / 3.0;
+  const pada = Math.floor((sidereal % nakSpan) / padaSpan) + 1;
+  return { nakIdx, pada, sidereal };
+}
+
+export interface MoonNakshatraSpanIST {
+  nakshatraIndex: number;
+  nakshatraName: string;
+  nakshatraLord: string;
+  padaAtRef: number;
+  startUtcMs: number;
+  endUtcMs: number;
+  fromIstDate: string;
+  fromIstTime: string;
+  fromIstFull: string;
+  toIstDate: string;
+  toIstTime: string;
+  toIstFull: string;
+  isActiveAtRef: boolean;
+}
+
+/**
+ * Finds the exact start and end timestamps (rounded to nearest minute) of the Moon's Nakshatra
+ * containing `refUtcMs`, formatted in IST (UTC+05:30).
+ */
+export function getMoonNakshatraSpanAtUtcMs(
+  refUtcMs: number,
+  chartRefUtcMs?: number
+): MoonNakshatraSpanIST {
+  const STEP_MS = 3600 * 1000;
+  const initial = getMoonNakDataAtMs(refUtcMs);
+  const targetIdx = initial.nakIdx;
+
+  // Find start boundary
+  let probeBack = refUtcMs;
+  for (let i = 0; i < 48; i++) {
+    if (getMoonNakDataAtMs(probeBack - STEP_MS).nakIdx !== targetIdx) break;
+    probeBack -= STEP_MS;
+  }
+  let loStart = probeBack - STEP_MS;
+  let hiStart = probeBack;
+  for (let i = 0; i < 18; i++) {
+    const mid = (loStart + hiStart) / 2;
+    if (getMoonNakDataAtMs(mid).nakIdx === targetIdx) {
+      hiStart = mid;
+    } else {
+      loStart = mid;
+    }
+  }
+  const startUtcMs = Math.round(hiStart / 60000) * 60000;
+
+  // Find end boundary
+  let probeFwd = refUtcMs;
+  for (let i = 0; i < 48; i++) {
+    if (getMoonNakDataAtMs(probeFwd + STEP_MS).nakIdx !== targetIdx) break;
+    probeFwd += STEP_MS;
+  }
+  let loEnd = probeFwd;
+  let hiEnd = probeFwd + STEP_MS;
+  for (let i = 0; i < 18; i++) {
+    const mid = (loEnd + hiEnd) / 2;
+    if (getMoonNakDataAtMs(mid).nakIdx === targetIdx) {
+      loEnd = mid;
+    } else {
+      hiEnd = mid;
+    }
+  }
+  const endUtcMs = Math.round(hiEnd / 60000) * 60000;
+
+  const isActiveAtRef =
+    typeof chartRefUtcMs === 'number' &&
+    chartRefUtcMs >= startUtcMs &&
+    chartRefUtcMs < endUtcMs;
+  const padaSampleMs = isActiveAtRef && typeof chartRefUtcMs === 'number' ? chartRefUtcMs : refUtcMs;
+  const padaAtRef = getMoonNakDataAtMs(padaSampleMs).pada;
+
+  const fromIst = formatUtcMsToIst(startUtcMs);
+  const toIst = formatUtcMsToIst(endUtcMs);
+
+  return {
+    nakshatraIndex: targetIdx,
+    nakshatraName: NAKSHATRAS[targetIdx],
+    nakshatraLord: NAKSHATRA_LORDS[targetIdx],
+    padaAtRef,
+    startUtcMs,
+    endUtcMs,
+    fromIstDate: fromIst.dateLabel,
+    fromIstTime: fromIst.timeLabel,
+    fromIstFull: fromIst.fullLabel,
+    toIstDate: toIst.dateLabel,
+    toIstTime: toIst.timeLabel,
+    toIstFull: toIst.fullLabel,
+    isActiveAtRef
+  };
+}
+
+/**
+ * Returns every Moon Nakshatra active during the specified IST calendar date (00:00 to 23:59 IST),
+ * each with its full From -> To IST window.
+ */
+export function getMoonNakshatrasForIstDay(
+  year: number,
+  month: number, // 0..11
+  day: number,
+  chartRefUtcMs?: number
+): MoonNakshatraSpanIST[] {
+  const dayStartUtcMs = Date.UTC(year, month, day, 0, 0, 0) - IST_OFFSET_MS;
+  const dayEndUtcMs = dayStartUtcMs + 24 * 3600 * 1000;
+
+  const results: MoonNakshatraSpanIST[] = [];
+  let cursorMs = dayStartUtcMs + 60000; // 00:01 AM IST
+
+  for (let guard = 0; guard < 4; guard++) {
+    const span = getMoonNakshatraSpanAtUtcMs(cursorMs, chartRefUtcMs);
+    results.push(span);
+    const nextCursor = span.endUtcMs + 60000;
+    if (nextCursor >= dayEndUtcMs) break;
+    cursorMs = nextCursor;
+  }
+
+  return results;
+}
+
 
 
 

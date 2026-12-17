@@ -25,7 +25,9 @@ import {
   FileText,
   FileCode,
   Download,
-  Trash2
+  Trash2,
+  Plus,
+  X
 } from 'lucide-react';
 import {
   exportEventEnginePdf,
@@ -116,7 +118,59 @@ interface EventManufacturingEngineProps {
   onSnapshotChange?: (snapshot: EventManufacturingSupersetPayload) => void;
 }
 
-function parseEventsFromLlmResponse(rawText: string): ManufacturedEventItem[] {
+function normalizeParsedEventList(rawList: any[], prefix: string): ManufacturedEventItem[] {
+  return rawList.map((item: any, idx: number) => {
+    const rawProb = item.probabilityScore ?? item.probability ?? item.score ?? 60;
+    const probNum = typeof rawProb === 'number' ? rawProb : parseInt(String(rawProb).replace(/\D/g, '') || '60', 10);
+    const clampedProb = Math.max(10, Math.min(95, isNaN(probNum) ? 60 : probNum));
+
+    const rawMoonWindow = item.moonWindowDates || item.moonWindow || item.windowDates;
+    const rawMoonStr = rawMoonWindow ? String(rawMoonWindow).trim() : '';
+    const hasValidMoonStr =
+      rawMoonStr.length > 0 &&
+      !/^(none|null|n\/a|-)$/i.test(rawMoonStr) &&
+      !/^none\b/i.test(rawMoonStr);
+
+    const hasMoonSupport = Boolean(
+      item.hasMoonSupport ??
+      item.hasMoonTrigger ??
+      item.moonSupport ??
+      (item.latencyStatus ? item.latencyStatus === 'acute_moon_triggered' : undefined) ??
+      hasValidMoonStr
+    );
+    const moonWindowDates = hasMoonSupport && hasValidMoonStr ? rawMoonStr : undefined;
+    const latencyStatus: 'acute_moon_triggered' | 'dormant_latent' =
+      !hasMoonSupport || item.latencyStatus === 'dormant_latent'
+        ? 'dormant_latent'
+        : 'acute_moon_triggered';
+
+    const rawMatchedScenario = item.matchedScenario || item.scenario || item.linkedScenario;
+
+    return {
+      id: item.id || `${prefix}-${Date.now()}-${idx + 1}`,
+      title: item.title || item.eventTitle || item.name || `Event ${idx + 1}`,
+      narrative: item.narrative || item.description || item.manifestation || 'Lived manifestation manufactured during this period.',
+      probabilityScore: clampedProb,
+      isHighProbability: clampedProb >= 60,
+      portfolio: item.portfolio || item.category || 'Life',
+      gateTrigger: item.gateTrigger || item.astrologicalRootCause || item.trigger || 'Active Dasha Lord + Nakshatra Gate Passage',
+      hasMoonSupport,
+      moonWindowDates,
+      latencyStatus,
+      matchedScenario: rawMatchedScenario ? String(rawMatchedScenario).trim() : undefined
+    };
+  }).sort((a, b) => {
+    const aMoon = Boolean(a.hasMoonSupport);
+    const bMoon = Boolean(b.hasMoonSupport);
+    if (aMoon !== bMoon) return aMoon ? -1 : 1;
+    return b.probabilityScore - a.probabilityScore;
+  });
+}
+
+function parseEventsFromLlmResponse(rawText: string): {
+  events: ManufacturedEventItem[];
+  inferredEvents: ManufacturedEventItem[];
+} {
   let cleaned = (rawText || '').trim();
   
   // Strip markdown code fences if present (```json ... ```)
@@ -157,48 +211,37 @@ function parseEventsFromLlmResponse(rawText: string): ManufacturedEventItem[] {
     ? parsedData.manufacturedEvents
     : [];
 
-  return rawList.map((item: any, idx: number) => {
-    const rawProb = item.probabilityScore ?? item.probability ?? item.score ?? 60;
-    const probNum = typeof rawProb === 'number' ? rawProb : parseInt(String(rawProb).replace(/\D/g, '') || '60', 10);
-    const clampedProb = Math.max(10, Math.min(95, isNaN(probNum) ? 60 : probNum));
+  const rawInferredList: any[] = Array.isArray(parsedData?.inferredEvents)
+    ? parsedData.inferredEvents
+    : Array.isArray(parsedData?.inferred_events)
+    ? parsedData.inferred_events
+    : Array.isArray(parsedData?.scenarioInferredEvents)
+    ? parsedData.scenarioInferredEvents
+    : [];
 
-    const rawMoonWindow = item.moonWindowDates || item.moonWindow || item.windowDates;
-    const rawMoonStr = rawMoonWindow ? String(rawMoonWindow).trim() : '';
-    const hasValidMoonStr =
-      rawMoonStr.length > 0 &&
-      !/^(none|null|n\/a|-)$/i.test(rawMoonStr) &&
-      !/^none\b/i.test(rawMoonStr);
+  return {
+    events: normalizeParsedEventList(rawList, 'evt'),
+    inferredEvents: normalizeParsedEventList(rawInferredList, 'inf')
+  };
+}
 
-    const hasMoonSupport = Boolean(
-      item.hasMoonSupport ??
-      item.hasMoonTrigger ??
-      item.moonSupport ??
-      (item.latencyStatus ? item.latencyStatus === 'acute_moon_triggered' : undefined) ??
-      hasValidMoonStr
-    );
-    const moonWindowDates = hasMoonSupport && hasValidMoonStr ? rawMoonStr : undefined;
-    const latencyStatus: 'acute_moon_triggered' | 'dormant_latent' =
-      !hasMoonSupport || item.latencyStatus === 'dormant_latent'
-        ? 'dormant_latent'
-        : 'acute_moon_triggered';
+function getScenarioMarker(index: number, style: 'numbers' | 'letters'): string {
+  if (style === 'letters') {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    if (index < letters.length) return `${letters[index]}.`;
+    return `${letters[Math.floor(index / 26) - 1]}${letters[index % 26]}.`;
+  }
+  return `${index + 1}.`;
+}
 
-    return {
-      id: item.id || `evt-${Date.now()}-${idx + 1}`,
-      title: item.title || item.eventTitle || item.name || `Event ${idx + 1}`,
-      narrative: item.narrative || item.description || item.manifestation || 'Lived manifestation manufactured during this period.',
-      probabilityScore: clampedProb,
-      isHighProbability: clampedProb >= 60,
-      portfolio: item.portfolio || item.category || 'Life',
-      gateTrigger: item.gateTrigger || item.astrologicalRootCause || item.trigger || 'Active Dasha Lord + Nakshatra Gate Passage',
-      hasMoonSupport,
-      moonWindowDates,
-      latencyStatus
-    };
-  }).sort((a, b) => {
-    const aMoon = Boolean(a.hasMoonSupport);
-    const bMoon = Boolean(b.hasMoonSupport);
-    if (aMoon !== bMoon) return aMoon ? -1 : 1;
-    return b.probabilityScore - a.probabilityScore;
+function formatScenariosList(drafts: string[], style: 'numbers' | 'letters'): string[] {
+  const nonEmpty = drafts.map(d => d.trim()).filter(Boolean);
+  return nonEmpty.map((entry, idx) => {
+    const marker = getScenarioMarker(idx, style);
+    if (/^(?:[0-9]+|[A-Za-z])[.)]\s+/.test(entry)) {
+      return entry;
+    }
+    return `${marker} ${entry}`;
   });
 }
 
@@ -487,11 +530,18 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
 
   // Synthesis & Result State (Starts empty - NO HARDCODED PRE-POPULATION)
   const [manufacturedEvents, setManufacturedEvents] = useState<ManufacturedEventItem[]>([]);
+  const [inferredEvents, setInferredEvents] = useState<ManufacturedEventItem[]>([]);
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
   const [synthesisSeconds, setSynthesisSeconds] = useState<number>(0);
   const [lastSynthesizedModel, setLastSynthesizedModel] = useState<string | null>(null);
   const [lastExecutionTimeMs, setLastExecutionTimeMs] = useState<number | null>(null);
   const [synthesisError, setSynthesisError] = useState<string | null>(null);
+
+  // User Real-Life Scenario Popup Modal State
+  const [showScenarioModal, setShowScenarioModal] = useState<boolean>(false);
+  const [scenarioStyle, setScenarioStyle] = useState<'numbers' | 'letters'>('numbers');
+  const [scenarioDrafts, setScenarioDrafts] = useState<string[]>(['', '', '']);
+  const [submittedScenarios, setSubmittedScenarios] = useState<string[]>([]);
 
   // Prompt Inspector Modal State
   const [showPromptModal, setShowPromptModal] = useState<boolean>(false);
@@ -588,13 +638,49 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
     vedicSpecialEvents
   ]);
 
-  // 3. Complete Raw Prompt Payload for LLM Execution with Per-Gate Perspectives
-  const promptPayload = useMemo(() => {
+  // 3. Complete Raw Prompt Payload Builder (General Events + Optional Scenario-Matched Inferred Events)
+  const buildPromptPayload = (scenariosList: string[]) => {
     const monthName = MONTH_NAMES[selectedMonth] || 'Active Month';
     const cleanHand = toCleanEnglishPlanet(selectedHandKey);
     const cleanMd = toCleanEnglishPlanet(selectedMd);
     const cleanAd = toCleanEnglishPlanet(selectedAd);
-    const cleanPd = toCleanEnglishPlanet(selectedHandKey);
+    const hasScenarios = scenariosList.length > 0;
+
+    const scenarioContextBlock = hasScenarios
+      ? `
+
+[USER'S CURRENT REAL-LIFE SCENARIOS (GIVEN LIVED CONTEXT — NO YES/NO JUDGMENT ASKED)]
+The native has provided the following real-life situations they are currently going through. Treat these strictly as FACTUAL GIVEN CONTEXT — do NOT debate or judge whether these situations will or will not occur. Instead, correlate these active scenarios with the Delivering Hand (${cleanHand}), the 3 Nakshatra Entry Gates, the AD Pressure Chamber, Special Yogas, and Chandra Moon ignition windows to deduce concrete follow-on outcomes, timing windows, cautions, and opportunities ("inferredEvents"):
+${scenariosList.map(s => `- ${s}`).join('\n')}`
+      : '';
+
+    const scenarioLawBlock = hasScenarios
+      ? `
+9. DEDICATED CONTEXT-MATCHED "inferredEvents" SECTION (BELOW THE GENERAL EVENTS):
+   - FIRST, STILL manufacture and output the full 10 to 18+ normal general events inside "events" exactly as instructed above (do NOT replace or shrink "events").
+   - SECOND, generate a separate "inferredEvents" array (produce 1 to 3+ concrete inferred events per user scenario, typically 3 to 8+ total inferred events) that directly relate the user's stated scenarios above to the active Nakshatra gates, Special Yogas, AD Pressure Chamber, and Chandra Moon windows for ${monthName} ${selectedYear}.
+   - Every object in "inferredEvents" MUST include:
+     * "matchedScenario": Exact reference to the scenario(s) it addresses (e.g., "${scenariosList[0]?.slice(0, 60).replace(/"/g, "'") || 'Scenario 1'}")
+     * Plus "id", "title", "narrative", "probabilityScore", "portfolio", "gateTrigger", "hasMoonSupport", "moonWindowDates", "latencyStatus".`
+      : '';
+
+    const inferredJsonSchemaBlock = hasScenarios
+      ? `,
+  "inferredEvents": [
+    {
+      "id": "inf-1",
+      "matchedScenario": "${(scenariosList[0] || '1. Current user scenario').replace(/"/g, "'")}",
+      "title": "Scenario-matched inferred event title",
+      "narrative": "Concrete 1-to-2 line outcome or timing deduction connecting the user's stated scenario to this month's planetary gates and Moon windows.",
+      "probabilityScore": 82,
+      "portfolio": "Work | Money | Life | Health | Love | Friends | Trip",
+      "gateTrigger": "Matching Nakshatra gate + transit planet + AD chamber trigger",
+      "hasMoonSupport": true,
+      "moonWindowDates": "${gateDetails[0]?.moonIngressWindow || 'Oct 6–8'}",
+      "latencyStatus": "acute_moon_triggered"
+    }
+  ]`
+      : '';
 
     return `You are an elite Classical Vedic Astrologer executing the "EVENT MANUFACTURING ENGINE" under Parashara & Nadi timing laws.
 
@@ -640,7 +726,7 @@ ${gateDetails.map((g, idx) => {
 `;
 }).join('\n')}
 
-${vedicSpecialEvents.promptMarkdownBlock}
+${vedicSpecialEvents.promptMarkdownBlock}${scenarioContextBlock}
 
 [CRITICAL PARASHARA REASONING LAWS FOR EVENT MANUFACTURING & MOON TIMING]
 1. The Delivering Hand (${cleanHand}) acts as the executive delivery hand. Its 3 Nakshatras (${gateDetails.map(g => g.nakshatraName).join(', ')}) are the physical gates into the chart.
@@ -663,7 +749,7 @@ ${vedicSpecialEvents.promptMarkdownBlock}
    - gateTrigger: The specific Nakshatra gate, chosen perspective, and planetary transit passage
    - hasMoonSupport: boolean (true ONLY if Moon transits or 7th-aspects the sign(s) INSIDE the active event date window)
    - moonWindowDates: string (only in-window Moon transit / 7th-aspect dates) if hasMoonSupport is true, or null
-   - latencyStatus: "acute_moon_triggered" | "dormant_latent"
+   - latencyStatus: "acute_moon_triggered" | "dormant_latent"${scenarioLawBlock}
 
 OUTPUT FORMAT REQUIREMENT:
 Return ONLY a valid JSON object matching this schema:
@@ -682,9 +768,18 @@ Return ONLY a valid JSON object matching this schema:
       "moonWindowDates": "${gateDetails[0]?.moonIngressWindow || 'Oct 6–8'}",
       "latencyStatus": "acute_moon_triggered"
     }
-  ]
+  ]${inferredJsonSchemaBlock}
 }`;
-  }, [selectedMonth, selectedYear, natalLagnaIdx, natalRashiIdx, selectedMd, selectedAd, selectedHandKey, activeDashaHierarchy, gateDetails, gatePerspectives, adChamberDynamics, vedicSpecialEvents]);
+  };
+
+  const activeScenariosForPrompt = useMemo(() => {
+    if (submittedScenarios.length > 0) return submittedScenarios;
+    return formatScenariosList(scenarioDrafts, scenarioStyle);
+  }, [submittedScenarios, scenarioDrafts, scenarioStyle]);
+
+  const promptPayload = useMemo(() => {
+    return buildPromptPayload(activeScenariosForPrompt);
+  }, [selectedMonth, selectedYear, natalLagnaIdx, natalRashiIdx, selectedMd, selectedAd, selectedHandKey, activeDashaHierarchy, gateDetails, gatePerspectives, adChamberDynamics, vedicSpecialEvents, activeScenariosForPrompt]);
 
   // Copy prompt helper
   const handleCopyPrompt = async () => {
@@ -726,8 +821,13 @@ Return ONLY a valid JSON object matching this schema:
     setSynthesisError('Synthesis request cancelled by user.');
   };
 
+  const openScenarioModal = () => {
+    setSynthesisError(null);
+    setShowScenarioModal(true);
+  };
+
   // Generic LLM Synthesis Execution supporting Gemini, Claude, and Ollama
-  const handleSynthesizeEvents = async () => {
+  const handleSynthesizeEvents = async (scenariosOverride?: string[]) => {
     if (synthesisAbortRef.current) {
       try {
         synthesisAbortRef.current.abort();
@@ -735,6 +835,9 @@ Return ONLY a valid JSON object matching this schema:
     }
     const controller = new AbortController();
     synthesisAbortRef.current = controller;
+
+    const scenariosToUse = scenariosOverride !== undefined ? scenariosOverride : submittedScenarios;
+    const activePrompt = buildPromptPayload(scenariosToUse);
 
     setIsSynthesizing(true);
     setSynthesisError(null);
@@ -747,7 +850,7 @@ Return ONLY a valid JSON object matching this schema:
 
     try {
       let endpoint = '/api/llm/gemini';
-      let payloadBody: any = { prompt: promptPayload };
+      let payloadBody: any = { prompt: activePrompt };
 
       if (selectedProvider === 'local_qwen') {
         // 1. LOCAL QWEN (Ollama port 11434 on local machine)
@@ -756,13 +859,13 @@ Return ONLY a valid JSON object matching this schema:
 
         const reqBody = {
           model: localModel,
-          prompt: promptPayload,
+          prompt: activePrompt,
           stream: false,
           format: 'json',
           keep_alive: '5m',
           options: {
             temperature: 0.3,
-            num_predict: 2500,
+            num_predict: scenariosToUse.length > 0 ? 4000 : 2500,
             num_ctx: 8192
           }
         };
@@ -804,12 +907,13 @@ Return ONLY a valid JSON object matching this schema:
         }
 
         const rawLlmText = data.response || data.text || '';
-        const parsedEvents = parseEventsFromLlmResponse(rawLlmText);
+        const { events: parsedEvents, inferredEvents: parsedInferred } = parseEventsFromLlmResponse(rawLlmText);
         if (parsedEvents.length === 0) {
           throw new Error(`Qwen responded, but returned an unparseable event list format. Raw output: ${rawLlmText.slice(0, 150)}...`);
         }
 
         setManufacturedEvents(parsedEvents);
+        setInferredEvents(parsedInferred);
         setLastSynthesizedModel(`Local ${localModel} (Ollama)`);
         setLastExecutionTimeMs(Date.now() - startMs);
 
@@ -829,7 +933,7 @@ Return ONLY a valid JSON object matching this schema:
           : ((typeof window !== 'undefined' ? localStorage.getItem('astro_anthropic_model') : '') || 'claude-sonnet-5-5');
 
         payloadBody = {
-          prompt: promptPayload,
+          prompt: activePrompt,
           model: activeClaudeModel,
           apiKey: activeClaudeKey || undefined,
           thinkingMode: selectedProvider === 'claude_fable' ? 'auto' : undefined
@@ -853,12 +957,13 @@ Return ONLY a valid JSON object matching this schema:
         }
 
         const rawLlmText = data.text || '';
-        const parsedEvents = parseEventsFromLlmResponse(rawLlmText);
+        const { events: parsedEvents, inferredEvents: parsedInferred } = parseEventsFromLlmResponse(rawLlmText);
         if (parsedEvents.length === 0) {
           throw new Error('Claude responded, but returned an unparseable event list format. Inspect the prompt payload.');
         }
 
         setManufacturedEvents(parsedEvents);
+        setInferredEvents(parsedInferred);
         setLastSynthesizedModel(data.model || activeClaudeModel);
         setLastExecutionTimeMs(Date.now() - startMs);
 
@@ -874,7 +979,7 @@ Return ONLY a valid JSON object matching this schema:
         const modelToUse = getPreferredGeminiModel();
 
         payloadBody = {
-          prompt: promptPayload,
+          prompt: activePrompt,
           model: modelToUse,
           apiKey: activeGeminiKey || undefined
         };
@@ -897,12 +1002,13 @@ Return ONLY a valid JSON object matching this schema:
         }
 
         const rawLlmText = data.text || '';
-        const parsedEvents = parseEventsFromLlmResponse(rawLlmText);
+        const { events: parsedEvents, inferredEvents: parsedInferred } = parseEventsFromLlmResponse(rawLlmText);
         if (parsedEvents.length === 0) {
           throw new Error('Gemini responded, but returned an unparseable event list format. Inspect the prompt payload.');
         }
 
         setManufacturedEvents(parsedEvents);
+        setInferredEvents(parsedInferred);
         setLastSynthesizedModel(data.model || modelToUse);
         setLastExecutionTimeMs(Date.now() - startMs);
       }
@@ -964,6 +1070,8 @@ Return ONLY a valid JSON object matching this schema:
         moonIngressWindow: g.moonIngressWindow
       })),
       events: manufacturedEvents,
+      userScenarios: submittedScenarios.length > 0 ? submittedScenarios : undefined,
+      inferredEvents: inferredEvents.length > 0 ? inferredEvents : undefined,
       adChamber: {
         adLord: adChamberDynamics.adCleanName,
         seat: `${adChamberDynamics.adNatalRashiName} (House ${adChamberDynamics.adNatalHouseFromLagna})`,
@@ -990,6 +1098,8 @@ Return ONLY a valid JSON object matching this schema:
 
   const handleClearManufacturedEvents = () => {
     setManufacturedEvents([]);
+    setInferredEvents([]);
+    setSubmittedScenarios([]);
     setLastSynthesizedModel(null);
     setLastExecutionTimeMs(null);
     setSynthesisError(null);
@@ -1206,7 +1316,7 @@ Return ONLY a valid JSON object matching this schema:
           )}
           <button
             type="button"
-            onClick={() => handleSynthesizeEvents()}
+            onClick={openScenarioModal}
             disabled={isSynthesizing}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-white font-extrabold text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95 disabled:opacity-50"
           >
@@ -1770,7 +1880,7 @@ Return ONLY a valid JSON object matching this schema:
             </div>
             <button
               type="button"
-              onClick={() => handleSynthesizeEvents()}
+              onClick={openScenarioModal}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-extrabold text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95"
             >
               <Zap className="w-4 h-4 fill-current text-amber-300" />
@@ -1874,6 +1984,127 @@ Return ONLY a valid JSON object matching this schema:
             ))}
           </div>
         )}
+
+        {/* INFERRED EVENTS FOR YOU (MATCHED TO USER'S PROVIDED SCENARIOS - RENDERED BELOW GENERAL EVENTS) */}
+        {!isSynthesizing && (inferredEvents.length > 0 || (manufacturedEvents.length > 0 && submittedScenarios.length > 0)) && (
+          <div className="space-y-3 pt-4 mt-4 border-t border-purple-500/30">
+            <div className="glass-subpanel p-3.5 rounded-xl border-purple-500/45 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-purple-700 dark:text-purple-300" />
+                  <span className="text-xs sm:text-sm font-black uppercase text-purple-900 dark:text-purple-200 tracking-wider tabular-nums">
+                    Inferred Events For You ({inferredEvents.length} Context-Matched)
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Specific deductions connecting your current real-life scenarios with this month&apos;s Nakshatra Gates, Special Yogas, and Chandra Moon windows.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openScenarioModal}
+                className="glass-control px-3 py-1.5 rounded-lg text-[11px] font-bold text-purple-800 dark:text-purple-200 border-purple-500/35 hover:border-purple-400 transition cursor-pointer"
+              >
+                Update Scenarios &amp; Re-Run
+              </button>
+            </div>
+
+            {submittedScenarios.length > 0 && (
+              <div className="glass-control rounded-xl p-3 border-purple-500/30 space-y-1.5">
+                <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-purple-800 dark:text-purple-300">
+                  Your Provided Scenarios (Treated as Given Context)
+                </div>
+                <ul className="space-y-1 text-xs text-slate-800 dark:text-slate-200">
+                  {submittedScenarios.map((sc, sIdx) => (
+                    <li key={sIdx} className="leading-snug font-medium">
+                      {sc}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {inferredEvents.length > 0 ? (
+              inferredEvents.map((event, idx) => (
+                <div
+                  key={event.id}
+                  className="glass-panel border-purple-500/55 p-4 rounded-xl transition space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-extrabold text-purple-700 dark:text-purple-300 tabular-nums">
+                        Inferred {idx + 1}.
+                      </span>
+                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                        {event.title}
+                      </h4>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {event.portfolio && (
+                        <span className="glass-control text-[10px] font-bold px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
+                          {event.portfolio}
+                        </span>
+                      )}
+
+                      <span className={`text-xs font-black px-2.5 py-0.5 rounded-lg border font-mono flex items-center gap-1 tabular-nums ${
+                        event.probabilityScore >= 70
+                          ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/40'
+                          : event.probabilityScore >= 50
+                          ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40'
+                          : 'glass-control text-slate-700 dark:text-slate-300'
+                      }`}>
+                        <TrendingUp className="w-3 h-3" />
+                        <span>{event.probabilityScore}% Probable</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {event.matchedScenario && (
+                    <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/35 text-purple-900 dark:text-purple-200 text-[11px] font-bold">
+                      <span>Matched Scenario:</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">{event.matchedScenario}</span>
+                    </div>
+                  )}
+
+                  {(event.hasMoonSupport || event.latencyStatus === 'acute_moon_triggered') ? (
+                    <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-900 dark:text-amber-200 text-xs font-semibold">
+                      <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 fill-current animate-pulse" />
+                      <span><strong>⚡ Chandra (Moon) Ignition Active</strong> {event.moonWindowDates ? `(${event.moonWindowDates})` : ''} &bull; Tangible Manifestation</span>
+                    </div>
+                  ) : (
+                    <div className="glass-control flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 text-xs tabular-nums">
+                      <Clock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                      <span><strong>💤 Active Background Effort — No Moon Transit or 7th Aspect in Window</strong> ({event.probabilityScore}%)</span>
+                    </div>
+                  )}
+
+                  <p className="glass-control text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed font-medium p-3 rounded-lg">
+                    {event.narrative}
+                  </p>
+
+                  {event.gateTrigger && (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-0.5">
+                      <strong className="text-purple-800 dark:text-purple-300">Trigger Mechanism: </strong>
+                      <span>{event.gateTrigger}</span>
+                    </div>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div className="glass-subpanel rounded-xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <span>The selected model did not return separate inferred events for these scenarios. Try re-running or switching to Gemini / Claude.</span>
+                <button
+                  type="button"
+                  onClick={() => handleSynthesizeEvents(submittedScenarios)}
+                  className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition cursor-pointer"
+                >
+                  Re-Run Inference
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 100% PRIVATE SCREEN PREDICTION COPILOT (OLLAMA / LOCAL LLM ONLY - ZERO PII TO PUBLIC CLOUDS) */}
@@ -1953,6 +2184,171 @@ Return ONLY a valid JSON object matching this schema:
               >
                 Close Inspector
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CURRENT REAL-LIFE SCENARIOS INPUT POPUP */}
+      {showScenarioModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 dark:bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+          <div className="glass-panel rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border-purple-500/45">
+            <div className="glass-header-slab p-4 sm:p-5 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="glass-control p-2 rounded-xl border-purple-500/40 text-purple-700 dark:text-purple-300 shrink-0">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                    Add Current Scenarios (Optional)
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                    Share what you are going through right now as factual context (1, 2, 3 or A, B, C). All general events will still be manufactured first, followed by <strong className="text-purple-800 dark:text-purple-300">Inferred Events For You</strong> matched to these scenarios.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowScenarioModal(false)}
+                className="glass-control p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer shrink-0"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-auto p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                    Label Format:
+                  </span>
+                  <div className="glass-segmented inline-flex items-center p-0.5 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setScenarioStyle('numbers')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                        scenarioStyle === 'numbers'
+                          ? 'bg-purple-600 text-white shadow'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      1, 2, 3
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScenarioStyle('letters')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer ${
+                        scenarioStyle === 'letters'
+                          ? 'bg-purple-600 text-white shadow'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      A, B, C
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {scenarioDrafts.some(d => d.trim().length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setScenarioDrafts(['', '', ''])}
+                      className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer"
+                    >
+                      Clear All
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setScenarioDrafts(prev => [...prev, ''])}
+                    className="glass-control inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-purple-800 dark:text-purple-300 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Scenario</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {scenarioDrafts.map((val, idx) => {
+                  const marker = getScenarioMarker(idx, scenarioStyle);
+                  const placeholder =
+                    idx === 0
+                      ? 'e.g., Going through a monthly revenue cut'
+                      : idx === 1
+                      ? 'e.g., Expecting an interview call from my employer with background details'
+                      : 'e.g., Any other current situation or context you are navigating...';
+                  return (
+                    <div key={idx} className="flex items-start gap-2">
+                      <span className="glass-control mt-1.5 min-w-[2rem] h-7 flex items-center justify-center rounded-lg text-xs font-black text-purple-800 dark:text-purple-300 font-mono shrink-0">
+                        {marker}
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={val}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setScenarioDrafts(prev => prev.map((item, i) => (i === idx ? nextVal : item)));
+                        }}
+                        placeholder={placeholder}
+                        className="glass-control flex-1 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-purple-400 resize-y"
+                      />
+                      {scenarioDrafts.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setScenarioDrafts(prev => prev.filter((_, i) => i !== idx))}
+                          className="glass-control mt-1.5 p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 transition cursor-pointer shrink-0"
+                          title="Remove scenario"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="glass-subpanel p-3.5 sm:p-4 border-x-0 border-b-0 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmittedScenarios([]);
+                  setShowScenarioModal(false);
+                  handleSynthesizeEvents([]);
+                }}
+                className="glass-control px-3.5 py-2 rounded-xl text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:border-slate-400 transition"
+              >
+                Skip Scenarios (General Only)
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowScenarioModal(false)}
+                  className="glass-control px-3 py-2 rounded-xl text-slate-600 dark:text-slate-300 text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const formatted = formatScenariosList(scenarioDrafts, scenarioStyle);
+                    setSubmittedScenarios(formatted);
+                    setShowScenarioModal(false);
+                    handleSynthesizeEvents(formatted);
+                  }}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-white font-extrabold text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95"
+                >
+                  <Zap className="w-3.5 h-3.5 fill-current text-amber-200" />
+                  <span>
+                    {formatScenariosList(scenarioDrafts, scenarioStyle).length > 0
+                      ? `Manufacture + Infer (${formatScenariosList(scenarioDrafts, scenarioStyle).length} Scenarios)`
+                      : 'Manufacture Events in LLM'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

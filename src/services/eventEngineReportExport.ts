@@ -24,6 +24,7 @@ export interface EventEngineReportEvent {
   hasMoonSupport?: boolean;
   moonWindowDates?: string;
   latencyStatus?: 'acute_moon_triggered' | 'dormant_latent';
+  matchedScenario?: string;
 }
 
 export interface EventEngineReportData {
@@ -42,6 +43,8 @@ export interface EventEngineReportData {
   deliveringHand: string;
   gates: EventEngineReportGate[];
   events: EventEngineReportEvent[];
+  userScenarios?: string[];
+  inferredEvents?: EventEngineReportEvent[];
   adChamber?: {
     adLord: string;
     seat: string;
@@ -312,6 +315,93 @@ export function exportEventEnginePdf(data: EventEngineReportData): void {
       }
 
       y += 30;
+    }
+  }
+
+  // 4B. SECTION 3: INFERRED EVENTS MATCHED TO USER SCENARIOS
+  if (data.inferredEvents && data.inferredEvents.length > 0) {
+    y += 2;
+    checkPageBreak(18);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 27, 75);
+    doc.text(`3. Inferred Events For You (${data.inferredEvents.length} Context-Matched Forecasts)`, margin, y);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Deduced by matching your current real-life scenarios against active Nakshatra gates and Dasha windows', margin, y + 4.5);
+    y += 8;
+
+    if (data.userScenarios && data.userScenarios.length > 0) {
+      const scenarioLines = data.userScenarios.map(s => `• ${s}`).join('   |   ');
+      const splitScenarios = doc.splitTextToSize(`Provided Context: ${scenarioLines}`, contentWidth - 8);
+      const boxHeight = Math.max(10, splitScenarios.length * 4 + 5);
+      checkPageBreak(boxHeight + 4);
+      doc.setFillColor(243, 232, 255);
+      doc.rect(margin, y, contentWidth, boxHeight, 'F');
+      doc.setDrawColor(192, 132, 252);
+      doc.setLineWidth(0.35);
+      doc.rect(margin, y, contentWidth, boxHeight, 'S');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(88, 28, 135);
+      doc.text(splitScenarios, margin + 4, y + 5);
+      y += boxHeight + 4;
+    }
+
+    for (let k = 0; k < data.inferredEvents.length; k++) {
+      const evt = data.inferredEvents[k];
+      checkPageBreak(36);
+
+      const isAcute = evt.hasMoonSupport || evt.latencyStatus === 'acute_moon_triggered' || evt.isHighProbability;
+
+      doc.setFillColor(250, 245, 255);
+      doc.rect(margin, y, contentWidth, 31, 'F');
+      doc.setDrawColor(147, 51, 234);
+      doc.setLineWidth(0.5);
+      doc.rect(margin, y, contentWidth, 31, 'S');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Inferred ${k + 1}.  ${evt.title}`, margin + 4, y + 5);
+
+      doc.setFontSize(7.5);
+      if (isAcute) {
+        doc.setTextColor(16, 185, 129);
+        const moonTag = evt.moonWindowDates ? ` [Chandra: ${evt.moonWindowDates}]` : ' [Moon Support]';
+        doc.text(`${evt.probabilityScore}% Probable [ACUTE]${moonTag}`, margin + contentWidth - 58, y + 5);
+      } else {
+        doc.setTextColor(100, 116, 139);
+        doc.text(`${evt.probabilityScore}% Probable [DORMANT]`, margin + contentWidth - 58, y + 5);
+      }
+
+      if (evt.matchedScenario) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.8);
+        doc.setTextColor(126, 34, 206);
+        const splitMatch = doc.splitTextToSize(`Matched Scenario: ${evt.matchedScenario}`, contentWidth - 8);
+        doc.text(splitMatch[0] || '', margin + 4, y + 10);
+      }
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(51, 65, 85);
+      const splitNarrative = doc.splitTextToSize(evt.narrative, contentWidth - 8);
+      doc.text(splitNarrative.slice(0, 2), margin + 4, y + 15.5);
+
+      if (evt.gateTrigger) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.8);
+        doc.setTextColor(109, 40, 217);
+        doc.text('Gate Trigger: ', margin + 4, y + 26.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(71, 85, 105);
+        const splitTrigger = doc.splitTextToSize(evt.gateTrigger, contentWidth - 26);
+        doc.text(splitTrigger[0] || '', margin + 22, y + 26.5);
+      }
+
+      y += 34;
     }
   }
 
@@ -666,6 +756,44 @@ export function exportEventEngineHtml(data: EventEngineReportData): void {
         </div>
       `;}).join('') : '<p style="color: #94a3b8; font-style: italic;">No events manufactured yet for this period. Click "Manufacture Events in LLM" in the app.</p>'}
     </div>
+
+    ${data.inferredEvents && data.inferredEvents.length > 0 ? `
+    <div class="section-title" style="margin-top: 28px;">3. Inferred Events For You (${data.inferredEvents.length} Context-Matched Forecasts)</div>
+    <div class="section-sub">Events specifically matched to your provided current real-life scenarios</div>
+
+    ${data.userScenarios && data.userScenarios.length > 0 ? `
+    <div style="background: rgba(147, 51, 234, 0.12); border: 1px solid rgba(168, 85, 247, 0.4); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; font-size: 12px;">
+      <strong style="color: #d8b4fe; display: block; margin-bottom: 6px;">Your Provided Scenarios (Given Context):</strong>
+      <ul style="margin: 0; padding-left: 18px; color: #e2e8f0;">
+        ${data.userScenarios.map(s => `<li style="margin-bottom: 3px;">${s}</li>`).join('')}
+      </ul>
+    </div>
+    ` : ''}
+
+    <div class="events-list">
+      ${data.inferredEvents.map((evt, idx) => {
+        const isAcute = evt.hasMoonSupport || evt.latencyStatus === 'acute_moon_triggered' || evt.isHighProbability;
+        return `
+        <div class="event-card high-prob">
+          <div class="event-header">
+            <span class="event-title">Inferred ${idx + 1}. ${evt.title}</span>
+            <div>
+              ${evt.portfolio ? `<span style="font-size: 10px; font-weight: bold; background: #334155; padding: 2px 6px; border-radius: 4px; margin-right: 6px;">${evt.portfolio}</span>` : ''}
+              <span class="prob-badge" style="${isAcute ? 'background: rgba(16, 185, 129, 0.2); color: #6ee7b7;' : 'background: rgba(100, 116, 139, 0.2); color: #cbd5e1;'}">${evt.probabilityScore}% Probable &bull; ${isAcute ? 'ACUTE' : 'DORMANT'}</span>
+            </div>
+          </div>
+          ${evt.matchedScenario ? `<div style="margin-bottom: 6px; font-size: 11px; font-weight: 700; color: #d8b4fe;">Matched Scenario: ${evt.matchedScenario}</div>` : ''}
+          <div style="margin-bottom: 8px; font-size: 11px; font-weight: bold; color: ${isAcute ? '#f59e0b' : '#94a3b8'};">
+            ${isAcute
+              ? `⚡ Chandra Ignition Active (${evt.moonWindowDates || '2.5-Day Ingress'}) &bull; Awakens dormant planetary potential into felt reality`
+              : `💤 Dormant Background Potential &bull; Less felt unless ignited by Moon passage`}
+          </div>
+          <div class="event-narrative">${evt.narrative}</div>
+          ${evt.gateTrigger ? `<div class="event-trigger"><strong>Trigger Mechanism:</strong> ${evt.gateTrigger}</div>` : ''}
+        </div>
+      `;}).join('')}
+    </div>
+    ` : ''}
 
     <div class="footer">
       <span>Tamil Om Vedic Astrology — Event Manufacturing Engine (${engineLabel})</span>

@@ -42,6 +42,7 @@ export interface ManufacturedEventItem {
   hasMoonSupport?: boolean;
   moonWindowDates?: string;
   latencyStatus?: 'acute_moon_triggered' | 'dormant_latent';
+  matchedScenario?: string;
 }
 
 export const LORD_NAKSHATRA_GATES: Record<

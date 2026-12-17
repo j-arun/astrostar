@@ -1448,6 +1448,182 @@ export function getMoonNakshatrasForIstDay(
   return results;
 }
 
+function getMoonGlobalPadaDataAtMs(utcMs: number): {
+  globalPadaIdx: number;
+  nakIdx: number;
+  pada: number;
+  signIdx: number;
+  sidereal: number;
+} {
+  const jd = dateToJD(new Date(utcMs));
+  const ayanamsha = calculateLahiriAyanamsha(jd);
+  const sidereal = normalize360(getPlanetTropicalLongitude('Moon', jd) - ayanamsha);
+  const padaSpan = 10.0 / 3.0; // 3° 20'
+  const globalPadaIdx = Math.floor(sidereal / padaSpan) % 108;
+  const nakIdx = Math.floor(globalPadaIdx / 4);
+  const pada = (globalPadaIdx % 4) + 1;
+  const signIdx = Math.floor(sidereal / 30.0) + 1;
+  return { globalPadaIdx, nakIdx, pada, signIdx, sidereal };
+}
+
+export interface MoonPadaSpanIST {
+  globalPadaIndex: number;
+  nakshatraIndex: number;
+  nakshatraName: string;
+  nakshatraLord: string;
+  pada: number;
+  signIndex: number;
+  startUtcMs: number;
+  endUtcMs: number;
+  fromIstDate: string;
+  fromIstTime: string;
+  fromIstFull: string;
+  toIstDate: string;
+  toIstTime: string;
+  toIstFull: string;
+  rangeIstCompact: string;
+  isLiveNow: boolean;
+  isActiveAtChartRef: boolean;
+}
+
+function formatPadaRangeIst(
+  fromIst: ReturnType<typeof formatUtcMsToIst>,
+  toIst: ReturnType<typeof formatUtcMsToIst>
+): string {
+  if (fromIst.dateLabel === toIst.dateLabel) {
+    return `${fromIst.dateLabel}, ${fromIst.timeLabel} → ${toIst.timeLabel} IST`;
+  }
+  return `${fromIst.fullLabel} → ${toIst.fullLabel} IST`;
+}
+
+/**
+ * Finds the exact start and end timestamps (rounded to nearest minute) of the Moon's Pada (1..4)
+ * containing `refUtcMs`, formatted in IST (UTC+05:30).
+ */
+export function getMoonPadaSpanAtUtcMs(
+  refUtcMs: number,
+  liveNowUtcMs?: number,
+  chartRefUtcMs?: number
+): MoonPadaSpanIST {
+  const STEP_MS = 1800 * 1000; // 30 minutes
+  const initial = getMoonGlobalPadaDataAtMs(refUtcMs);
+  const targetGlobal = initial.globalPadaIdx;
+
+  // Find start boundary
+  let probeBack = refUtcMs;
+  for (let i = 0; i < 36; i++) {
+    if (getMoonGlobalPadaDataAtMs(probeBack - STEP_MS).globalPadaIdx !== targetGlobal) break;
+    probeBack -= STEP_MS;
+  }
+  let loStart = probeBack - STEP_MS;
+  let hiStart = probeBack;
+  for (let i = 0; i < 17; i++) {
+    const mid = (loStart + hiStart) / 2;
+    if (getMoonGlobalPadaDataAtMs(mid).globalPadaIdx === targetGlobal) {
+      hiStart = mid;
+    } else {
+      loStart = mid;
+    }
+  }
+  const startUtcMs = Math.round(hiStart / 60000) * 60000;
+
+  // Find end boundary
+  let probeFwd = refUtcMs;
+  for (let i = 0; i < 36; i++) {
+    if (getMoonGlobalPadaDataAtMs(probeFwd + STEP_MS).globalPadaIdx !== targetGlobal) break;
+    probeFwd += STEP_MS;
+  }
+  let loEnd = probeFwd;
+  let hiEnd = probeFwd + STEP_MS;
+  for (let i = 0; i < 17; i++) {
+    const mid = (loEnd + hiEnd) / 2;
+    if (getMoonGlobalPadaDataAtMs(mid).globalPadaIdx === targetGlobal) {
+      loEnd = mid;
+    } else {
+      hiEnd = mid;
+    }
+  }
+  const endUtcMs = Math.round(hiEnd / 60000) * 60000;
+
+  const midData = getMoonGlobalPadaDataAtMs((startUtcMs + endUtcMs) / 2);
+  const fromIst = formatUtcMsToIst(startUtcMs);
+  const toIst = formatUtcMsToIst(endUtcMs);
+
+  return {
+    globalPadaIndex: targetGlobal,
+    nakshatraIndex: initial.nakIdx,
+    nakshatraName: NAKSHATRAS[initial.nakIdx],
+    nakshatraLord: NAKSHATRA_LORDS[initial.nakIdx],
+    pada: initial.pada,
+    signIndex: midData.signIdx,
+    startUtcMs,
+    endUtcMs,
+    fromIstDate: fromIst.dateLabel,
+    fromIstTime: fromIst.timeLabel,
+    fromIstFull: fromIst.fullLabel,
+    toIstDate: toIst.dateLabel,
+    toIstTime: toIst.timeLabel,
+    toIstFull: toIst.fullLabel,
+    rangeIstCompact: formatPadaRangeIst(fromIst, toIst),
+    isLiveNow:
+      typeof liveNowUtcMs === 'number' &&
+      liveNowUtcMs >= startUtcMs &&
+      liveNowUtcMs < endUtcMs,
+    isActiveAtChartRef:
+      typeof chartRefUtcMs === 'number' &&
+      chartRefUtcMs >= startUtcMs &&
+      chartRefUtcMs < endUtcMs
+  };
+}
+
+/**
+ * Returns all 4 Padas (P1..P4) with exact From/To IST timings for the Nakshatra containing `refUtcMs`.
+ */
+export function getMoonNakshatraFourPadasAtUtcMs(
+  refUtcMs: number,
+  liveNowUtcMs?: number,
+  chartRefUtcMs?: number
+): MoonPadaSpanIST[] {
+  const nakSpan = getMoonNakshatraSpanAtUtcMs(refUtcMs, chartRefUtcMs);
+  const padas: MoonPadaSpanIST[] = [];
+  let cursorMs = nakSpan.startUtcMs + 60000;
+  for (let i = 0; i < 4; i++) {
+    const pSpan = getMoonPadaSpanAtUtcMs(cursorMs, liveNowUtcMs, chartRefUtcMs);
+    padas.push(pSpan);
+    cursorMs = pSpan.endUtcMs + 60000;
+    if (cursorMs >= nakSpan.endUtcMs) break;
+  }
+  return padas;
+}
+
+/**
+ * Returns every Moon Pada (P1..P4) active during the specified IST calendar date (00:00 to 23:59 IST),
+ * each with its exact From -> To IST window.
+ */
+export function getMoonPadasForIstDay(
+  year: number,
+  month: number, // 0..11
+  day: number,
+  liveNowUtcMs?: number,
+  chartRefUtcMs?: number
+): MoonPadaSpanIST[] {
+  const dayStartUtcMs = Date.UTC(year, month, day, 0, 0, 0) - IST_OFFSET_MS;
+  const dayEndUtcMs = dayStartUtcMs + 24 * 3600 * 1000;
+
+  const padas: MoonPadaSpanIST[] = [];
+  let cursorMs = dayStartUtcMs + 60000;
+
+  for (let guard = 0; guard < 8; guard++) {
+    const pSpan = getMoonPadaSpanAtUtcMs(cursorMs, liveNowUtcMs, chartRefUtcMs);
+    padas.push(pSpan);
+    const nextCursor = pSpan.endUtcMs + 60000;
+    if (nextCursor >= dayEndUtcMs) break;
+    cursorMs = nextCursor;
+  }
+
+  return padas;
+}
+
 
 
 

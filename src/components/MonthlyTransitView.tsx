@@ -50,7 +50,13 @@ import {
   calculateSittingGrahasInHouseTimeline,
   HouseNatalStarTarget,
   getMoonNakshatrasForIstDay,
-  MoonNakshatraSpanIST
+  MoonNakshatraSpanIST,
+  formatUtcMsToIst,
+  getMoonPadaSpanAtUtcMs,
+  getMoonNakshatraSpanAtUtcMs,
+  getMoonNakshatraFourPadasAtUtcMs,
+  getMoonPadasForIstDay,
+  MoonPadaSpanIST
 } from '../data/transitEphemeris';
 import { getVimshottariDashaForDate, DynamicDashaHierarchy } from '../data/dashaCalculator';
 import { AstroRule, DEFAULT_RULES, evaluateHouseActivations, HouseActivationResult, calculateDashaDeliveryFactor, DashaDeliveryReport } from '../data/ruleEngine';
@@ -336,6 +342,16 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
   const [selectedHouseBubble, setSelectedHouseBubble] = useState<number | null>(null);
   const [showMoonScheduleModal, setShowMoonScheduleModal] = useState<boolean>(false);
   const [moonScheduleFilter, setMoonScheduleFilter] = useState<'all' | 'next' | 'past'>('all');
+  const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!showMoonScheduleModal) return;
+    setLiveNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setLiveNowMs(Date.now());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [showMoonScheduleModal]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -746,10 +762,52 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
     return getMoonPhaseForDate(activeDate);
   }, [activeDate]);
 
-  // Daily Moon (Chandra) progression across the whole selected month: current, next coming days, past previous days + exact IST Nakshatra timings
+  // Live Real-Time Moon (Right Now in IST) + its 4 Padas (P1..P4)
+  const liveMoonNow = useMemo(() => {
+    const dt = new Date(liveNowMs);
+    const istNow = formatUtcMsToIst(liveNowMs);
+    const pos = getGrahaTransitPosition('Moon', dt, natalLagnaIdx, natalRashiIdx);
+    const phaseInfo = getMoonPhaseForDate(dt);
+    const signDef = SOUTH_INDIAN_SIGNS.find(s => s.index === pos.transit_rashi_index) || SOUTH_INDIAN_SIGNS[0];
+    const signLordFull = signDef.lord || pos.rashi_lord;
+    const signLordShort = signLordFull.split(' ')[0];
+    const currentPadaSpan = getMoonPadaSpanAtUtcMs(liveNowMs, liveNowMs, activeDate.getTime());
+    const nakSpan = getMoonNakshatraSpanAtUtcMs(liveNowMs, activeDate.getTime());
+    const fourPadas = getMoonNakshatraFourPadasAtUtcMs(liveNowMs, liveNowMs, activeDate.getTime());
+
+    return {
+      istNow,
+      pos,
+      phaseInfo,
+      houseNum: pos.relative_to_natal_lagna.house_number,
+      signName: signDef.eng.split(' ')[0],
+      signTamil: signDef.tamil,
+      signLordship: signLordShort,
+      signLordCode: getTwoLetterLordCode(signLordFull),
+      nakshatraName: pos.graha_pada_chara.nakshatra_name,
+      starLordCode: getTwoLetterLordCode(pos.graha_pada_chara.nakshatra_lord || getNakshatraLordByName(pos.graha_pada_chara.nakshatra_name)),
+      currentPadaSpan,
+      nakSpan,
+      fourPadas,
+      isSelectedTodayIst:
+        istNow.istYear === selectedYear &&
+        istNow.istMonth === selectedMonth &&
+        istNow.istDay === selectedDay
+    };
+  }, [liveNowMs, natalLagnaIdx, natalRashiIdx, activeDate, selectedYear, selectedMonth, selectedDay]);
+
+  // Daily Moon (Chandra) progression across the whole selected month with exact IST Pada (P1..P4) From/To timings
   const dailyMoonMonthTimeline = useMemo(() => {
     const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const customMoonSign = activeEffectiveOverrides['Moon'];
+
+    interface DayNakshatraPadaGroup {
+      nakshatraName: string;
+      starLordCode: string;
+      spanRangeIst: string;
+      padas: MoonPadaSpanIST[];
+    }
+
     const entries: {
       day: number;
       dateLabel: string;
@@ -768,14 +826,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
       pada: number;
       starLordName: string;
       starLordCode: string;
-      nakshatraSpansIst: {
-        nakshatraName: string;
-        pada: number;
-        starLordCode: string;
-        fromIstFull: string;
-        toIstFull: string;
-        isActiveAtRef: boolean;
-      }[];
+      nakshatraGroups: DayNakshatraPadaGroup[];
       isCurrent: boolean;
       isNext: boolean;
       isPast: boolean;
@@ -796,14 +847,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
       let nakshatraName = basePos.graha_pada_chara.nakshatra_name;
       let pada = basePos.graha_pada_chara.pada;
       let starLordName = basePos.graha_pada_chara.nakshatra_lord || getNakshatraLordByName(nakshatraName);
-      let nakshatraSpansIst: {
-        nakshatraName: string;
-        pada: number;
-        starLordCode: string;
-        fromIstFull: string;
-        toIstFull: string;
-        isActiveAtRef: boolean;
-      }[] = [];
+      const nakshatraGroups: DayNakshatraPadaGroup[] = [];
 
       if (useOverride && customMoonSign) {
         signIndex = customMoonSign;
@@ -815,20 +859,33 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         pada = customPada.pada;
         starLordName = customPada.nakshatra_lord || getNakshatraLordByName(nakshatraName);
       } else {
-        const rawIstSpans: MoonNakshatraSpanIST[] = getMoonNakshatrasForIstDay(
+        const dayPadas = getMoonPadasForIstDay(
+          selectedYear,
+          selectedMonth,
+          d,
+          liveNowMs,
+          chartRefUtcMs
+        );
+        const dayNaks: MoonNakshatraSpanIST[] = getMoonNakshatrasForIstDay(
           selectedYear,
           selectedMonth,
           d,
           chartRefUtcMs
         );
-        nakshatraSpansIst = rawIstSpans.map(sp => ({
-          nakshatraName: sp.nakshatraName,
-          pada: sp.padaAtRef,
-          starLordCode: getTwoLetterLordCode(sp.nakshatraLord),
-          fromIstFull: sp.fromIstFull,
-          toIstFull: sp.toIstFull,
-          isActiveAtRef: sp.isActiveAtRef
-        }));
+        for (const pSpan of dayPadas) {
+          let grp = nakshatraGroups.find(g => g.nakshatraName === pSpan.nakshatraName);
+          if (!grp) {
+            const nakMeta = dayNaks.find(n => n.nakshatraIndex === pSpan.nakshatraIndex);
+            grp = {
+              nakshatraName: pSpan.nakshatraName,
+              starLordCode: getTwoLetterLordCode(pSpan.nakshatraLord),
+              spanRangeIst: nakMeta ? `${nakMeta.fromIstFull} → ${nakMeta.toIstFull} IST` : '',
+              padas: []
+            };
+            nakshatraGroups.push(grp);
+          }
+          grp.padas.push(pSpan);
+        }
       }
 
       const signLordFull = signDef.lord || basePos.rashi_lord;
@@ -852,7 +909,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         pada,
         starLordName: starLordName.split(' ')[0],
         starLordCode: getTwoLetterLordCode(starLordName),
-        nakshatraSpansIst,
+        nakshatraGroups,
         isCurrent,
         isNext: d > selectedDay,
         isPast: d < selectedDay,
@@ -865,7 +922,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
     const pastDays = entries.filter(e => e.isPast).reverse();
 
     return { entries, currentEntry, nextDays, pastDays };
-  }, [selectedYear, selectedMonth, selectedDay, daysInMonth, natalLagnaIdx, natalRashiIdx, activeEffectiveOverrides]);
+  }, [selectedYear, selectedMonth, selectedDay, daysInMonth, natalLagnaIdx, natalRashiIdx, activeEffectiveOverrides, liveNowMs]);
 
   // Sitting-only transit timelines (stay dates, current star & star lord, stars traversed + natal-star crossings)
   const selectedHouseSittingTimeline = useMemo(() => {
@@ -3415,74 +3472,100 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
               </div>
             </div>
 
-            {/* Current Chart Position Summary + Filter Tabs */}
+            {/* Live Right Now Pada Summary + Selected Chart Date + Filter Tabs */}
             <div className="px-3.5 py-2.5 border-b border-slate-300/60 dark:border-white/10 space-y-2 bg-white/50 dark:bg-slate-900/40">
-              {dailyMoonMonthTimeline.currentEntry && (() => {
-                const curr = dailyMoonMonthTimeline.currentEntry!;
-                const isWax = curr.phase === 'Waxing';
+              {(() => {
+                const isLiveWax = liveMoonNow.phaseInfo.phase === 'Waxing';
+                const currEntry = dailyMoonMonthTimeline.currentEntry;
                 return (
                   <div
                     className={`rounded-xl px-3 py-2 border shadow-sm space-y-1.5 ${
-                      isWax
+                      isLiveWax
                         ? 'bg-white text-slate-950 border-slate-300'
                         : 'bg-zinc-950 text-white border-zinc-700'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <LunarPhaseGlyph phase={curr.phase} size={16} animated={true} />
+                        <LunarPhaseGlyph phase={liveMoonNow.phaseInfo.phase} size={16} animated={true} />
                         <div>
                           <div className="text-[11px] font-extrabold flex items-center gap-1.5 flex-wrap">
-                            <span>Right Now on Chart · {curr.dateLabel} ({curr.weekday})</span>
-                            {curr.isCustomOverride && (
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 font-extrabold">
-                                Custom
-                              </span>
-                            )}
+                            <span>Right Now · {liveMoonNow.istNow.fullLabel} IST</span>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[9.5px] font-extrabold">
+                              Current Pada: P{liveMoonNow.currentPadaSpan.pada}
+                            </span>
                           </div>
-                          <div className={`text-[10.5px] font-semibold mt-0.5 ${isWax ? 'text-slate-700' : 'text-zinc-300'}`}>
-                            {curr.paksha} ({curr.illuminationPct}%) · Lord: {curr.signLordship} ({curr.signLordCode})
+                          <div className={`text-[10px] font-semibold mt-0.5 ${isLiveWax ? 'text-slate-700' : 'text-zinc-300'}`}>
+                            {liveMoonNow.phaseInfo.paksha} ({liveMoonNow.phaseInfo.illuminationPct}%) · Lord: {liveMoonNow.signLordship} ({liveMoonNow.signLordCode})
                           </div>
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="text-[11px] font-extrabold font-mono tabular-nums">
-                          H{curr.houseNum} {curr.signName} ({curr.signTamil})
+                          H{liveMoonNow.houseNum} {liveMoonNow.signName} ({liveMoonNow.signTamil})
                         </div>
-                        <div className={`text-[10.5px] font-bold ${isWax ? 'text-slate-800' : 'text-zinc-200'}`}>
-                          ★ {curr.nakshatraName} P{curr.pada} {curr.starLordCode}
+                        <div className={`text-[10.5px] font-bold ${isLiveWax ? 'text-slate-800' : 'text-zinc-200'}`}>
+                          ★ {liveMoonNow.nakshatraName} P{liveMoonNow.currentPadaSpan.pada} {liveMoonNow.starLordCode}
                         </div>
                       </div>
                     </div>
 
-                    {!curr.isCustomOverride && curr.nakshatraSpansIst.length > 0 && (
-                      <div
-                        className={`pt-1.5 border-t space-y-1 text-[10px] ${
-                          isWax ? 'border-slate-200 text-slate-800' : 'border-zinc-800 text-zinc-200'
-                        }`}
-                      >
-                        {curr.nakshatraSpansIst.map((sp, idx) => (
+                    {/* All 4 Padas (P1 - P4) of the active Nakshatra Right Now */}
+                    <div
+                      className={`pt-1.5 border-t space-y-1 text-[10px] ${
+                        isLiveWax ? 'border-slate-200 text-slate-800' : 'border-zinc-800 text-zinc-200'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-bold">
+                        <span>
+                          ★ {liveMoonNow.nakSpan.nakshatraName} ({liveMoonNow.starLordCode}) · 4 Padas (IST)
+                        </span>
+                        <span className="font-mono tabular-nums opacity-85">
+                          {liveMoonNow.nakSpan.fromIstFull} &rarr; {liveMoonNow.nakSpan.toIstFull} IST
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        {liveMoonNow.fourPadas.map((pSpan) => (
                           <div
-                            key={`curr-nak-${sp.nakshatraName}-${idx}`}
-                            className="flex flex-wrap items-center justify-between gap-1.5"
+                            key={`live-pada-${pSpan.globalPadaIndex}`}
+                            className={`rounded-md px-2 py-1 border flex items-center justify-between gap-1.5 text-[9.5px] ${
+                              pSpan.isLiveNow
+                                ? 'bg-emerald-500/20 border-emerald-500 font-extrabold ring-1 ring-emerald-500/50'
+                                : isLiveWax
+                                ? 'bg-slate-50 border-slate-200 text-slate-700'
+                                : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                            }`}
                           >
-                            <span className="font-bold">
-                              ★ {sp.nakshatraName} P{sp.pada} {sp.starLordCode}
-                              {sp.isActiveAtRef && curr.nakshatraSpansIst.length > 1 ? (
-                                <span
-                                  className={`ml-1.5 text-[9px] px-1 py-0.2 rounded font-extrabold ${
-                                    isWax ? 'bg-slate-200 text-slate-900' : 'bg-zinc-800 text-zinc-100'
-                                  }`}
-                                >
-                                  At 05:30 PM IST
+                            <span className="flex items-center gap-1 shrink-0">
+                              <span className="font-extrabold">P{pSpan.pada}</span>
+                              {pSpan.isLiveNow && (
+                                <span className="text-[8.5px] px-1 rounded bg-emerald-500 text-slate-950 font-extrabold">
+                                  NOW
                                 </span>
-                              ) : null}
+                              )}
                             </span>
-                            <span className="font-mono tabular-nums font-semibold">
-                              From {sp.fromIstFull} &rarr; To {sp.toIstFull} IST
+                            <span className="font-mono tabular-nums truncate">
+                              {pSpan.rangeIstCompact}
                             </span>
                           </div>
                         ))}
+                      </div>
+                    </div>
+
+                    {currEntry && !liveMoonNow.isSelectedTodayIst && (
+                      <div
+                        className={`pt-1 border-t flex flex-wrap items-center justify-between gap-1 text-[9.5px] ${
+                          isLiveWax ? 'border-slate-200 text-slate-700' : 'border-zinc-800 text-zinc-300'
+                        }`}
+                      >
+                        <span>
+                          Selected on Chart: <strong>{currEntry.dateLabel} ({currEntry.weekday})</strong> · H{currEntry.houseNum} {currEntry.signName} · ★ {currEntry.nakshatraName} P{currEntry.pada} {currEntry.starLordCode}
+                        </span>
+                        {currEntry.isCustomOverride && (
+                          <span className="px-1 py-0.2 rounded bg-emerald-500 text-slate-950 font-bold text-[8.5px]">
+                            Custom
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -3544,7 +3627,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                             key={`moon-next-${entry.day}`}
                             type="button"
                             onClick={() => setSelectedDay(entry.day)}
-                            className="w-full text-left rounded-lg px-2.5 py-2 glass-control hover:border-amber-400/70 transition space-y-1 cursor-pointer"
+                            className="w-full text-left rounded-lg px-2.5 py-2 glass-control hover:border-amber-400/70 transition space-y-1.5 cursor-pointer"
                             title={`Jump chart to ${entry.dateLabel}, ${selectedYear}`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3574,24 +3657,45 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="space-y-0.5 pl-1 border-l-2 border-slate-300 dark:border-slate-700">
-                              {entry.nakshatraSpansIst.map((sp, sIdx) => (
-                                <div
-                                  key={`next-${entry.day}-${sp.nakshatraName}-${sIdx}`}
-                                  className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]"
-                                >
-                                  <span
-                                    className={`font-semibold ${
-                                      sp.isActiveAtRef
-                                        ? 'text-slate-950 dark:text-white font-bold'
-                                        : 'text-slate-700 dark:text-slate-300'
-                                    }`}
-                                  >
-                                    ★ {sp.nakshatraName} P{sp.pada} {sp.starLordCode}
-                                  </span>
-                                  <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                                    From {sp.fromIstFull} &rarr; To {sp.toIstFull} IST
-                                  </span>
+                            <div className="space-y-1.5 pl-1.5 border-l-2 border-slate-300 dark:border-slate-700">
+                              {entry.nakshatraGroups.map((grp, gIdx) => (
+                                <div key={`next-${entry.day}-${grp.nakshatraName}-${gIdx}`} className="space-y-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                                      ★ {grp.nakshatraName} {grp.starLordCode}
+                                    </span>
+                                    {grp.spanRangeIst && (
+                                      <span className="font-mono tabular-nums text-[9px] text-slate-500 dark:text-slate-400">
+                                        {grp.spanRangeIst}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                                    {grp.padas.map((pSpan) => (
+                                      <div
+                                        key={`next-pada-${entry.day}-${pSpan.globalPadaIndex}`}
+                                        className={`rounded px-1.5 py-0.5 flex items-center justify-between gap-1 text-[9.5px] border ${
+                                          pSpan.isLiveNow
+                                            ? 'bg-emerald-500/20 border-emerald-500 text-emerald-950 dark:text-emerald-200 font-extrabold'
+                                            : pSpan.isActiveAtChartRef
+                                            ? 'bg-amber-500/15 border-amber-500/50 text-slate-950 dark:text-white font-bold'
+                                            : 'bg-slate-900/5 dark:bg-white/5 border-transparent text-slate-700 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        <span className="font-bold shrink-0">
+                                          P{pSpan.pada}
+                                          {pSpan.isLiveNow && (
+                                            <span className="ml-1 text-[8px] px-1 rounded bg-emerald-500 text-slate-950">
+                                              NOW
+                                            </span>
+                                          )}
+                                        </span>
+                                        <span className="font-mono tabular-nums truncate">
+                                          {pSpan.rangeIstCompact}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
                               ))}
                             </div>
@@ -3622,7 +3726,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                             key={`moon-past-${entry.day}`}
                             type="button"
                             onClick={() => setSelectedDay(entry.day)}
-                            className="w-full text-left rounded-lg px-2.5 py-2 glass-control hover:border-amber-400/70 transition space-y-1 cursor-pointer opacity-90 hover:opacity-100"
+                            className="w-full text-left rounded-lg px-2.5 py-2 glass-control hover:border-amber-400/70 transition space-y-1.5 cursor-pointer opacity-90 hover:opacity-100"
                             title={`Jump chart to ${entry.dateLabel}, ${selectedYear}`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3652,24 +3756,45 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="space-y-0.5 pl-1 border-l-2 border-slate-300 dark:border-slate-700">
-                              {entry.nakshatraSpansIst.map((sp, sIdx) => (
-                                <div
-                                  key={`past-${entry.day}-${sp.nakshatraName}-${sIdx}`}
-                                  className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]"
-                                >
-                                  <span
-                                    className={`font-semibold ${
-                                      sp.isActiveAtRef
-                                        ? 'text-slate-950 dark:text-white font-bold'
-                                        : 'text-slate-700 dark:text-slate-300'
-                                    }`}
-                                  >
-                                    ★ {sp.nakshatraName} P{sp.pada} {sp.starLordCode}
-                                  </span>
-                                  <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                                    From {sp.fromIstFull} &rarr; To {sp.toIstFull} IST
-                                  </span>
+                            <div className="space-y-1.5 pl-1.5 border-l-2 border-slate-300 dark:border-slate-700">
+                              {entry.nakshatraGroups.map((grp, gIdx) => (
+                                <div key={`past-${entry.day}-${grp.nakshatraName}-${gIdx}`} className="space-y-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                                      ★ {grp.nakshatraName} {grp.starLordCode}
+                                    </span>
+                                    {grp.spanRangeIst && (
+                                      <span className="font-mono tabular-nums text-[9px] text-slate-500 dark:text-slate-400">
+                                        {grp.spanRangeIst}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                                    {grp.padas.map((pSpan) => (
+                                      <div
+                                        key={`past-pada-${entry.day}-${pSpan.globalPadaIndex}`}
+                                        className={`rounded px-1.5 py-0.5 flex items-center justify-between gap-1 text-[9.5px] border ${
+                                          pSpan.isLiveNow
+                                            ? 'bg-emerald-500/20 border-emerald-500 text-emerald-950 dark:text-emerald-200 font-extrabold'
+                                            : pSpan.isActiveAtChartRef
+                                            ? 'bg-amber-500/15 border-amber-500/50 text-slate-950 dark:text-white font-bold'
+                                            : 'bg-slate-900/5 dark:bg-white/5 border-transparent text-slate-700 dark:text-slate-300'
+                                        }`}
+                                      >
+                                        <span className="font-bold shrink-0">
+                                          P{pSpan.pada}
+                                          {pSpan.isLiveNow && (
+                                            <span className="ml-1 text-[8px] px-1 rounded bg-emerald-500 text-slate-950">
+                                              NOW
+                                            </span>
+                                          )}
+                                        </span>
+                                        <span className="font-mono tabular-nums truncate">
+                                          {pSpan.rangeIstCompact}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
                                 </div>
                               ))}
                             </div>

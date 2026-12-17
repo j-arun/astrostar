@@ -647,7 +647,7 @@ export default function App() {
             </div>
             {[
               { id: 'charts', label: 'Chart', icon: Compass },
-              { id: 'monthly', label: 'Monthly View & Timeline Controls', icon: CalendarDays },
+              { id: 'monthly', label: 'Monthly View', icon: CalendarDays },
               { id: 'natal_dasha', label: 'Natal Dasha Promise', icon: BookOpen },
               // === [ADDON: NATAL_V1_START] ===
               { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },

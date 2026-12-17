@@ -107,6 +107,24 @@ export function getLordOwnedSigns(lordName: string): number[] {
 }
 
 /**
+ * Maps a Planet / Nakshatra Lord name to its 2-letter uppercase code (SU, MO, MA, ME, JU, VE, SA, RA, KE)
+ */
+export function getTwoLetterLordCode(lordOrPlanet?: string): string {
+  if (!lordOrPlanet) return '';
+  const norm = lordOrPlanet.toLowerCase();
+  if (norm.includes('sun') || norm.includes('surya')) return 'SU';
+  if (norm.includes('moon') || norm.includes('chandra')) return 'MO';
+  if (norm.includes('mars') || norm.includes('sevvai') || norm.includes('mangal')) return 'MA';
+  if (norm.includes('mercury') || norm.includes('budha')) return 'ME';
+  if (norm.includes('jupiter') || norm.includes('guru') || norm.includes('brihaspati')) return 'JU';
+  if (norm.includes('venus') || norm.includes('sukra') || norm.includes('shukra')) return 'VE';
+  if (norm.includes('saturn') || norm.includes('sani') || norm.includes('shani')) return 'SA';
+  if (norm.includes('rahu')) return 'RA';
+  if (norm.includes('ketu')) return 'KE';
+  return lordOrPlanet.trim().slice(0, 2).toUpperCase();
+}
+
+/**
  * 12 Signs Metadata with Fixed South Indian Grid Coordinates & Zodiac Iconography
  */
 export interface ZodiacSignMeta {
@@ -250,7 +268,7 @@ const LunarPhaseGlyph: React.FC<{ phase: 'Waxing' | 'Waning'; size?: number; ani
             cy="12"
             r="9"
             fill="#ffffff"
-            stroke="#94a3b8"
+            stroke="#64748b"
             strokeWidth="1.35"
           />
         ) : (
@@ -259,14 +277,14 @@ const LunarPhaseGlyph: React.FC<{ phase: 'Waxing' | 'Waning'; size?: number; ani
               cx="12"
               cy="12"
               r="9"
-              fill="#09090b"
-              stroke="#475569"
+              fill="#000000"
+              stroke="#71717a"
               strokeWidth="1.35"
             />
             <path
               d="M12 3a9 9 0 0 0 0 18 6.4 9 0 0 1 0-18z"
-              fill="#64748b"
-              opacity="0.55"
+              fill="#52525b"
+              opacity="0.45"
             />
           </g>
         )}
@@ -312,13 +330,16 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<number>(realNow.getMonth()); // 0-11
   const [selectedDay, setSelectedDay] = useState<number>(() => realNow.getDate());
 
-  // House-Click-Only 3D Bubble State (no hover bubbles, no graha bubbles)
+  // House-Click-Only 3D Bubble State & Moon Schedule Modal State
   const [selectedHouseBubble, setSelectedHouseBubble] = useState<number | null>(null);
+  const [showMoonScheduleModal, setShowMoonScheduleModal] = useState<boolean>(false);
+  const [moonScheduleFilter, setMoonScheduleFilter] = useState<'all' | 'next' | 'past'>('all');
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         setSelectedHouseBubble(null);
+        setShowMoonScheduleModal(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -722,6 +743,94 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
   const activeMoonPhase = useMemo(() => {
     return getMoonPhaseForDate(activeDate);
   }, [activeDate]);
+
+  // Daily Moon (Chandra) progression across the whole selected month: current, next coming days, past previous days
+  const dailyMoonMonthTimeline = useMemo(() => {
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const customMoonSign = activeEffectiveOverrides['Moon'];
+    const entries: {
+      day: number;
+      dateLabel: string;
+      weekday: string;
+      isoStr: string;
+      phase: 'Waxing' | 'Waning';
+      paksha: string;
+      illuminationPct: number;
+      houseNum: number;
+      signIndex: number;
+      signName: string;
+      signTamil: string;
+      signLordship: string;
+      signLordCode: string;
+      nakshatraName: string;
+      pada: number;
+      starLordName: string;
+      starLordCode: string;
+      isCurrent: boolean;
+      isNext: boolean;
+      isPast: boolean;
+      isCustomOverride: boolean;
+    }[] = [];
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dt = new Date(Date.UTC(selectedYear, selectedMonth, d, 12, 0, 0));
+      const moonPhase = getMoonPhaseForDate(dt);
+      const basePos = getGrahaTransitPosition('Moon', dt, natalLagnaIdx, natalRashiIdx);
+      const isCurrent = d === selectedDay;
+      const useOverride = isCurrent && !!customMoonSign && customMoonSign >= 1 && customMoonSign <= 12;
+
+      let signIndex = basePos.transit_rashi_index;
+      let signDef = SOUTH_INDIAN_SIGNS.find(s => s.index === signIndex) || SOUTH_INDIAN_SIGNS[0];
+      let houseNum = basePos.relative_to_natal_lagna.house_number;
+      let nakshatraName = basePos.graha_pada_chara.nakshatra_name;
+      let pada = basePos.graha_pada_chara.pada;
+      let starLordName = basePos.graha_pada_chara.nakshatra_lord || getNakshatraLordByName(nakshatraName);
+
+      if (useOverride && customMoonSign) {
+        signIndex = customMoonSign;
+        signDef = SOUTH_INDIAN_SIGNS.find(s => s.index === customMoonSign) || SOUTH_INDIAN_SIGNS[0];
+        houseNum = ((customMoonSign - natalLagnaIdx + 12) % 12) + 1;
+        const degInSign = basePos.degree_in_sign_float || 15.0;
+        const customPada = getNakshatraAndPadaFromLongitude((customMoonSign - 1) * 30.0 + degInSign);
+        nakshatraName = customPada.nakshatra_name;
+        pada = customPada.pada;
+        starLordName = customPada.nakshatra_lord || getNakshatraLordByName(nakshatraName);
+      }
+
+      const signLordFull = signDef.lord || basePos.rashi_lord;
+      const signLordShort = signLordFull.split(' ')[0];
+
+      entries.push({
+        day: d,
+        dateLabel: `${MONTH_NAMES[selectedMonth].slice(0, 3)} ${d}`,
+        weekday: weekdayNames[dt.getUTCDay()],
+        isoStr: dt.toISOString().slice(0, 10),
+        phase: moonPhase.phase,
+        paksha: moonPhase.paksha,
+        illuminationPct: moonPhase.illuminationPct,
+        houseNum,
+        signIndex,
+        signName: signDef.eng.split(' ')[0],
+        signTamil: signDef.tamil,
+        signLordship: signLordShort,
+        signLordCode: getTwoLetterLordCode(signLordFull),
+        nakshatraName,
+        pada,
+        starLordName: starLordName.split(' ')[0],
+        starLordCode: getTwoLetterLordCode(starLordName),
+        isCurrent,
+        isNext: d > selectedDay,
+        isPast: d < selectedDay,
+        isCustomOverride: useOverride
+      });
+    }
+
+    const currentEntry = entries.find(e => e.isCurrent) || null;
+    const nextDays = entries.filter(e => e.isNext);
+    const pastDays = entries.filter(e => e.isPast).reverse();
+
+    return { entries, currentEntry, nextDays, pastDays };
+  }, [selectedYear, selectedMonth, selectedDay, daysInMonth, natalLagnaIdx, natalRashiIdx, activeEffectiveOverrides]);
 
   // Sitting-only transit timelines (stay dates, current star & star lord, stars traversed + natal-star crossings)
   const selectedHouseSittingTimeline = useMemo(() => {
@@ -1473,6 +1582,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
         setActiveRaycast(null);
         setSelectedHouseBubble(null);
         setActivePickerGraha(null);
+        setShowMoonScheduleModal(false);
       }}
     >
       {/* Quick Section View Controls for Monthly View (Breathing Space & Focus Mode) */}
@@ -1490,7 +1600,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 : 'glass-control text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-200'
             }`}
           >
-            <span>1. Timeline Controls</span>
+            <span>1. Monthly View</span>
             {expandTimelineControls ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
           <button
@@ -1564,7 +1674,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                  1. Monthly View &amp; Timeline Controls
+                  1. Monthly View
                 </h2>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
@@ -2368,19 +2478,26 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 <span className="text-[11px] font-mono tabular-nums font-bold text-amber-800 dark:text-amber-300">
                   {MONTH_NAMES[selectedMonth]} {selectedDay}, {selectedYear}
                 </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-lg border ${
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedHouseBubble(null);
+                    setActivePickerGraha(null);
+                    setShowMoonScheduleModal(prev => !prev);
+                  }}
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-lg border transition cursor-pointer shadow-sm ${
                     activeMoonPhase.phase === 'Waxing'
-                      ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-400/50'
-                      : 'bg-indigo-500/15 text-indigo-900 dark:text-indigo-200 border-indigo-400/50'
+                      ? 'bg-white text-slate-950 border-slate-300 hover:bg-slate-50'
+                      : 'bg-zinc-950 text-white border-zinc-700 hover:bg-zinc-900'
                   }`}
-                  title={`${activeMoonPhase.phaseLabel} (${activeMoonPhase.elongationDeg}° elongation)`}
+                  title="Click to view Moon's current, next coming days, and past previous days in this month"
                 >
                   <LunarPhaseGlyph phase={activeMoonPhase.phase} size={13} animated={true} />
                   <span>
                     {activeMoonPhase.phase} Moon ({activeMoonPhase.illuminationPct}%)
                   </span>
-                </span>
+                </button>
                 {isCustomIngested && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40">
                     Custom Ingested
@@ -2441,44 +2558,69 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                           </span>
                         </div>
 
-                        {moonLive && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handlePlanetClick(e, 'Moon', moonLive.transit_rashi_index, moonLive.transit_rashi_name, 'transit');
-                            }}
-                            className={`w-full text-left rounded-lg px-2 py-1.5 border transition cursor-pointer ${
-                              activeMoonPhase.phase === 'Waxing'
-                                ? 'bg-amber-500/12 border-amber-400/50 hover:bg-amber-500/20'
-                                : 'bg-indigo-500/12 border-indigo-400/50 hover:bg-indigo-500/20'
-                            }`}
-                            title="Click to highlight Moon's Drishti aspects"
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold text-slate-900 dark:text-white">
-                                <LunarPhaseGlyph phase={activeMoonPhase.phase} size={14} animated={true} />
-                                <span>Moon · {activeMoonPhase.phase}</span>
-                              </span>
-                              <span className="text-[9.5px] font-mono tabular-nums font-bold text-amber-800 dark:text-amber-300">
-                                H{moonLive.relative_to_natal_lagna.house_number} {moonLive.transit_rashi_name.split(' ')[0]}
-                              </span>
-                            </div>
-                            <div className="text-[9.5px] text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1 mt-0.5">
-                              <span className="truncate font-semibold">
-                                ★ {moonLive.graha_pada_chara.nakshatra_name} P{moonLive.graha_pada_chara.pada}
-                              </span>
-                              <span className="font-mono tabular-nums text-[9px] opacity-80 shrink-0">
-                                {activeMoonPhase.paksha.split(' ')[0]} · {activeMoonPhase.illuminationPct}%
-                              </span>
-                            </div>
-                          </button>
-                        )}
+                        {moonLive && (() => {
+                          const isWaxingNow = activeMoonPhase.phase === 'Waxing';
+                          const moonStarLordCode = getTwoLetterLordCode(
+                            moonLive.graha_pada_chara.nakshatra_lord ||
+                              getNakshatraLordByName(moonLive.graha_pada_chara.nakshatra_name)
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedHouseBubble(null);
+                                setActivePickerGraha(null);
+                                setShowMoonScheduleModal(prev => !prev);
+                              }}
+                              className={`w-full text-left rounded-lg px-2 py-1.5 border transition cursor-pointer shadow-sm ${
+                                isWaxingNow
+                                  ? 'bg-white text-slate-950 border-slate-300 hover:bg-slate-50'
+                                  : 'bg-zinc-950 text-white border-zinc-700 hover:bg-zinc-900'
+                              }`}
+                              title="Click to view Moon's monthly schedule (current, next coming days, and past previous days)"
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className={`flex items-center gap-1.5 text-[10.5px] font-extrabold ${
+                                    isWaxingNow ? 'text-slate-950' : 'text-white'
+                                  }`}
+                                >
+                                  <LunarPhaseGlyph phase={activeMoonPhase.phase} size={14} animated={true} />
+                                  <span>Moon · {activeMoonPhase.phase}</span>
+                                </span>
+                                <span
+                                  className={`text-[9.5px] font-mono tabular-nums font-bold ${
+                                    isWaxingNow ? 'text-slate-800' : 'text-zinc-200'
+                                  }`}
+                                >
+                                  H{moonLive.relative_to_natal_lagna.house_number} {moonLive.transit_rashi_name.split(' ')[0]}
+                                </span>
+                              </div>
+                              <div
+                                className={`text-[9.5px] flex items-center justify-between gap-1 mt-0.5 ${
+                                  isWaxingNow ? 'text-slate-700' : 'text-zinc-300'
+                                }`}
+                              >
+                                <span className="truncate font-semibold">
+                                  ★ {moonLive.graha_pada_chara.nakshatra_name} P{moonLive.graha_pada_chara.pada} {moonStarLordCode}
+                                </span>
+                                <span className="font-mono tabular-nums text-[9px] opacity-85 shrink-0">
+                                  {activeMoonPhase.paksha.split(' ')[0]} · {activeMoonPhase.illuminationPct}%
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })()}
 
                         <div className="space-y-1 flex-1 flex flex-col justify-center">
                           {innerKeys.map((gKey) => {
                             const tp = transitPlacements.find(t => t.graha_key === gKey);
                             if (!tp) return null;
+                            const starLordCode = getTwoLetterLordCode(
+                              tp.graha_pada_chara.nakshatra_lord ||
+                                getNakshatraLordByName(tp.graha_pada_chara.nakshatra_name)
+                            );
                             const dotClass =
                               gKey === 'Mercury'
                                 ? 'bg-emerald-500'
@@ -2507,7 +2649,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                   <span>{PLANET_ICONS[gKey]?.symbol} {gKey}</span>
                                 </span>
                                 <span className="text-[9.5px] text-slate-800 dark:text-slate-200 truncate font-medium">
-                                  H{tp.relative_to_natal_lagna.house_number} {tp.transit_rashi_name.split(' ')[0]} · ★ {tp.graha_pada_chara.nakshatra_name} P{tp.graha_pada_chara.pada}
+                                  H{tp.relative_to_natal_lagna.house_number} {tp.transit_rashi_name.split(' ')[0]} · ★ {tp.graha_pada_chara.nakshatra_name} P{tp.graha_pada_chara.pada} {starLordCode}
                                 </span>
                               </button>
                             );
@@ -2591,8 +2733,8 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                 cellStyle += 'glass-chart-cell opacity-35 hover:opacity-100';
               } else if (moonTransitInSign) {
                 cellStyle += activeMoonPhase.phase === 'Waxing'
-                  ? 'glass-chart-cell timeline-house-active-breathe border-amber-400 bg-amber-500/12 ring-2 ring-amber-400/70 shadow-lg'
-                  : 'glass-chart-cell timeline-house-active-breathe border-indigo-400 bg-indigo-500/12 ring-2 ring-indigo-400/70 shadow-lg';
+                  ? 'glass-chart-cell timeline-house-active-breathe border-white bg-white/30 dark:bg-white/15 ring-2 ring-white/85 shadow-lg'
+                  : 'glass-chart-cell timeline-house-active-breathe border-zinc-900 dark:border-zinc-500 bg-zinc-950/20 dark:bg-black/55 ring-2 ring-zinc-900/75 dark:ring-zinc-400/60 shadow-lg';
               } else if (isSpotlighted) {
                 cellStyle += 'glass-chart-cell timeline-house-active-breathe border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/90 shadow-xl';
               } else if (isAspectedTarget) {
@@ -2673,16 +2815,24 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
 
                     <div className="flex items-center gap-1 shrink-0">
                       {moonTransitInSign && (
-                        <span
-                          className={`inline-flex items-center gap-0.5 text-[8px] font-extrabold px-1 py-0.5 rounded ${
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedHouseBubble(null);
+                            setActivePickerGraha(null);
+                            setShowMoonScheduleModal(prev => !prev);
+                          }}
+                          className={`inline-flex items-center gap-0.5 text-[8px] font-extrabold px-1.5 py-0.5 rounded border transition cursor-pointer shadow-sm ${
                             activeMoonPhase.phase === 'Waxing'
-                              ? 'bg-amber-400/90 text-slate-950'
-                              : 'bg-indigo-500 text-white'
+                              ? 'bg-white text-slate-950 border-slate-300 hover:bg-slate-50'
+                              : 'bg-zinc-950 text-white border-zinc-700 hover:bg-zinc-900'
                           }`}
+                          title="Click to view Moon's monthly progression (next coming & past previous days)"
                         >
                           <LunarPhaseGlyph phase={activeMoonPhase.phase} size={10} animated={true} />
                           <span className="hidden sm:inline">{activeMoonPhase.phase}</span>
-                        </span>
+                        </button>
                       )}
                       {hasInnerGrahaNow && (
                         <span className="flex items-center gap-0.5">
@@ -2813,15 +2963,23 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                 ? 'bg-emerald-500/20 text-emerald-900 dark:text-emerald-300 border border-emerald-500/70 hover:bg-emerald-500/30 shadow-sm'
                                 : isMoonHere
                                 ? activeMoonPhase.phase === 'Waxing'
-                                  ? 'bg-amber-500/25 text-amber-950 dark:text-amber-100 border border-amber-400/80 shadow-sm'
-                                  : 'bg-indigo-500/25 text-indigo-950 dark:text-indigo-100 border border-indigo-400/80 shadow-sm'
+                                  ? 'bg-white text-slate-950 border border-slate-300 hover:bg-slate-50 shadow-sm'
+                                  : 'bg-zinc-950 text-white border border-zinc-700 hover:bg-zinc-900 shadow-sm'
                                 : isHighlightedInner
                                 ? 'bg-cyan-500/15 text-slate-950 dark:text-cyan-100 border border-cyan-500/50 hover:bg-cyan-500/25 shadow-sm'
                                 : 'bg-amber-500/20 text-amber-900 dark:text-amber-300 border border-amber-500/50 hover:bg-amber-500/30'
                             }`}
                           >
                             <span className="flex items-center gap-1 truncate">
-                              <span className="cursor-grab opacity-60 group-hover:opacity-100 text-slate-600 dark:text-slate-400">
+                              <span
+                                className={`cursor-grab opacity-60 group-hover:opacity-100 ${
+                                  isMoonHere && !isSelected && !isCustom
+                                    ? activeMoonPhase.phase === 'Waxing'
+                                      ? 'text-slate-600'
+                                      : 'text-zinc-400'
+                                    : 'text-slate-600 dark:text-slate-400'
+                                }`}
+                              >
                                 <GripVertical className="w-2.5 h-2.5 inline" />
                               </span>
                               {isMoonHere ? (
@@ -2850,7 +3008,15 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                             </span>
 
                             <div className="flex items-center gap-1">
-                              <span className="text-[8.5px] font-mono tabular-nums text-amber-900 dark:text-amber-200">
+                              <span
+                                className={`text-[8.5px] font-mono tabular-nums ${
+                                  isMoonHere && !isSelected && !isCustom
+                                    ? activeMoonPhase.phase === 'Waxing'
+                                      ? 'text-slate-700'
+                                      : 'text-zinc-300'
+                                    : 'text-amber-900 dark:text-amber-200'
+                                }`}
+                              >
                                 {transitP.is_retrograde && (
                                   <span className="text-rose-700 dark:text-rose-400 mr-0.5">(R)</span>
                                 )}
@@ -2863,7 +3029,13 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                   e.stopPropagation();
                                   setActivePickerGraha(activePickerGraha === transitP.graha_key ? null : transitP.graha_key);
                                 }}
-                                className="p-0.5 rounded hover:bg-amber-400/25 text-slate-600 dark:text-slate-400 hover:text-amber-900 dark:hover:text-amber-300 transition cursor-pointer"
+                                className={`p-0.5 rounded hover:bg-amber-400/25 transition cursor-pointer ${
+                                  isMoonHere && !isSelected && !isCustom
+                                    ? activeMoonPhase.phase === 'Waxing'
+                                      ? 'text-slate-600 hover:text-slate-950'
+                                      : 'text-zinc-400 hover:text-white'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-amber-900 dark:hover:text-amber-300'
+                                }`}
                                 title={`Move ${transitP.graha_key} to a different sign`}
                               >
                                 <Move className="w-2.5 h-2.5" />
@@ -3036,7 +3208,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                       <div className="text-[10.5px] text-slate-800 dark:text-slate-200">
                                         Currently in star:{' '}
                                         <strong className="text-amber-900 dark:text-amber-300">
-                                          ★ {item.currentStar} P{item.currentPada}
+                                          ★ {item.currentStar} P{item.currentPada} {getTwoLetterLordCode(item.currentStarLord)}
                                         </strong>{' '}
                                         <span className="text-slate-600 dark:text-slate-300">
                                           · Ruled by <strong>{item.currentStarLord}</strong>
@@ -3125,7 +3297,7 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
                                     </span>
                                     <span className="font-semibold text-sky-800 dark:text-sky-300 shrink-0">
                                       ★ {canonicalStar || np.nakshatra_name || 'Natal'}{np.pada ? ` P${np.pada}` : ''}
-                                      {starLord ? ` (${starLord.split(' ')[0]})` : ''}
+                                      {starLord ? ` ${getTwoLetterLordCode(starLord)} (${starLord.split(' ')[0]})` : ''}
                                     </span>
                                   </div>
                                 );
@@ -3154,6 +3326,254 @@ export const MonthlyTransitView: React.FC<MonthlyTransitViewProps> = ({
             })
           )}
         </div>
+
+        {/* CLICKABLE MOON WAXING/WANING MONTHLY PROGRESSION PANEL */}
+        {showMoonScheduleModal && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-2 sm:inset-3 z-50 rounded-2xl bg-slate-50/98 dark:bg-slate-950/98 backdrop-blur-xl border border-slate-300 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden text-slate-900 dark:text-slate-100"
+          >
+            {/* Header */}
+            <div className="px-3.5 py-2.5 border-b border-slate-300/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 bg-slate-100/90 dark:bg-slate-900/90">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-1 rounded-lg border shadow-sm ${
+                    activeMoonPhase.phase === 'Waxing'
+                      ? 'bg-white text-slate-950 border-slate-300'
+                      : 'bg-zinc-950 text-white border-zinc-700'
+                  }`}
+                >
+                  <LunarPhaseGlyph phase={activeMoonPhase.phase} size={13} animated={true} />
+                  <span>Moon · {activeMoonPhase.phase}</span>
+                </span>
+                <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                  {MONTH_NAMES[selectedMonth]} {selectedYear} Schedule
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {dailyMoonMonthTimeline.currentEntry && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const curr = dailyMoonMonthTimeline.currentEntry!;
+                      handlePlanetClick(e, 'Moon', curr.signIndex, curr.signName, 'transit');
+                      setShowMoonScheduleModal(false);
+                    }}
+                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-purple-500/15 hover:bg-purple-500/25 text-purple-800 dark:text-purple-200 border border-purple-500/40 transition cursor-pointer"
+                    title="Highlight Moon's Drishti aspects on the chart"
+                  >
+                    Drishti
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowMoonScheduleModal(false)}
+                  className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white cursor-pointer"
+                  title="Close Moon schedule"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Current Chart Position Summary + Filter Tabs */}
+            <div className="px-3.5 py-2.5 border-b border-slate-300/60 dark:border-white/10 space-y-2 bg-white/50 dark:bg-slate-900/40">
+              {dailyMoonMonthTimeline.currentEntry && (() => {
+                const curr = dailyMoonMonthTimeline.currentEntry!;
+                const isWax = curr.phase === 'Waxing';
+                return (
+                  <div
+                    className={`rounded-xl px-3 py-2 border shadow-sm flex flex-wrap items-center justify-between gap-2 ${
+                      isWax
+                        ? 'bg-white text-slate-950 border-slate-300'
+                        : 'bg-zinc-950 text-white border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <LunarPhaseGlyph phase={curr.phase} size={16} animated={true} />
+                      <div>
+                        <div className="text-[11px] font-extrabold flex items-center gap-1.5 flex-wrap">
+                          <span>Right Now on Chart · {curr.dateLabel} ({curr.weekday})</span>
+                          {curr.isCustomOverride && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 font-extrabold">
+                              Custom
+                            </span>
+                          )}
+                        </div>
+                        <div className={`text-[10.5px] font-semibold mt-0.5 ${isWax ? 'text-slate-700' : 'text-zinc-300'}`}>
+                          {curr.paksha} ({curr.illuminationPct}%) · Lord: {curr.signLordship} ({curr.signLordCode})
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] font-extrabold font-mono tabular-nums">
+                        H{curr.houseNum} {curr.signName} ({curr.signTamil})
+                      </div>
+                      <div className={`text-[10.5px] font-bold ${isWax ? 'text-slate-800' : 'text-zinc-200'}`}>
+                        ★ {curr.nakshatraName} P{curr.pada} {curr.starLordCode}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* View Filter Tabs */}
+              <div className="flex items-center gap-1.5 text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() => setMoonScheduleFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                    moonScheduleFilter === 'all'
+                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  All Days ({dailyMoonMonthTimeline.entries.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMoonScheduleFilter('next')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                    moonScheduleFilter === 'next'
+                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  Next Coming ({dailyMoonMonthTimeline.nextDays.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMoonScheduleFilter('past')}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                    moonScheduleFilter === 'past'
+                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                      : 'glass-control text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  Past Previous ({dailyMoonMonthTimeline.pastDays.length})
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Schedule List */}
+            <div className="flex-1 overflow-y-auto p-3 space-y-3 text-[11px]">
+              {(moonScheduleFilter === 'all' || moonScheduleFilter === 'next') && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center justify-between">
+                    <span>Next Coming Days in {MONTH_NAMES[selectedMonth]}</span>
+                    <span className="font-mono">{dailyMoonMonthTimeline.nextDays.length} days</span>
+                  </div>
+                  {dailyMoonMonthTimeline.nextDays.length > 0 ? (
+                    <div className="space-y-1">
+                      {dailyMoonMonthTimeline.nextDays.map(entry => {
+                        const isWax = entry.phase === 'Waxing';
+                        return (
+                          <button
+                            key={`moon-next-${entry.day}`}
+                            type="button"
+                            onClick={() => setSelectedDay(entry.day)}
+                            className="w-full text-left rounded-lg px-2.5 py-1.5 glass-control hover:border-amber-400/70 transition flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                            title={`Jump chart to ${entry.dateLabel}, ${selectedYear}`}
+                          >
+                            <div className="flex items-center gap-2 min-w-[140px]">
+                              <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white w-[74px] shrink-0">
+                                {entry.dateLabel} · {entry.weekday}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 text-[9.5px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
+                                  isWax
+                                    ? 'bg-white text-slate-950 border-slate-300'
+                                    : 'bg-zinc-950 text-white border-zinc-700'
+                                }`}
+                              >
+                                <LunarPhaseGlyph phase={entry.phase} size={10} animated={false} />
+                                <span>{entry.phase}</span>
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2.5 flex-wrap text-[10.5px]">
+                              <span className="font-mono font-bold text-amber-800 dark:text-amber-300">
+                                H{entry.houseNum} {entry.signName}
+                              </span>
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                ★ {entry.nakshatraName} P{entry.pada} {entry.starLordCode}
+                              </span>
+                              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium">
+                                Lord: <strong>{entry.signLordship} ({entry.signLordCode})</strong>
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg px-3 py-2 bg-slate-900/5 dark:bg-white/5 text-slate-500 dark:text-slate-400 text-[10.5px]">
+                      End of {MONTH_NAMES[selectedMonth]} reached — switch to Next Month for later days.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(moonScheduleFilter === 'all' || moonScheduleFilter === 'past') && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-400 flex items-center justify-between">
+                    <span>Past Previous Days in {MONTH_NAMES[selectedMonth]}</span>
+                    <span className="font-mono">{dailyMoonMonthTimeline.pastDays.length} days</span>
+                  </div>
+                  {dailyMoonMonthTimeline.pastDays.length > 0 ? (
+                    <div className="space-y-1">
+                      {dailyMoonMonthTimeline.pastDays.map(entry => {
+                        const isWax = entry.phase === 'Waxing';
+                        return (
+                          <button
+                            key={`moon-past-${entry.day}`}
+                            type="button"
+                            onClick={() => setSelectedDay(entry.day)}
+                            className="w-full text-left rounded-lg px-2.5 py-1.5 glass-control hover:border-amber-400/70 transition flex flex-wrap items-center justify-between gap-2 cursor-pointer opacity-90 hover:opacity-100"
+                            title={`Jump chart to ${entry.dateLabel}, ${selectedYear}`}
+                          >
+                            <div className="flex items-center gap-2 min-w-[140px]">
+                              <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white w-[74px] shrink-0">
+                                {entry.dateLabel} · {entry.weekday}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 text-[9.5px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${
+                                  isWax
+                                    ? 'bg-white text-slate-950 border-slate-300'
+                                    : 'bg-zinc-950 text-white border-zinc-700'
+                                }`}
+                              >
+                                <LunarPhaseGlyph phase={entry.phase} size={10} animated={false} />
+                                <span>{entry.phase}</span>
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2.5 flex-wrap text-[10.5px]">
+                              <span className="font-mono font-bold text-amber-800 dark:text-amber-300">
+                                H{entry.houseNum} {entry.signName}
+                              </span>
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                ★ {entry.nakshatraName} P{entry.pada} {entry.starLordCode}
+                              </span>
+                              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium">
+                                Lord: <strong>{entry.signLordship} ({entry.signLordCode})</strong>
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg px-3 py-2 bg-slate-900/5 dark:bg-white/5 text-slate-500 dark:text-slate-400 text-[10.5px]">
+                      Day 1 of {MONTH_NAMES[selectedMonth]} selected — switch to Prev Month for earlier days.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
           </div>
         )}
       </div>

@@ -968,22 +968,6 @@ export default function App() {
                     <Landmark className="w-4 h-4" />
                   </button>
 
-                  {/* General Question Page Quick Jump Button (Icon Only) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('general_question');
-                      try {
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      } catch {}
-                    }}
-                    className="w-9 h-9 rounded-xl flex items-center justify-center bg-sky-600 hover:bg-sky-500 text-white shadow border-t border-sky-300/40 transition cursor-pointer shrink-0"
-                    title="Open Questioning (General & Contextual)"
-                    aria-label="Questioning"
-                  >
-                    <HelpCircle className="w-4 h-4" />
-                  </button>
-
                   {/* Download PDF Report Button (Icon Only) */}
                   <button
                     type="button"

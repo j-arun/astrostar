@@ -29,7 +29,8 @@ import {
   Moon,
   Heart,
   Briefcase,
-  Landmark
+  Landmark,
+  HelpCircle
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -97,8 +98,9 @@ import {
   saveProfileAssetFollowUp,
   saveProfileAssetReport
 } from './services/assetCapabilityService';
-import { ChartGeneralQuestionSection } from './components/ChartGeneralQuestionSection';
+import { GeneralQuestionPage } from './components/GeneralQuestionPage';
 import {
+  deleteAllProfileGeneralQuestions,
   deleteProfileGeneralQuestion,
   loadCachedGeneralQuestionsMap,
   loadProfileGeneralQuestions,
@@ -141,10 +143,10 @@ const SOUTH_INDIAN_CELLS: ChartCellDef[] = [
 
 export default function App() {
   // === [ADDON: NATAL_V1_START] (Added 'natal_v1' to activeTab union) ===
-  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'report' | 'manifestation' | 'api' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'general_question' | 'report' | 'manifestation' | 'api' | 'settings'>(() => {
     try {
       const saved = typeof window !== 'undefined' ? sessionStorage.getItem('astro_active_tab_v1') : null;
-      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'report' || saved === 'manifestation' || saved === 'api' || saved === 'settings') {
+      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'general_question' || saved === 'report' || saved === 'manifestation' || saved === 'api' || saved === 'settings') {
         return saved;
       }
     } catch {}
@@ -210,7 +212,6 @@ export default function App() {
   const [expandRomanceCompatibility, setExpandRomanceCompatibility] = useState<boolean>(true);
   const [expandCareerIntelligence, setExpandCareerIntelligence] = useState<boolean>(true);
   const [expandAssetCapability, setExpandAssetCapability] = useState<boolean>(true);
-  const [expandGeneralQuestions, setExpandGeneralQuestions] = useState<boolean>(true);
 
   // Per-person Complete Life History LLM reports (Gemini & Fable stored separately & persisted per profile)
   const [lifeHistoryReportsByPerson, setLifeHistoryReportsByPerson] = useState<
@@ -716,6 +717,7 @@ export default function App() {
               // === [ADDON: NATAL_V1_START] ===
               { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },
               // === [ADDON: NATAL_V1_END] ===
+              { id: 'general_question', label: 'General Question', icon: HelpCircle },
               { id: 'report', label: 'Prediction Studio', icon: FileText },
               { id: 'manifestation', label: 'Event Manifestation Studio', icon: Sparkles },
               { id: 'api', label: 'Query Studio', icon: Server },
@@ -967,22 +969,20 @@ export default function App() {
                     <Landmark className="w-4 h-4" />
                   </button>
 
-                  {/* General Question 2-Stage Mesh Quick Jump Button (Icon Only) */}
+                  {/* General Question Page Quick Jump Button (Icon Only) */}
                   <button
                     type="button"
                     onClick={() => {
-                      setExpandGeneralQuestions(true);
-                      setTimeout(() => {
-                        document
-                          .getElementById('general-question-section')
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }, 80);
+                      setActiveTab('general_question');
+                      try {
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      } catch {}
                     }}
                     className="w-9 h-9 rounded-xl flex items-center justify-center bg-sky-600 hover:bg-sky-500 text-white shadow border-t border-sky-300/40 transition cursor-pointer shrink-0"
-                    title="Ask General Question (Blind Blueprint → Real-Sky Mesh)"
-                    aria-label="Ask General Question"
+                    title="Open General Question Studio (Blind Blueprint → Real-Sky Validation)"
+                    aria-label="General Question"
                   >
-                    <Compass className="w-4 h-4" />
+                    <HelpCircle className="w-4 h-4" />
                   </button>
 
                   {/* Download PDF Report Button (Icon Only) */}
@@ -1690,36 +1690,43 @@ export default function App() {
             });
           }}
         />
-
-        {/* SECTION 9: Ask General Question (2-Stage Blind Blueprint -> Real-Sky Mesh) */}
-        <ChartGeneralQuestionSection
-          personId={activePersonId}
-          profile={activeProfile}
-          symbolicLabel={activeSymbolicLabel}
-          placements={activeRecord.placements || sampleNatalPlacements}
-          enrichment={(activeRecord as any).enrichment}
-          expanded={expandGeneralQuestions}
-          onToggleExpand={() => setExpandGeneralQuestions(!expandGeneralQuestions)}
-          questions={activeGeneralQuestions}
-          isLoadingQuestions={loadingGeneralQuestionsPersonId === activePersonId}
-          defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
-          onSaveQuestion={async item => {
-            const savedList = await saveProfileGeneralQuestion(activePersonId, item);
-            setGeneralQuestionsByPerson(prev => ({
-              ...prev,
-              [activePersonId]: savedList
-            }));
-          }}
-          onDeleteQuestion={async questionId => {
-            const updatedList = await deleteProfileGeneralQuestion(activePersonId, questionId);
-            setGeneralQuestionsByPerson(prev => ({
-              ...prev,
-              [activePersonId]: updatedList
-            }));
-          }}
-        />
       </div>
     )}
+
+        {/* TAB: GENERAL QUESTION (DEDICATED 2-STAGE BLIND BLUEPRINT -> REAL-SKY VALIDATION PAGE) */}
+        {activeTab === 'general_question' && (
+          <GeneralQuestionPage
+            personId={activePersonId}
+            profile={activeProfile}
+            symbolicLabel={activeSymbolicLabel}
+            placements={activeRecord.placements || sampleNatalPlacements}
+            enrichment={(activeRecord as any).enrichment}
+            questions={activeGeneralQuestions}
+            isLoadingQuestions={loadingGeneralQuestionsPersonId === activePersonId}
+            defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
+            onSaveQuestion={async item => {
+              const savedList = await saveProfileGeneralQuestion(activePersonId, item);
+              setGeneralQuestionsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: savedList
+              }));
+            }}
+            onDeleteQuestion={async questionId => {
+              const updatedList = await deleteProfileGeneralQuestion(activePersonId, questionId);
+              setGeneralQuestionsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: updatedList
+              }));
+            }}
+            onDeleteAllQuestions={async () => {
+              const updatedList = await deleteAllProfileGeneralQuestions(activePersonId);
+              setGeneralQuestionsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: updatedList
+              }));
+            }}
+          />
+        )}
 
         {/* TAB 2: MONTHLY VIEW (D1 DUAL-LAYER TRANSIT & RAYCASTER MATRIX) */}
         {activeTab === 'monthly' && (

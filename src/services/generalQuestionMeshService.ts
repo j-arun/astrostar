@@ -138,8 +138,16 @@ function writeCachedGeneralQuestions(personId: string, items: SavedGeneralQuesti
   try {
     if (typeof window === 'undefined') return;
     const all = loadCachedGeneralQuestionsMap();
-    all[personId] = items;
-    localStorage.setItem(GENERAL_Q_STORAGE_KEY, JSON.stringify(all));
+    if (items.length === 0) {
+      delete all[personId];
+    } else {
+      all[personId] = items;
+    }
+    if (Object.keys(all).length === 0) {
+      localStorage.removeItem(GENERAL_Q_STORAGE_KEY);
+    } else {
+      localStorage.setItem(GENERAL_Q_STORAGE_KEY, JSON.stringify(all));
+    }
   } catch {}
 }
 
@@ -213,6 +221,17 @@ export async function deleteProfileGeneralQuestion(
     }
   } catch {}
   return optimistic;
+}
+
+export async function deleteAllProfileGeneralQuestions(personId: string): Promise<SavedGeneralQuestionItem[]> {
+  writeCachedGeneralQuestions(personId, []);
+  try {
+    await fetch(
+      `/api/general-questions?person_id=${encodeURIComponent(personId)}&all=1`,
+      { method: 'DELETE' }
+    );
+  } catch {}
+  return [];
 }
 
 /**

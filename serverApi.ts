@@ -5367,6 +5367,12 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
         const nextReports = parsed?.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {};
         delete nextReports[providerId];
+        if (Object.keys(nextReports).length === 0) {
+          fs.unlinkSync(filePath);
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedProviderId: providerId, reports: {}, updatedAt: null, filePath: relPath }));
+          return;
+        }
         const nowIso = new Date().toISOString();
         fs.writeFileSync(filePath, JSON.stringify({ personId: code, reports: nextReports, updatedAt: nowIso }, null, 2), 'utf-8');
         res.statusCode = 200;
@@ -5483,8 +5489,9 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     if (req.method === 'DELETE') {
       try {
         const code = sanitizePersonCode(reqUrl.searchParams.get('person_id') || '');
+        const deleteAll = reqUrl.searchParams.get('all') === '1' || reqUrl.searchParams.get('all') === 'true';
         const questionId = String(reqUrl.searchParams.get('question_id') || '').trim();
-        if (!code || !questionId) {
+        if (!code || (!deleteAll && !questionId)) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing person_id or question_id.' }));
           return;
@@ -5496,10 +5503,22 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           res.end(JSON.stringify({ success: true, personId: code, questions: [], updatedAt: null, filePath: relPath }));
           return;
         }
+        if (deleteAll) {
+          fs.unlinkSync(filePath);
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedAll: true, questions: [], updatedAt: null, filePath: relPath }));
+          return;
+        }
         const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
         const nextQuestions = (Array.isArray(parsed?.questions) ? parsed.questions : []).filter(
           (q: any) => q?.id !== questionId
         );
+        if (nextQuestions.length === 0) {
+          fs.unlinkSync(filePath);
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedQuestionId: questionId, questions: [], updatedAt: null, filePath: relPath }));
+          return;
+        }
         const nowIso = new Date().toISOString();
         fs.writeFileSync(filePath, JSON.stringify({ personId: code, questions: nextQuestions, updatedAt: nowIso }, null, 2), 'utf-8');
         res.statusCode = 200;

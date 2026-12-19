@@ -138,8 +138,16 @@ function writeCachedAssetEntry(personId: string, reports: AssetReportsBySlot): v
   try {
     if (typeof window === 'undefined') return;
     const all = loadCachedAssetReportsMap();
-    all[personId] = reports;
-    localStorage.setItem(ASSET_STORAGE_KEY, JSON.stringify(all));
+    if (Object.keys(reports).length === 0) {
+      delete all[personId];
+    } else {
+      all[personId] = reports;
+    }
+    if (Object.keys(all).length === 0) {
+      localStorage.removeItem(ASSET_STORAGE_KEY);
+    } else {
+      localStorage.setItem(ASSET_STORAGE_KEY, JSON.stringify(all));
+    }
   } catch {}
 }
 

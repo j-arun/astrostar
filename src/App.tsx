@@ -979,7 +979,7 @@ export default function App() {
                       } catch {}
                     }}
                     className="w-9 h-9 rounded-xl flex items-center justify-center bg-sky-600 hover:bg-sky-500 text-white shadow border-t border-sky-300/40 transition cursor-pointer shrink-0"
-                    title="Open General Question Studio (Blind Blueprint → Real-Sky Validation)"
+                    title="Open General Question (Natal Promise & Delivery Capability)"
                     aria-label="General Question"
                   >
                     <HelpCircle className="w-4 h-4" />

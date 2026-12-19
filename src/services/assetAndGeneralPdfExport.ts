@@ -133,7 +133,7 @@ export function downloadGeneralQuestionPdf(params: {
   renderBanner(
     writer,
     `General Question Mesh Report - ${displayName}`,
-    `${systemLabel} | ${providerLabel} | Stage 1 Blind Blueprint + Stage 2 Real-Sky Audits`,
+    `${systemLabel} | ${providerLabel} | Natal Promise & Delivery Capability Report`,
     new Date().toISOString().slice(0, 10)
   );
 
@@ -146,12 +146,12 @@ export function downloadGeneralQuestionPdf(params: {
   );
 
   if (slot?.success) {
-    writer.renderSectionHeading('Stage 1 - Blind Blueprint (Zero Transit Data)');
+    writer.renderSectionHeading('Stage 1 - Natal Promise (Zero Transit Data)');
     writer.renderMarkdown(slot.displayMarkdown || slot.answerMarkdown, COLORS.amber700);
 
     const validations = Object.values(slot.validationsByWindowId || {});
     if (validations.length > 0) {
-      writer.renderSectionHeading(`Stage 2 - Real-Sky Validation Audits (${validations.length})`);
+      writer.renderSectionHeading(`Stage 2 - Delivery Capability Audits (${validations.length})`);
       for (const v of validations) {
         const deltaStr =
           v.adjustedPct !== null

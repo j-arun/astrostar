@@ -5211,6 +5211,310 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
   });
 
+  // ---------------------------------------------------------------------------
+  // ASSET CAPABILITY PROFILE PERSISTENCE (/api/asset-capability -> /data/asset_capability/<ID>.json)
+  // ---------------------------------------------------------------------------
+  app.use('/api/asset-capability', async (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const dirPath = path.resolve(rootDir, 'data', 'asset_capability');
+    const sanitizePersonCode = (raw: unknown): string =>
+      String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+    const allowedSlots = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
+
+    if (req.method === 'GET') {
+      try {
+        const code = sanitizePersonCode(reqUrl.searchParams.get('person_id') || '');
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/asset_capability/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, reports: {}, updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          reports: parsed?.reports && typeof parsed.reports === 'object' ? parsed.reports : {},
+          updatedAt: parsed?.updatedAt || null,
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to read asset capability report.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST') {
+      try {
+        const bodyText = await readRequestBody(req);
+        const payload = JSON.parse(bodyText || '{}');
+        const code = sanitizePersonCode(payload.person_id);
+        const providerId = String(payload.provider_id || '');
+        const action = String(payload.action || 'save_report');
+
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!allowedSlots.has(providerId)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id.' }));
+          return;
+        }
+        if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/asset_capability/${code}.json`;
+
+        let existing: any = { personId: code, reports: {} };
+        if (fs.existsSync(filePath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+            if (parsed && typeof parsed === 'object') {
+              existing = { personId: code, reports: parsed.reports && typeof parsed.reports === 'object' ? parsed.reports : {} };
+            }
+          } catch {}
+        }
+
+        const nowIso = new Date().toISOString();
+        if (action === 'append_follow_up') {
+          const followUp = payload.follow_up;
+          if (!followUp || typeof followUp !== 'object' || !String(followUp.question || '').trim()) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: 'Missing follow_up payload.' }));
+            return;
+          }
+          if (!existing.reports[providerId]?.success) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: 'Base report must be generated before follow-ups.' }));
+            return;
+          }
+          const currentFollowUps = Array.isArray(existing.reports[providerId].followUps)
+            ? existing.reports[providerId].followUps
+            : [];
+          existing.reports[providerId] = {
+            ...existing.reports[providerId],
+            followUps: [...currentFollowUps, { ...followUp, createdAt: followUp.createdAt || nowIso }]
+          };
+        } else {
+          const report = payload.report;
+          if (!report || typeof report !== 'object') {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ success: false, error: 'Missing report payload.' }));
+            return;
+          }
+          const prevFollowUps = Array.isArray(existing.reports[providerId]?.followUps)
+            ? existing.reports[providerId].followUps
+            : [];
+          existing.reports[providerId] = {
+            ...report,
+            savedAt: report.savedAt || nowIso,
+            followUps: Array.isArray(report.followUps) ? report.followUps : prevFollowUps
+          };
+        }
+        existing.updatedAt = nowIso;
+        fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          reports: existing.reports,
+          updatedAt: nowIso,
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to persist asset capability report.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      try {
+        const code = sanitizePersonCode(reqUrl.searchParams.get('person_id') || '');
+        const providerId = String(reqUrl.searchParams.get('provider_id') || '');
+        if (!code || !allowedSlots.has(providerId)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id or provider_id.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/asset_capability/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, reports: {}, updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        const nextReports = parsed?.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {};
+        delete nextReports[providerId];
+        const nowIso = new Date().toISOString();
+        fs.writeFileSync(filePath, JSON.stringify({ personId: code, reports: nextReports, updatedAt: nowIso }, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({ success: true, personId: code, deletedProviderId: providerId, reports: nextReports, updatedAt: nowIso, filePath: relPath }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete asset capability report.' }));
+      }
+      return;
+    }
+
+    res.statusCode = 405;
+    res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
+  });
+
+  // ---------------------------------------------------------------------------
+  // GENERAL QUESTION 2-STAGE BLIND BLUEPRINT + REAL-SKY MESH (/api/general-questions)
+  // ---------------------------------------------------------------------------
+  app.use('/api/general-questions', async (req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const dirPath = path.resolve(rootDir, 'data', 'general_questions');
+    const sanitizePersonCode = (raw: unknown): string =>
+      String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+
+    if (req.method === 'GET') {
+      try {
+        const code = sanitizePersonCode(reqUrl.searchParams.get('person_id') || '');
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/general_questions/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, questions: [], updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          questions: Array.isArray(parsed?.questions) ? parsed.questions : [],
+          updatedAt: parsed?.updatedAt || null,
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to read general questions.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST') {
+      try {
+        const bodyText = await readRequestBody(req);
+        const payload = JSON.parse(bodyText || '{}');
+        const code = sanitizePersonCode(payload.person_id);
+        const questionItem = payload.question_item;
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!questionItem || typeof questionItem !== 'object' || !String(questionItem.id || '').trim()) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing question_item payload.' }));
+          return;
+        }
+        if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/general_questions/${code}.json`;
+
+        let questions: any[] = [];
+        if (fs.existsSync(filePath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+            if (Array.isArray(parsed?.questions)) questions = parsed.questions;
+          } catch {}
+        }
+
+        const nowIso = new Date().toISOString();
+        const idx = questions.findIndex(q => q?.id === questionItem.id);
+        const updatedEntry = { ...questionItem, updatedAt: nowIso };
+        if (idx >= 0) {
+          questions[idx] = updatedEntry;
+        } else {
+          questions = [updatedEntry, ...questions];
+        }
+
+        fs.writeFileSync(filePath, JSON.stringify({ personId: code, questions, updatedAt: nowIso }, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({ success: true, personId: code, questions, updatedAt: nowIso, filePath: relPath }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to save general question.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      try {
+        const code = sanitizePersonCode(reqUrl.searchParams.get('person_id') || '');
+        const questionId = String(reqUrl.searchParams.get('question_id') || '').trim();
+        if (!code || !questionId) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing person_id or question_id.' }));
+          return;
+        }
+        const filePath = path.resolve(dirPath, `${code}.json`);
+        const relPath = `data/general_questions/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, questions: [], updatedAt: null, filePath: relPath }));
+          return;
+        }
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        const nextQuestions = (Array.isArray(parsed?.questions) ? parsed.questions : []).filter(
+          (q: any) => q?.id !== questionId
+        );
+        const nowIso = new Date().toISOString();
+        fs.writeFileSync(filePath, JSON.stringify({ personId: code, questions: nextQuestions, updatedAt: nowIso }, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({ success: true, personId: code, deletedQuestionId: questionId, questions: nextQuestions, updatedAt: nowIso, filePath: relPath }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete general question.' }));
+      }
+      return;
+    }
+
+    res.statusCode = 405;
+    res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
+  });
+
   // === [ADDON: NATAL_V1_START] (Revertible isolated mount — remove block to disable /api/natal/v1) ===
   app.use('/api/natal/v1', async (req: Request, res: Response, next: NextFunction) => {
     try {

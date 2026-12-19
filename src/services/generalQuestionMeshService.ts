@@ -1,0 +1,682 @@
+import { DashaIntervalItem } from '../data/apiService';
+import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
+import { getGrahaTransitPosition } from '../data/transitEphemeris';
+import { CALIBRATED_ASHTAKAVARGA_001ME, SHADBALA_STRENGTHS_001ME, isChartSignature001ME } from '../data/vargaAndStrengthData';
+import {
+  evaluateLifetimeNatalWindows,
+  evaluateNatalDashaPromise,
+  LifetimeNatalEvaluation,
+  NatalDashaPromiseEvaluation,
+  NatalMdOption,
+  NatalPersonProfileInput,
+  NatalPlacementRow,
+  NatalV1EnrichmentInput
+} from './natalDashaPromiseEngine';
+import {
+  NatalDashaAiSynthesisResult,
+  runNatalDashaAISynthesis
+} from './natalDashaPromptBuilder';
+import {
+  buildKpChartModel,
+  buildKpChronologicalDbaSections,
+  formatKpModelBlocks,
+  getKpConfidenceAndMissingRulesBlock,
+  KpChartModel
+} from './kpAstrologyEngine';
+
+export type GeneralQuestionProviderId = 'gemini_pro' | 'claude_fable';
+export type GeneralQuestionSystemId = 'parashara_jaimini' | 'kp_system';
+export type GeneralQuestionSlotId = 'gemini_pro' | 'claude_fable' | 'kp_gemini_pro' | 'kp_claude_fable';
+
+export function resolveGeneralQuestionSlot(
+  systemId: GeneralQuestionSystemId,
+  providerId: GeneralQuestionProviderId
+): GeneralQuestionSlotId {
+  if (systemId === 'kp_system') {
+    return providerId === 'claude_fable' ? 'kp_claude_fable' : 'kp_gemini_pro';
+  }
+  return providerId;
+}
+
+export interface Stage1BlueprintWindow {
+  id: string;
+  rank: number;
+  mdLord: string;
+  adLord: string;
+  startDate: string;
+  endDate: string;
+  idealPct: number;
+  headline: string;
+  recipeSummary: string;
+  requiredSlowPlanets: string;
+  retroVsDirectNote: string;
+  starLordCondition: string;
+  fastTriggers: string;
+  dealBreaker: string;
+}
+
+export interface Stage2WindowValidation {
+  windowId: string;
+  mdLord: string;
+  adLord: string;
+  startDate: string;
+  endDate: string;
+  idealPct: number;
+  adjustedPct: number | null;
+  verdict: string;
+  peakSubWindow: string;
+  answerMarkdown: string;
+  realSkySummaryText: string;
+  modelUsed: string;
+  executionTimeMs: number;
+  validatedAt: string;
+  promptUsed?: string;
+  systemInstructionUsed?: string;
+  tokenTelemetry?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+}
+
+export interface GeneralQuestionSlotResult extends NatalDashaAiSynthesisResult {
+  savedAt?: string;
+  promptUsed?: string;
+  systemInstructionUsed?: string;
+  zeroTransitsVerified: boolean;
+  displayMarkdown: string;
+  parsedWindows: Stage1BlueprintWindow[];
+  validationsByWindowId: Record<string, Stage2WindowValidation>;
+}
+
+export interface SavedGeneralQuestionItem {
+  id: string;
+  question: string;
+  createdAt: string;
+  updatedAt: string;
+  slots: Partial<Record<GeneralQuestionSlotId, GeneralQuestionSlotResult>>;
+}
+
+export interface GeneralQuestionComputedContext {
+  personId: string;
+  systemId: GeneralQuestionSystemId;
+  question: string;
+  profile: NatalPersonProfileInput;
+  placements: NatalPlacement[];
+  dashaTree: NatalMdOption[];
+  evaluation: NatalDashaPromiseEvaluation;
+  lifetimeEval: LifetimeNatalEvaluation;
+  kpModel: KpChartModel;
+  prompt: string;
+  systemInstruction: string;
+  zeroTransitsVerified: boolean;
+  approxTokens: number;
+}
+
+const GENERAL_Q_STORAGE_KEY = 'astro_general_questions_v1';
+
+export function formatGeneralPromptForCopy(systemInstruction: string, prompt: string): string {
+  const sys = (systemInstruction || '').trim();
+  const usr = (prompt || '').trim();
+  if (!sys) return usr;
+  return `[SYSTEM INSTRUCTION]\n${sys}\n\n[USER PROMPT]\n${usr}`;
+}
+
+export function loadCachedGeneralQuestionsMap(): Record<string, SavedGeneralQuestionItem[]> {
+  try {
+    if (typeof window === 'undefined') return {};
+    const raw = localStorage.getItem(GENERAL_Q_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedGeneralQuestions(personId: string, items: SavedGeneralQuestionItem[]): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const all = loadCachedGeneralQuestionsMap();
+    all[personId] = items;
+    localStorage.setItem(GENERAL_Q_STORAGE_KEY, JSON.stringify(all));
+  } catch {}
+}
+
+export async function loadProfileGeneralQuestions(personId: string): Promise<SavedGeneralQuestionItem[]> {
+  const cached = loadCachedGeneralQuestionsMap()[personId] || [];
+  try {
+    const res = await fetch(`/api/general-questions?person_id=${encodeURIComponent(personId)}`);
+    if (res.ok) {
+      const data = await res.json();
+      const serverList: SavedGeneralQuestionItem[] = Array.isArray(data?.questions) ? data.questions : [];
+      const resolved =
+        data?.updatedAt !== null && data?.updatedAt !== undefined
+          ? serverList
+          : serverList.length > 0
+          ? serverList
+          : cached;
+      writeCachedGeneralQuestions(personId, resolved);
+      return resolved;
+    }
+  } catch {}
+  return cached;
+}
+
+export async function saveProfileGeneralQuestion(
+  personId: string,
+  item: SavedGeneralQuestionItem
+): Promise<SavedGeneralQuestionItem[]> {
+  const cached = loadCachedGeneralQuestionsMap()[personId] || [];
+  const idx = cached.findIndex(q => q.id === item.id);
+  const optimistic = idx >= 0
+    ? cached.map((q, i) => (i === idx ? item : q))
+    : [item, ...cached];
+  writeCachedGeneralQuestions(personId, optimistic);
+
+  try {
+    const res = await fetch('/api/general-questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ person_id: personId, question_item: item })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.questions)) {
+        writeCachedGeneralQuestions(personId, data.questions);
+        return data.questions;
+      }
+    }
+  } catch {}
+  return optimistic;
+}
+
+export async function deleteProfileGeneralQuestion(
+  personId: string,
+  questionId: string
+): Promise<SavedGeneralQuestionItem[]> {
+  const cached = loadCachedGeneralQuestionsMap()[personId] || [];
+  const optimistic = cached.filter(q => q.id !== questionId);
+  writeCachedGeneralQuestions(personId, optimistic);
+
+  try {
+    const res = await fetch(
+      `/api/general-questions?person_id=${encodeURIComponent(personId)}&question_id=${encodeURIComponent(questionId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.questions)) {
+        writeCachedGeneralQuestions(personId, data.questions);
+        return data.questions;
+      }
+    }
+  } catch {}
+  return optimistic;
+}
+
+/**
+ * Extracts the structured candidate windows block from Stage 1 LLM output
+ * while stripping the raw JSON fence from the editorial display Markdown.
+ */
+export function parseStage1WindowsFromMarkdown(rawMarkdown: string): {
+  displayMarkdown: string;
+  parsedWindows: Stage1BlueprintWindow[];
+} {
+  let clean = (rawMarkdown || '').trim();
+  let parsedWindows: Stage1BlueprintWindow[] = [];
+
+  const jsonBlockRegex = /```(?:json|windows_json)\s*\n([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null = null;
+  let lastMatchFull = '';
+  let lastMatchJson = '';
+
+  while ((match = jsonBlockRegex.exec(clean)) !== null) {
+    const body = (match[1] || '').trim();
+    if (body.includes('"mdLord"') || body.includes('"startDate"') || body.includes('"idealPct"')) {
+      lastMatchFull = match[0];
+      lastMatchJson = body;
+    }
+  }
+
+  if (lastMatchJson) {
+    try {
+      const rawParsed = JSON.parse(lastMatchJson);
+      const arr = Array.isArray(rawParsed)
+        ? rawParsed
+        : Array.isArray(rawParsed?.windows)
+        ? rawParsed.windows
+        : [];
+      parsedWindows = arr
+        .slice(0, 6)
+        .map((w: any, i: number): Stage1BlueprintWindow => ({
+          id: String(w.id || `w-${i + 1}-${String(w.mdLord || '').toLowerCase()}-${String(w.adLord || '').toLowerCase()}`).replace(/[^a-zA-Z0-9_-]/g, ''),
+          rank: Number(w.rank) || i + 1,
+          mdLord: String(w.mdLord || '').trim() || 'Unknown',
+          adLord: String(w.adLord || '').trim() || 'Unknown',
+          startDate: String(w.startDate || '').slice(0, 10),
+          endDate: String(w.endDate || '').slice(0, 10),
+          idealPct: Math.min(100, Math.max(0, Number(w.idealPct) || 75)),
+          headline: String(w.headline || `${w.mdLord} – ${w.adLord} Trigger Window`).trim(),
+          recipeSummary: String(w.recipeSummary || '').trim(),
+          requiredSlowPlanets: String(w.requiredSlowPlanets || '').trim(),
+          retroVsDirectNote: String(w.retroVsDirectNote || '').trim(),
+          starLordCondition: String(w.starLordCondition || '').trim(),
+          fastTriggers: String(w.fastTriggers || '').trim(),
+          dealBreaker: String(w.dealBreaker || '').trim()
+        }))
+        .filter((w: Stage1BlueprintWindow) => /^\d{4}-\d{2}-\d{2}$/.test(w.startDate) && /^\d{4}-\d{2}-\d{2}$/.test(w.endDate));
+
+      if (parsedWindows.length > 0 && lastMatchFull) {
+        clean = clean.replace(lastMatchFull, '').replace(/\n*###?\s*(?:Machine|Structured|JSON)[\s\S]*$/i, '').trim();
+      }
+    } catch {
+      // Fallback below if LLM emitted slightly malformed JSON
+    }
+  }
+
+  return { displayMarkdown: clean, parsedWindows };
+}
+
+/**
+ * Extracts adjustedPct, verdict, and peakSubWindow from Stage 2 Real-Sky Validation response.
+ */
+function parseStage2SummaryFromMarkdown(rawMarkdown: string): {
+  displayMarkdown: string;
+  adjustedPct: number | null;
+  verdict: string;
+  peakSubWindow: string;
+} {
+  let clean = (rawMarkdown || '').trim();
+  let adjustedPct: number | null = null;
+  let verdict = 'Validated';
+  let peakSubWindow = '';
+
+  const blockRegex = /```(?:json|validation_json)\s*\n([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null = null;
+  let foundBlock = '';
+  let foundJson = '';
+  while ((match = blockRegex.exec(clean)) !== null) {
+    const body = (match[1] || '').trim();
+    if (body.includes('"adjustedPct"') || body.includes('"verdict"')) {
+      foundBlock = match[0];
+      foundJson = body;
+    }
+  }
+
+  if (foundJson) {
+    try {
+      const obj = JSON.parse(foundJson);
+      if (typeof obj.adjustedPct === 'number' && Number.isFinite(obj.adjustedPct)) {
+        adjustedPct = Math.min(100, Math.max(0, Math.round(obj.adjustedPct)));
+      }
+      if (obj.verdict) verdict = String(obj.verdict).trim();
+      if (obj.peakSubWindow) peakSubWindow = String(obj.peakSubWindow).trim();
+      clean = clean.replace(foundBlock, '').trim();
+    } catch {}
+  }
+
+  if (adjustedPct === null) {
+    const pctMatch = clean.match(/Adjusted(?:\s+Reality)?\s*(?:Score|Probability|%)[:\s*]+(\d{1,3})\s*%/i);
+    if (pctMatch) {
+      adjustedPct = Math.min(100, Math.max(0, parseInt(pctMatch[1], 10)));
+    }
+  }
+
+  return { displayMarkdown: clean, adjustedPct, verdict, peakSubWindow };
+}
+
+/**
+ * STAGE 1: Build a STRICTLY TRANSIT-FREE (Zero Ephemeris / Zero Gochara) Blueprint Prompt.
+ * Orders nearest active/upcoming windows with highest possibility FIRST (max 6).
+ * Explicitly demands Direct vs. Retrograde vs. Adisara permutations + Nakshatra/Star-Lord rules.
+ */
+export function buildGeneralQuestionStage1Context(params: {
+  personId: string;
+  systemId: GeneralQuestionSystemId;
+  question: string;
+  profile: Partial<PersonMaster> & { person_id: string };
+  placements: NatalPlacement[];
+  apiIntervals?: DashaIntervalItem[];
+  enrichment?: NatalV1EnrichmentInput;
+}): GeneralQuestionComputedContext {
+  const { personId, systemId, question, profile, placements, apiIntervals, enrichment } = params;
+  const cleanQuestion = question.trim();
+
+  const { dashaTree, evaluation } = evaluateNatalDashaPromise({
+    personId,
+    profile: profile as NatalPersonProfileInput,
+    placements: placements as NatalPlacementRow[],
+    apiIntervals,
+    enrichment
+  });
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const lifetimeEval = evaluateLifetimeNatalWindows(evaluation, dashaTree, todayIso);
+  const rawPlacements = placements as NatalPlacementRow[];
+  const lagnaIdx = evaluation.lagnaIdx;
+  const moonIdx = evaluation.moonIdx;
+  const is001 = personId === '001ME' || isChartSignature001ME(lagnaIdx, moonIdx, rawPlacements);
+
+  const kpModel = buildKpChartModel(evaluation, rawPlacements, {
+    kpSnapshot: enrichment?.kpSnapshot,
+    profile: profile as any
+  });
+
+  // Collect ACTIVE & UPCOMING Dasha-Bhukti windows ordered chronologically (nearest first)
+  // Cap at next ~32 AD windows (~30–40 years) so LLM clearly sees nearest-to-future timeline
+  const upcomingAds = lifetimeEval.chronologicalAds
+    .filter(ad => ad.endDate >= todayIso)
+    .slice(0, 32);
+
+  const upcomingSpineLines = upcomingAds.map(ad => {
+    const tag = ad.startDate <= todayIso ? 'ACTIVE' : 'UPCOMING';
+    return `- [${tag}] ${ad.mdLord} MD > ${ad.adLord} AD (${ad.startDate} to ${ad.endDate}) | ${ad.sambandhaLabel} | Car:${ad.careerScore}% Fin:${ad.financeScore}% Mar:${ad.marriageScore}% House:${ad.houseScore}% Risk:${ad.watchOutScore}%`;
+  });
+
+  const d1Lines = Object.values(evaluation.planetsD1).map(p => {
+    const flags: string[] = [];
+    if (p.isRetro) flags.push('R');
+    if (p.dignity) flags.push(p.dignity);
+    if (p.hasNeechaBhanga) flags.push('NB');
+    if (p.isCombust) flags.push('Comb');
+    return `${p.planet} | ${p.signName} | L${p.hLagna}/M${p.hMoon} | ${p.degStr} | ${p.nakshatra} P${p.pada}${flags.length ? ` | ${flags.join(',')}` : ''}`;
+  });
+
+  const vargaSummaries = ['D2', 'D4', 'D7', 'D9', 'D10', 'D11', 'D12', 'D30']
+    .map(k => {
+      const v = evaluation.vargas[k];
+      if (!v) return null;
+      const occ = (v.houses || [])
+        .filter(h => Array.isArray(h.planets) && h.planets.length > 0)
+        .map(h => `H${h.house}(${h.sign}):${h.planets.join(',')}`)
+        .join(' | ');
+      return `${k} (Lagna ${v.lagnaSign}): ${occ || 'Empty'}`;
+    })
+    .filter(Boolean) as string[];
+
+  const savMap = is001 ? CALIBRATED_ASHTAKAVARGA_001ME?.savTotalPoints : evaluation.ashtakavarga?.savTotalPoints;
+  const savLine = savMap
+    ? Object.entries(savMap)
+        .map(([idx, pts]) => `S${idx}:${pts}`)
+        .join(' | ')
+    : '';
+
+  const shadbalaRows = is001 && SHADBALA_STRENGTHS_001ME
+    ? Object.entries(SHADBALA_STRENGTHS_001ME).map(([pl, val]: [string, any]) => `${pl}:${val.rupas ?? val.totalRupas ?? val}`)
+    : (evaluation.shadbalaEntries || []).map(s => `${s.planet}:${s.total} (${s.ratio},${s.status})`);
+
+  const stage1OutputLaw = [
+    'STAGE 1 BLIND-BLUEPRINT LAW (ZERO REAL TRANSIT DATA PROVIDED):',
+    'You are intentionally NOT given live ephemeris/transit sky data in Stage 1.',
+    'Think like a master classical astrologer from first principles:',
+    '1. First, deliver a crisp, honest **Natal Promise Gate** answering the question (Strong / Conditional / Delayed / Weak + exact structural proof).',
+    '2. Select **up to 6 (maximum 6) candidate Dasha-Bhukti (MD > AD) windows** from the ACTIVE/UPCOMING spine, **STRICTLY ordered with the NEAREST HIGHEST-POSSIBILITY windows FIRST**.',
+    '3. For EACH of the up to 6 windows, construct the complete **Conditional Transit "Mesh" Permutation & Combination Recipe** — explicitly explaining:',
+    '   - **Ideal Guru (Jupiter) + Shani (Saturn) Double-Transit**: exact signs/houses/aspects required.',
+    '   - **Rahu / Ketu nodal trigger** houses & roles (accelerator vs complication).',
+    '   - **Motion Permutations (CRITICAL)**: Clearly contrast **Direct (Normal) motion vs. Retrograde (Vakra) motion vs. Adisara (fast)** — e.g., what changes if Jupiter/Saturn/Mars is Retrograde vs Direct inside this window (does Retrograde amplify, revisit/delay, unlock, or weaken the result?).',
+    '   - **Nakshatra / Star-Lord & Sub-Lord Condition**: ideal transit stars/star-lords that ignite the window.',
+    '   - **Fast-Planet Ignition Triggers**: Mars, Venus, Mercury, Sun signing/manifestation houses.',
+    '   - **Deal-Breaker / Conflict Sky**: exact planetary placement or motion that collapses the % down.',
+    '   - **Theoretical Ceiling %** (e.g., 85–95% if the full mesh locks in).',
+    '4. Explain **what happens in Stage 2** (which single factor we must verify against the real sky first for each window).',
+    '5. At the VERY END of your response, append ONE clean fenced `json` block listing those exact up to 6 windows so our app can build individual **Stage 2: Validate vs Real Sky** cards:',
+    '```json',
+    '{"windows":[{"id":"w1","rank":1,"mdLord":"Venus","adLord":"Saturn","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","idealPct":90,"headline":"Short crisp title","recipeSummary":"2-line summary of the ideal sky mesh","requiredSlowPlanets":"Exact signs/houses for Jupiter, Saturn, Rahu, Ketu","retroVsDirectNote":"Explicit contrast: Normal/Direct vs Retrograde(Vakra) vs Adisara impact","starLordCondition":"Ideal transit Nakshatra/Star-Lord triggers","fastTriggers":"Mars/Venus/Mercury/Sun trigger houses","dealBreaker":"What kills or lowers the %"}]}',
+    '```',
+    'CRITICAL: Use EXACT `startDate` and `endDate` copied verbatim from `[ACTIVE & UPCOMING DASHA-BHUKTI SPINE]`. Do NOT claim you already checked real-time transits.'
+  ].join('\n');
+
+  let systemInstruction = '';
+  let prompt = '';
+
+  if (systemId === 'kp_system') {
+    const kpChrono = buildKpChronologicalDbaSections({
+      kpModel,
+      lifetimeEval,
+      dashaTree,
+      todayIso,
+      nearTermMonths: 36
+    });
+    systemInstruction =
+      'You are an Expert Krishnamurti Paddhati (KP) Master Astrologer designing a Blind Two-Stage Hypothesis Blueprint. You receive ZERO real transit/ephemeris data. Reason strictly from KP 12 Placidus Cusps, Cuspal Sub-Lords, 4-Step ABCD Significators, and the upcoming Vimshottari DBA spine. Output a crystal-clear theoretical conditional transit mesh (including Star-Lord, Sub-Lord, Direct vs Retrograde vs Adisara permutations) for up to 6 nearest high-possibility Dasha-Bhukti windows, plus the final JSON window index.';
+
+    prompt = [
+      `[STAGE 1 — BLIND KP BLUEPRINT · ZERO TRANSITS SUPPLIED]`,
+      `Reference Today: ${todayIso}`,
+      `KP Lagna: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL:${kpModel.lagnaInfo.starLord} / SubL:${kpModel.lagnaInfo.subLord}) | Janma Rashi: ${evaluation.moonSign} | Janma Star: ${evaluation.janmaStar}`,
+      `Ayanamsa: ${kpModel.ayanamsaLabel} | Basis: ${kpModel.hasExactPlacidus ? 'Exact Placidus Cusps' : 'Equal-House Fallback'}`,
+      `[KP CONFIDENCE & GUARDRAIL]\n${getKpConfidenceAndMissingRulesBlock(kpModel)}`,
+      `[KP CUSPS & 4-STEP ABCD SIGNIFICATORS]\n${formatKpModelBlocks(kpModel)}`,
+      `[ACTIVE & UPCOMING DASHA-BHUKTI SPINE (SELECT UP TO 6 EXACT WINDOWS)]\n${upcomingSpineLines.join('\n')}`,
+      `[KP DBA NOTES]\n${kpChrono.activeAndNearTermPdLines.join('\n')}`,
+      `[OUTPUT INSTRUCTIONS]\n${stage1OutputLaw}`,
+      `[USER GENERAL QUESTION]\n${cleanQuestion}`
+    ].join('\n\n');
+  } else {
+    systemInstruction =
+      'You are a Master Classical Parashara & Jaimini Vedic Astrologer designing a Blind Two-Stage Hypothesis Blueprint. You receive ZERO real transit/ephemeris data. Reason strictly from D1, D9, Divisional Vargas, SAV/BAV, Shadbala, Yogas/Doshas, Jaimini Karakas, and the upcoming Vimshottari MD-AD spine. Output a crystal-clear theoretical conditional transit mesh (explicitly contrasting Direct vs Retrograde vs Adisara motion & Nakshatra star-lord triggers) for up to 6 nearest high-possibility Dasha-Bhukti windows, plus the final JSON window index.';
+
+    prompt = [
+      `[STAGE 1 — BLIND PARASHARA & JAIMINI BLUEPRINT · ZERO TRANSITS SUPPLIED]`,
+      `Reference Today: ${todayIso} | Lagna: ${evaluation.lagnaSign} (L1) | Janma Rashi: ${evaluation.moonSign} (M1) | Janma Star: ${evaluation.janmaStar}`,
+      `[D1 PLACEMENTS]\n${d1Lines.join('\n')}`,
+      `[DIVISIONAL CHARTS (D2..D30)]\n${vargaSummaries.join('\n')}`,
+      savLine ? `[SARVASHTAKAVARGA (SAV)]\n${savLine}` : '',
+      shadbalaRows.length ? `[SHADBALA]\n${shadbalaRows.join(' | ')}` : '',
+      `[JAIMINI KARAKAS & ARUDHAS]\n${evaluation.jaiminiKarakas.map(k => `${k.rank}:${k.planet}(L${k.hL})`).join(' | ')} | ${evaluation.arudhas.slice(0, 8).map(a => `${a.label}:${a.signName}(L${a.hL})`).join(', ')}`,
+      `[YOGAS & DOSHAS]\n${[...(evaluation.yogasAndDoshas?.rajaYogas || []).map(y => `- [RAJA] ${y.name}: ${y.condition}`), ...(evaluation.yogasAndDoshas?.generalYogas || []).map(y => `- [YOGA] ${y.name}: ${y.condition}`), ...(evaluation.yogasAndDoshas?.doshas || []).map(d => `- [DOSHA:${d.status}] ${d.name}`)].join('\n') || 'None'}`,
+      `[ACTIVE & UPCOMING DASHA-BHUKTI SPINE (SELECT UP TO 6 EXACT WINDOWS)]\n${upcomingSpineLines.join('\n')}`,
+      `[OUTPUT INSTRUCTIONS]\n${stage1OutputLaw}`,
+      `[USER GENERAL QUESTION]\n${cleanQuestion}`
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
+  return {
+    personId,
+    systemId,
+    question: cleanQuestion,
+    profile: profile as NatalPersonProfileInput,
+    placements,
+    dashaTree,
+    evaluation,
+    lifetimeEval,
+    kpModel,
+    prompt,
+    systemInstruction,
+    zeroTransitsVerified: true,
+    approxTokens: Math.round(prompt.length / 4)
+  };
+}
+
+export async function runGeneralQuestionStage1(params: {
+  providerId: GeneralQuestionProviderId;
+  context: GeneralQuestionComputedContext;
+  abortSignal?: AbortSignal;
+}): Promise<GeneralQuestionSlotResult> {
+  const res = await runNatalDashaAISynthesis({
+    providerId: params.providerId,
+    prompt: params.context.prompt,
+    systemInstruction: params.context.systemInstruction,
+    abortSignal: params.abortSignal
+  });
+
+  if (!res.success) {
+    return {
+      ...res,
+      zeroTransitsVerified: true,
+      displayMarkdown: '',
+      parsedWindows: [],
+      validationsByWindowId: {}
+    };
+  }
+
+  const { displayMarkdown, parsedWindows } = parseStage1WindowsFromMarkdown(res.answerMarkdown);
+  return {
+    ...res,
+    savedAt: new Date().toISOString(),
+    promptUsed: params.context.prompt,
+    systemInstructionUsed: params.context.systemInstruction,
+    zeroTransitsVerified: true,
+    displayMarkdown,
+    parsedWindows,
+    validationsByWindowId: {}
+  };
+}
+
+/**
+ * Computes REAL ephemeris transit spans across ONE specific Dasha-Bhukti window (`startDate` .. `endDate`).
+ * Captures exact sign, house from Lagna & Moon, Nakshatra & Star-Lord, and motion (Normal / Vakra / Adisara)
+ * for Jupiter, Saturn, Rahu, Ketu, and summarizes Mars/Sun/Venus/Mercury ingress highlights.
+ */
+export function buildRealSkyTimelineForWindow(params: {
+  startDate: string;
+  endDate: string;
+  natalLagnaIdx: number;
+  natalRashiIdx: number;
+}): string {
+  const { startDate, endDate, natalLagnaIdx, natalRashiIdx } = params;
+  const startMs = Date.parse(`${startDate}T12:00:00Z`);
+  const endMs = Date.parse(`${endDate}T12:00:00Z`);
+  if (isNaN(startMs) || isNaN(endMs) || endMs < startMs) {
+    return `Unable to scan ephemeris for invalid window ${startDate} to ${endDate}.`;
+  }
+
+  const totalDays = Math.max(1, Math.round((endMs - startMs) / 86400000));
+  // Adaptive step so even a 3-year AD stays crisp & fast (~40-65 samples max)
+  const stepDays = totalDays <= 180 ? 7 : totalDays <= 540 ? 14 : 21;
+  const slowGrahas = ['Jupiter', 'Saturn', 'Rahu', 'Ketu', 'Mars'];
+
+  const lines: string[] = [
+    `REAL EPHEMERIS SKY SCAN: ${startDate} to ${endDate} (${totalDays} days, sampled every ${stepDays}d)`
+  ];
+
+  for (const graha of slowGrahas) {
+    interface Span {
+      signName: string;
+      hL: number;
+      hM: number;
+      motion: string;
+      nakshatra: string;
+      starLord: string;
+      start: string;
+      end: string;
+    }
+    const spans: Span[] = [];
+
+    for (let d = 0; d <= totalDays; d += stepDays) {
+      const dt = new Date(startMs + Math.min(d, totalDays) * 86400000);
+      const iso = dt.toISOString().slice(0, 10);
+      const pos = getGrahaTransitPosition(graha, dt, natalLagnaIdx, natalRashiIdx);
+      const signName = pos.transit_rashi_name.split(' ')[0];
+      const hL = pos.relative_to_natal_lagna.house_number;
+      const hM = pos.relative_to_natal_rashi.house_number;
+      const motion =
+        pos.motion_type === 'Adisara'
+          ? 'Adisara'
+          : pos.is_retrograde
+          ? 'Retrograde(Vakra)'
+          : 'Direct';
+      const nakshatra = pos.graha_pada_chara.nakshatra_name;
+      const starLord = pos.graha_pada_chara.nakshatra_lord.split(' ')[0];
+
+      const prev = spans[spans.length - 1];
+      if (!prev || prev.signName !== signName || prev.motion !== motion || (graha !== 'Mars' && prev.nakshatra !== nakshatra)) {
+        spans.push({ signName, hL, hM, motion, nakshatra, starLord, start: iso, end: iso });
+      } else {
+        prev.end = iso;
+      }
+    }
+
+    lines.push(`\n${graha}:`);
+    // Cap Mars segments if very long so prompt stays super crisp
+    const maxSegs = graha === 'Mars' ? 14 : 20;
+    for (const s of spans.slice(0, maxSegs)) {
+      lines.push(
+        `  - ${s.start}..${s.end}: ${s.signName} (L${s.hL}/M${s.hM}) | Motion: ${s.motion} | Star: ${s.nakshatra} (StarL: ${s.starLord})`
+      );
+    }
+    if (spans.length > maxSegs) {
+      lines.push(`  ... (${spans.length - maxSegs} additional fast Mars segments inside window)`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * STAGE 2: Validate ONE SINGLE candidate Dasha-Bhukti window against the REAL ephemeris sky.
+ * Designed strictly for single-window precision (Validate All runs these sequentially, one by one).
+ */
+export async function runStage2ValidateWindow(params: {
+  providerId: GeneralQuestionProviderId;
+  systemId: GeneralQuestionSystemId;
+  question: string;
+  window: Stage1BlueprintWindow;
+  context: GeneralQuestionComputedContext;
+  abortSignal?: AbortSignal;
+}): Promise<{ validation?: Stage2WindowValidation; cancelled?: boolean; error?: string }> {
+  const { providerId, systemId, question, window: targetWindow, context, abortSignal } = params;
+
+  const realSkySummaryText = buildRealSkyTimelineForWindow({
+    startDate: targetWindow.startDate,
+    endDate: targetWindow.endDate,
+    natalLagnaIdx: context.evaluation.lagnaIdx,
+    natalRashiIdx: context.evaluation.moonIdx
+  });
+
+  const systemLabel = systemId === 'kp_system' ? 'KP System' : 'Parashara & Jaimini';
+  const systemInstruction =
+    `You are a razor-sharp ${systemLabel} Reality-Validation Auditor. In Stage 1, you hypothesized an ideal conditional transit "mesh" for ONE Dasha-Bhukti window without seeing the sky. NOW you are given the REAL ephemeris sky for that EXACT window. Be brutally honest and precise: audit EVERY match, EVERY partial hit, and EVERY conflict (especially Direct vs Retrograde(Vakra) vs Adisara motion and Nakshatra/Star-Lord hits), and recalculate the honest Reality-Adjusted % down or up from Stage 1's Ideal Ceiling %.`;
+
+  const prompt = [
+    `[STAGE 2 — SINGLE-WINDOW REAL-SKY VALIDATION AUDIT (${systemLabel.toUpperCase()})]`,
+    `Original Question: ${question}`,
+    `Chart Basis: Lagna ${context.evaluation.lagnaSign} (L1) | Janma Rashi ${context.evaluation.moonSign} (M1) | Janma Star ${context.evaluation.janmaStar}`,
+    systemId === 'kp_system'
+      ? `KP Reference: Lagna SubL=${context.kpModel.lagnaInfo.subLord} | 4th CSL=${context.kpModel.cusps[3]?.subLord} | 7th CSL=${context.kpModel.cusps[6]?.subLord} | 10th CSL=${context.kpModel.cusps[9]?.subLord} | 11th CSL=${context.kpModel.cusps[10]?.subLord}`
+      : '',
+    `[STAGE 1 HYPOTHESIS (BLIND IDEAL RECIPE FOR THIS ONE WINDOW)]\n- Rank #${targetWindow.rank}: ${targetWindow.mdLord} MD > ${targetWindow.adLord} AD (${targetWindow.startDate} to ${targetWindow.endDate})\n- Stage 1 Ideal Ceiling Probability: ${targetWindow.idealPct}%\n- Summary: ${targetWindow.recipeSummary || targetWindow.headline}\n- Required Slow Planets (Guru/Shani/Rahu/Ketu): ${targetWindow.requiredSlowPlanets || 'See recipe'}\n- Direct vs Retrograde/Adisara Permutation Rule: ${targetWindow.retroVsDirectNote || 'Check motion nuance'}\n- Ideal Star-Lord / Nakshatra Triggers: ${targetWindow.starLordCondition || 'Check star lords'}\n- Fast Trigger Requirements: ${targetWindow.fastTriggers || 'Mars/Venus/Sun/Mercury'}\n- Deal-Breaker Condition: ${targetWindow.dealBreaker || 'Adverse obstruction'}`,
+    `[REAL EPHEMERIS SKY DURING ${targetWindow.startDate} TO ${targetWindow.endDate}]\n${realSkySummaryText}`,
+    `[OUTPUT STRUCTURE — LASER-FOCUSED SINGLE-WINDOW AUDIT]\nRespond in crisp, well-aligned Markdown (no raw HTML):\n1. **Headline Score Reconciliation**: Clearly state **Ideal Ceiling ${targetWindow.idealPct}% → Reality-Adjusted XX%** and a 1-line verdict (*Strong Manifestation*, *Partial / Compromised*, *Delayed*, or *Blocked*).\n2. **Planet-by-Planet Ideal vs. Real Sky Table** (\`| Factor / Planet | Stage 1 Ideal Requirement | Real Sky in Window | Motion & Star Match | Status (MATCH / PARTIAL / CONFLICT) |\`).\n3. **Where the Conflict Drops (or Boosts) the %**: Explain exactly why the score moved from ${targetWindow.idealPct}% to XX% (e.g., which Direct/Retrograde/Adisara permutation actually occurs in the real sky!).\n4. **Peak Sub-Window Inside ${targetWindow.startDate}..${targetWindow.endDate}**: Pinpoint the exact date range / months where the real sky comes *closest* to forming the ideal mesh.\n5. Append ONE tiny final fenced JSON block:\n\`\`\`json\n{"adjustedPct":58,"verdict":"Partial Manifestation","peakSubWindow":"YYYY-MM to YYYY-MM"}\n\`\`\``
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const res = await runNatalDashaAISynthesis({
+    providerId,
+    prompt,
+    systemInstruction,
+    abortSignal
+  });
+
+  if (!res.success) {
+    return { cancelled: res.cancelled, error: res.error || 'Real-sky validation failed.' };
+  }
+
+  const parsed = parseStage2SummaryFromMarkdown(res.answerMarkdown);
+  return {
+    validation: {
+      windowId: targetWindow.id,
+      mdLord: targetWindow.mdLord,
+      adLord: targetWindow.adLord,
+      startDate: targetWindow.startDate,
+      endDate: targetWindow.endDate,
+      idealPct: targetWindow.idealPct,
+      adjustedPct: parsed.adjustedPct,
+      verdict: parsed.verdict,
+      peakSubWindow: parsed.peakSubWindow,
+      answerMarkdown: parsed.displayMarkdown,
+      realSkySummaryText,
+      modelUsed: res.modelUsed,
+      executionTimeMs: res.executionTimeMs,
+      validatedAt: new Date().toISOString(),
+      promptUsed: prompt,
+      systemInstructionUsed: systemInstruction,
+      tokenTelemetry: res.tokenTelemetry
+    }
+  };
+}

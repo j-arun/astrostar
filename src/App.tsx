@@ -28,7 +28,8 @@ import {
   Sun,
   Moon,
   Heart,
-  Briefcase
+  Briefcase,
+  Landmark
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -87,6 +88,23 @@ import {
   saveProfileCareerFollowUp,
   saveProfileCareerReport
 } from './services/careerIntelligenceService';
+import { ChartAssetCapabilitySection } from './components/ChartAssetCapabilitySection';
+import {
+  AssetReportsBySlot,
+  deleteProfileAssetReport,
+  loadCachedAssetReportsMap,
+  loadProfileAssetReports,
+  saveProfileAssetFollowUp,
+  saveProfileAssetReport
+} from './services/assetCapabilityService';
+import { ChartGeneralQuestionSection } from './components/ChartGeneralQuestionSection';
+import {
+  deleteProfileGeneralQuestion,
+  loadCachedGeneralQuestionsMap,
+  loadProfileGeneralQuestions,
+  SavedGeneralQuestionItem,
+  saveProfileGeneralQuestion
+} from './services/generalQuestionMeshService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
 
 // Standard 12 South Indian chart cell coordinate mappings (row, col)
@@ -191,6 +209,8 @@ export default function App() {
   const [expandLifeHistory, setExpandLifeHistory] = useState<boolean>(true);
   const [expandRomanceCompatibility, setExpandRomanceCompatibility] = useState<boolean>(true);
   const [expandCareerIntelligence, setExpandCareerIntelligence] = useState<boolean>(true);
+  const [expandAssetCapability, setExpandAssetCapability] = useState<boolean>(true);
+  const [expandGeneralQuestions, setExpandGeneralQuestions] = useState<boolean>(true);
 
   // Per-person Complete Life History LLM reports (Gemini & Fable stored separately & persisted per profile)
   const [lifeHistoryReportsByPerson, setLifeHistoryReportsByPerson] = useState<
@@ -211,6 +231,18 @@ export default function App() {
   >(() => loadCachedCareerReportsMap());
   const [loadingCareerPersonId, setLoadingCareerPersonId] = useState<string | null>(null);
   const [careerRunTriggerCounter, setCareerRunTriggerCounter] = useState<number>(0);
+
+  // Per-person Asset Capability reports
+  const [assetReportsByPerson, setAssetReportsByPerson] = useState<
+    Record<string, AssetReportsBySlot>
+  >(() => loadCachedAssetReportsMap());
+  const [loadingAssetPersonId, setLoadingAssetPersonId] = useState<string | null>(null);
+
+  // Per-person General Question 2-Stage Blueprint + Real-Sky Mesh history
+  const [generalQuestionsByPerson, setGeneralQuestionsByPerson] = useState<
+    Record<string, SavedGeneralQuestionItem[]>
+  >(() => loadCachedGeneralQuestionsMap());
+  const [loadingGeneralQuestionsPersonId, setLoadingGeneralQuestionsPersonId] = useState<string | null>(null);
 
   // Mobile sidebar drawer state
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
@@ -400,6 +432,36 @@ export default function App() {
         }
       });
 
+    setLoadingAssetPersonId(activePersonId);
+    loadProfileAssetReports(activePersonId)
+      .then(loadedAssets => {
+        if (cancelled) return;
+        setAssetReportsByPerson(prev => ({
+          ...prev,
+          [activePersonId]: loadedAssets || {}
+        }));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingAssetPersonId(prev => (prev === activePersonId ? null : prev));
+        }
+      });
+
+    setLoadingGeneralQuestionsPersonId(activePersonId);
+    loadProfileGeneralQuestions(activePersonId)
+      .then(loadedQs => {
+        if (cancelled) return;
+        setGeneralQuestionsByPerson(prev => ({
+          ...prev,
+          [activePersonId]: loadedQs || []
+        }));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingGeneralQuestionsPersonId(prev => (prev === activePersonId ? null : prev));
+        }
+      });
+
     return () => {
       cancelled = true;
     };
@@ -452,6 +514,8 @@ export default function App() {
   const activeLifeHistoryReports = lifeHistoryReportsByPerson[activePersonId] || {};
   const activeRomanceReports = romanceReportsByPerson[activePersonId] || {};
   const activeCareerReports = careerReportsByPerson[activePersonId] || {};
+  const activeAssetReports = assetReportsByPerson[activePersonId] || {};
+  const activeGeneralQuestions = generalQuestionsByPerson[activePersonId] || [];
 
   return (
     <div className="min-h-screen glass-canvas text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200 print:bg-white print:text-slate-900">
@@ -883,6 +947,42 @@ export default function App() {
                     aria-label="Career Intelligence"
                   >
                     <Briefcase className="w-4 h-4" />
+                  </button>
+
+                  {/* Asset Capability Quick Jump Button (Icon Only) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandAssetCapability(true);
+                      setTimeout(() => {
+                        document
+                          .getElementById('asset-capability-section')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 80);
+                    }}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center bg-emerald-600 hover:bg-emerald-500 text-white shadow border-t border-emerald-300/40 transition cursor-pointer shrink-0"
+                    title="Asset Capability (Expand · Maintain · Shrink)"
+                    aria-label="Asset Capability"
+                  >
+                    <Landmark className="w-4 h-4" />
+                  </button>
+
+                  {/* General Question 2-Stage Mesh Quick Jump Button (Icon Only) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandGeneralQuestions(true);
+                      setTimeout(() => {
+                        document
+                          .getElementById('general-question-section')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 80);
+                    }}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center bg-sky-600 hover:bg-sky-500 text-white shadow border-t border-sky-300/40 transition cursor-pointer shrink-0"
+                    title="Ask General Question (Blind Blueprint → Real-Sky Mesh)"
+                    aria-label="Ask General Question"
+                  >
+                    <Compass className="w-4 h-4" />
                   </button>
 
                   {/* Download PDF Report Button (Icon Only) */}
@@ -1527,6 +1627,95 @@ export default function App() {
                 [activePersonId]: updatedReports
               }));
             });
+          }}
+        />
+
+        {/* SECTION 8: Asset Capability (Expand / Maintain / Shrink — Parashara & KP) */}
+        <ChartAssetCapabilitySection
+          personId={activePersonId}
+          profile={activeProfile}
+          symbolicLabel={activeSymbolicLabel}
+          placements={activeRecord.placements || sampleNatalPlacements}
+          enrichment={(activeRecord as any).enrichment}
+          expanded={expandAssetCapability}
+          onToggleExpand={() => setExpandAssetCapability(!expandAssetCapability)}
+          reports={activeAssetReports}
+          isLoadingSavedReports={loadingAssetPersonId === activePersonId}
+          defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
+          onReportGenerated={(slotId, result) => {
+            setAssetReportsByPerson(prev => ({
+              ...prev,
+              [activePersonId]: { ...(prev[activePersonId] || {}), [slotId]: result }
+            }));
+            if (result.success) {
+              saveProfileAssetReport(activePersonId, slotId, result).then(saved => {
+                setAssetReportsByPerson(prev => ({
+                  ...prev,
+                  [activePersonId]: { ...(prev[activePersonId] || {}), ...saved }
+                }));
+              });
+            }
+          }}
+          onFollowUpGenerated={(slotId, turn) => {
+            setAssetReportsByPerson(prev => {
+              const personMap = prev[activePersonId] || {};
+              const existing = personMap[slotId];
+              if (!existing) return prev;
+              return {
+                ...prev,
+                [activePersonId]: {
+                  ...personMap,
+                  [slotId]: { ...existing, followUps: [...(existing.followUps || []), turn] }
+                }
+              };
+            });
+            saveProfileAssetFollowUp(activePersonId, slotId, turn).then(saved => {
+              setAssetReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: { ...(prev[activePersonId] || {}), ...saved }
+              }));
+            });
+          }}
+          onReportDeleted={slotId => {
+            setAssetReportsByPerson(prev => {
+              const nextMap = { ...(prev[activePersonId] || {}) };
+              delete nextMap[slotId];
+              return { ...prev, [activePersonId]: nextMap };
+            });
+            return deleteProfileAssetReport(activePersonId, slotId).then(updated => {
+              setAssetReportsByPerson(prev => ({
+                ...prev,
+                [activePersonId]: updated
+              }));
+            });
+          }}
+        />
+
+        {/* SECTION 9: Ask General Question (2-Stage Blind Blueprint -> Real-Sky Mesh) */}
+        <ChartGeneralQuestionSection
+          personId={activePersonId}
+          profile={activeProfile}
+          symbolicLabel={activeSymbolicLabel}
+          placements={activeRecord.placements || sampleNatalPlacements}
+          enrichment={(activeRecord as any).enrichment}
+          expanded={expandGeneralQuestions}
+          onToggleExpand={() => setExpandGeneralQuestions(!expandGeneralQuestions)}
+          questions={activeGeneralQuestions}
+          isLoadingQuestions={loadingGeneralQuestionsPersonId === activePersonId}
+          defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
+          onSaveQuestion={async item => {
+            const savedList = await saveProfileGeneralQuestion(activePersonId, item);
+            setGeneralQuestionsByPerson(prev => ({
+              ...prev,
+              [activePersonId]: savedList
+            }));
+          }}
+          onDeleteQuestion={async questionId => {
+            const updatedList = await deleteProfileGeneralQuestion(activePersonId, questionId);
+            setGeneralQuestionsByPerson(prev => ({
+              ...prev,
+              [activePersonId]: updatedList
+            }));
           }}
         />
       </div>

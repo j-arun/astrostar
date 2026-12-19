@@ -31,6 +31,7 @@ import { NatalV1EnrichmentInput } from '../services/natalDashaPromiseEngine';
 import { fetchPersonFullLifelineBundle } from '../services/lifeHistoryService';
 import {
   buildGeneralQuestionStage1Context,
+  extractFinalVerdict,
   formatGeneralPromptForCopy,
   GeneralQuestionProviderId,
   GeneralQuestionSlotId,
@@ -207,7 +208,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const [newQuestionDraft, setNewQuestionDraft] = useState<string>('');
   const [newQuestionProtect, setNewQuestionProtect] = useState<boolean>(false);
   const [checkedNewLenses, setCheckedNewLenses] = useState<Set<GeneralQuestionSlotId>>(
-    () => new Set([defaultProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'])
+    () => new Set<GeneralQuestionSlotId>(['gemini_pro'])
   );
 
   // Active report lens & reading focus
@@ -653,6 +654,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
         setSelectedQuestionId(workingItem.id);
         setPageMode('ledger');
         setNewQuestionDraft('');
+        setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
         if (workingItem.isProtected && activeToken) {
           setUnlockedState({
             questionId: workingItem.id,
@@ -945,6 +947,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               onClick={() => {
                 setPageMode('ask');
                 setActionError(null);
+                setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
                 setTimeout(() => composerRef.current?.focus(), 40);
               }}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
@@ -1246,7 +1249,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                 {questions.length === 0 && (
                   <button
                     type="button"
-                    onClick={() => setPageMode('ask')}
+                    onClick={() => {
+                      setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
+                      setPageMode('ask');
+                    }}
                     className="mt-1 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -1650,6 +1656,23 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                         {activeQuestionItem.question}
                       </h3>
                     </div>
+
+                    {activeSlotData?.success && (() => {
+                      const verdictText =
+                        activeSlotData.finalVerdict ||
+                        extractFinalVerdict(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown);
+                      if (!verdictText) return null;
+                      return (
+                        <div className="rounded-xl border border-sky-500/30 bg-sky-50/75 dark:bg-sky-950/35 px-4 py-3.5 space-y-1.5">
+                          <div className="text-[11px] font-bold tracking-wide text-sky-800 dark:text-sky-300">
+                            Final Verdict
+                          </div>
+                          <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100 whitespace-pre-line line-clamp-5">
+                            {verdictText}
+                          </p>
+                        </div>
+                      );
+                    })()}
 
                     {summaryMetrics && (
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">

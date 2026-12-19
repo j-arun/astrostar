@@ -85,6 +85,7 @@ export interface GeneralQuestionSlotResult extends NatalDashaAiSynthesisResult {
   systemInstructionUsed?: string;
   zeroTransitsVerified: boolean;
   displayMarkdown: string;
+  finalVerdict?: string;
   parsedWindows: Stage1BlueprintWindow[];
   validationsByWindowId: Record<string, Stage2WindowValidation>;
 }
@@ -409,12 +410,52 @@ export async function unprotectGeneralQuestion(params: {
  * Extracts the structured candidate windows block from Stage 1 LLM output
  * while stripping the raw JSON fence from the editorial display Markdown.
  */
+export function extractFinalVerdict(markdown: string, jsonVerdict?: string): string {
+  const cleanJson = String(jsonVerdict || '').trim();
+  if (cleanJson) {
+    return cleanJson
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(Boolean)
+      .slice(0, 5)
+      .join('\n');
+  }
+  const text = String(markdown || '').trim();
+  if (!text) return '';
+
+  // Try explicit Final Verdict heading first
+  const verdictMatch = text.match(/#{1,3}\s*(?:\d+\.\s*)?Final\s+Verdict[^\n]*\n+([\s\S]*?)(?=\n#{1,3}\s|\n```|$)/i);
+  if (verdictMatch && verdictMatch[1]) {
+    const lines = verdictMatch[1]
+      .split(/\r?\n/)
+      .map(l => l.replace(/^[-*•]\s*/, '').replace(/\*\*/g, '').trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    if (lines.length > 0) return lines.join('\n');
+  }
+
+  // Fallback for previously saved reports: grab the opening Natal Promise Gate lines
+  const gateMatch = text.match(/#{1,3}\s*(?:\d+\.\s*)?(?:Natal\s+Promise|Executive\s+Summary|Verdict)[^\n]*\n+([\s\S]*?)(?=\n#{1,3}\s|\n```|$)/i);
+  if (gateMatch && gateMatch[1]) {
+    const lines = gateMatch[1]
+      .split(/\r?\n/)
+      .map(l => l.replace(/^[-*•]\s*/, '').replace(/\*\*/g, '').trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    if (lines.length > 0) return lines.join('\n');
+  }
+
+  return '';
+}
+
 export function parseStage1WindowsFromMarkdown(rawMarkdown: string): {
   displayMarkdown: string;
+  finalVerdict: string;
   parsedWindows: Stage1BlueprintWindow[];
 } {
   let clean = (rawMarkdown || '').trim();
   let parsedWindows: Stage1BlueprintWindow[] = [];
+  let jsonVerdict = '';
 
   const jsonBlockRegex = /```(?:json|windows_json)\s*\n([\s\S]*?)```/gi;
   let match: RegExpExecArray | null = null;
@@ -432,6 +473,9 @@ export function parseStage1WindowsFromMarkdown(rawMarkdown: string): {
   if (lastMatchJson) {
     try {
       const rawParsed = JSON.parse(lastMatchJson);
+      if (typeof rawParsed?.finalVerdict === 'string') {
+        jsonVerdict = rawParsed.finalVerdict;
+      }
       const arr = Array.isArray(rawParsed)
         ? rawParsed
         : Array.isArray(rawParsed?.windows)
@@ -465,7 +509,8 @@ export function parseStage1WindowsFromMarkdown(rawMarkdown: string): {
     }
   }
 
-  return { displayMarkdown: clean, parsedWindows };
+  const finalVerdict = extractFinalVerdict(clean, jsonVerdict);
+  return { displayMarkdown: clean, finalVerdict, parsedWindows };
 }
 
 /**
@@ -600,7 +645,8 @@ export function buildGeneralQuestionStage1Context(params: {
     'STAGE 1 BLIND-BLUEPRINT LAW (ZERO REAL TRANSIT DATA PROVIDED):',
     'You are intentionally NOT given live ephemeris/transit sky data in Stage 1.',
     'Think like a master classical astrologer from first principles:',
-    '1. First, deliver a crisp, honest **Natal Promise Gate** answering the question (Strong / Conditional / Delayed / Weak + exact structural proof).',
+    '0. **MANDATORY OPENING — `## Final Verdict` (STRICTLY 4 to 5 LINES MAXIMUM)**: Start your response with a `## Final Verdict` section containing a direct, plain-English bottom-line answer to the user\'s question in **4 to 5 short lines maximum** (direct Yes / Conditional / Delayed / No stance, core natal reason, strongest nearest window, and key condition/caveat). No filler.',
+    '1. Next, deliver a crisp, honest **Natal Promise Gate** answering the question (Strong / Conditional / Delayed / Weak + exact structural proof).',
     '2. Select **up to 6 (maximum 6) candidate Dasha-Bhukti (MD > AD) windows** from the ACTIVE/UPCOMING spine, **STRICTLY ordered with the NEAREST HIGHEST-POSSIBILITY windows FIRST**.',
     '3. For EACH of the up to 6 windows, construct the complete **Conditional Transit "Mesh" Permutation & Combination Recipe** — explicitly explaining:',
     '   - **Ideal Guru (Jupiter) + Shani (Saturn) Double-Transit**: exact signs/houses/aspects required.',
@@ -611,9 +657,9 @@ export function buildGeneralQuestionStage1Context(params: {
     '   - **Deal-Breaker / Conflict Sky**: exact planetary placement or motion that collapses the % down.',
     '   - **Theoretical Ceiling %** (e.g., 85–95% if the full mesh locks in).',
     '4. Explain **what happens in Stage 2** (which single factor we must verify against the real sky first for each window).',
-    '5. At the VERY END of your response, append ONE clean fenced `json` block listing those exact up to 6 windows so our app can build individual **Stage 2: Validate vs Real Sky** cards:',
+    '5. At the VERY END of your response, append ONE clean fenced `json` block listing the `finalVerdict` (4–5 concise lines max) and those exact up to 6 windows so our app can build individual **Stage 2: Delivery Capability** cards:',
     '```json',
-    '{"windows":[{"id":"w1","rank":1,"mdLord":"Venus","adLord":"Saturn","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","idealPct":90,"headline":"Short crisp title","recipeSummary":"2-line summary of the ideal sky mesh","requiredSlowPlanets":"Exact signs/houses for Jupiter, Saturn, Rahu, Ketu","retroVsDirectNote":"Explicit contrast: Normal/Direct vs Retrograde(Vakra) vs Adisara impact","starLordCondition":"Ideal transit Nakshatra/Star-Lord triggers","fastTriggers":"Mars/Venus/Mercury/Sun trigger houses","dealBreaker":"What kills or lowers the %"}]}',
+    '{"finalVerdict":"4 to 5 concise lines giving the direct verdict on the question.","windows":[{"id":"w1","rank":1,"mdLord":"Venus","adLord":"Saturn","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","idealPct":90,"headline":"Short crisp title","recipeSummary":"2-line summary of the ideal sky mesh","requiredSlowPlanets":"Exact signs/houses for Jupiter, Saturn, Rahu, Ketu","retroVsDirectNote":"Explicit contrast: Normal/Direct vs Retrograde(Vakra) vs Adisara impact","starLordCondition":"Ideal transit Nakshatra/Star-Lord triggers","fastTriggers":"Mars/Venus/Mercury/Sun trigger houses","dealBreaker":"What kills or lowers the %"}]}',
     '```',
     'CRITICAL: Use EXACT `startDate` and `endDate` copied verbatim from `[ACTIVE & UPCOMING DASHA-BHUKTI SPINE]`. Do NOT claim you already checked real-time transits.'
   ].join('\n');
@@ -704,7 +750,7 @@ export async function runGeneralQuestionStage1(params: {
     };
   }
 
-  const { displayMarkdown, parsedWindows } = parseStage1WindowsFromMarkdown(res.answerMarkdown);
+  const { displayMarkdown, finalVerdict, parsedWindows } = parseStage1WindowsFromMarkdown(res.answerMarkdown);
   return {
     ...res,
     savedAt: new Date().toISOString(),
@@ -712,6 +758,7 @@ export async function runGeneralQuestionStage1(params: {
     systemInstructionUsed: params.context.systemInstruction,
     zeroTransitsVerified: true,
     displayMarkdown,
+    finalVerdict,
     parsedWindows,
     validationsByWindowId: {}
   };

@@ -146,6 +146,15 @@ export function downloadGeneralQuestionPdf(params: {
   );
 
   if (slot?.success) {
+    if (slot.finalVerdict) {
+      writer.renderSectionHeading('Final Verdict');
+      writer.renderRichParagraph(
+        cleanAscii(slot.finalVerdict.replace(/\n+/g, ' ')),
+        writer.margin,
+        writer.contentWidth,
+        { fontSize: 8.6, lineHeight: 4.1, baseColor: COLORS.slate950 }
+      );
+    }
     writer.renderSectionHeading('Stage 1 - Natal Promise (Zero Transit Data)');
     writer.renderMarkdown(slot.displayMarkdown || slot.answerMarkdown, COLORS.amber700);
 

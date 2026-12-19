@@ -124,6 +124,7 @@ export function downloadGeneralQuestionPdf(params: {
   const { profile, symbolicLabel, questionItem, slotId } = params;
   const writer = new PdfLayoutWriter();
   const slot = questionItem.slots[slotId];
+  const isContextual = questionItem.questionMode === 'contextual';
 
   const isKp = slotId.startsWith('kp_');
   const providerLabel = slotId.endsWith('claude_fable') ? 'Fable' : 'Gemini';
@@ -132,8 +133,12 @@ export function downloadGeneralQuestionPdf(params: {
 
   renderBanner(
     writer,
-    `General Question Mesh Report - ${displayName}`,
-    `${systemLabel} | ${providerLabel} | Natal Promise & Delivery Capability Report`,
+    isContextual
+      ? `Contextual Questioning Report - ${displayName}`
+      : `General Questioning Report - ${displayName}`,
+    isContextual
+      ? `${systemLabel} | ${providerLabel} | 2-Year Active Dasha + 8-Graha Stack (No Moon)`
+      : `${systemLabel} | ${providerLabel} | Natal Promise & Delivery Capability Report`,
     new Date().toISOString().slice(0, 10)
   );
 
@@ -146,46 +151,73 @@ export function downloadGeneralQuestionPdf(params: {
   );
 
   if (slot?.success) {
-    if (slot.finalVerdict) {
-      writer.renderSectionHeading('Final Verdict');
+    if (isContextual && slot.contextualSummary) {
+      const ctx = slot.contextualSummary;
+      writer.renderSectionHeading(
+        `Contextual Verdict: ${ctx.decision} (${ctx.probabilityPct}%)`,
+        `Weightage ${ctx.earnedWeightage} / ${ctx.totalWeightageMax} | ${ctx.askedDate} to ${ctx.horizonEndDate}`
+      );
       writer.renderRichParagraph(
-        cleanAscii(slot.finalVerdict.replace(/\n+/g, ' ')),
+        `**Decision:** ${ctx.decision} (${ctx.probabilityPct}% possibility) | **Weightage:** ${cleanAscii(ctx.weightageStatusLabel)} | **Running Dasha:** ${cleanAscii(ctx.currentDashaLabel)}${ctx.peakTriggerWindow ? ` | **Peak 2-Yr Window:** ${cleanAscii(ctx.peakTriggerWindow)}` : ''}`,
         writer.margin,
         writer.contentWidth,
-        { fontSize: 8.6, lineHeight: 4.1, baseColor: COLORS.slate950 }
+        { fontSize: 8.5, lineHeight: 4.0, baseColor: COLORS.slate950 }
       );
-    }
-    writer.renderSectionHeading('Stage 1 - Natal Promise (Zero Transit Data)');
-    writer.renderMarkdown(slot.displayMarkdown || slot.answerMarkdown, COLORS.amber700);
-
-    const validations = Object.values(slot.validationsByWindowId || {});
-    if (validations.length > 0) {
-      writer.renderSectionHeading(`Stage 2 - Delivery Capability Audits (${validations.length})`);
-      for (const v of validations) {
-        const deltaStr =
-          v.adjustedPct !== null
-            ? `Ideal ${v.idealPct}% -> Reality ${v.adjustedPct}% (${v.verdict})`
-            : `Ideal ${v.idealPct}% (${v.verdict})`;
-        writer.renderRichParagraph(
-          `**${v.mdLord} MD > ${v.adLord} AD (${v.startDate} to ${v.endDate})** - ${cleanAscii(deltaStr)}`,
-          writer.margin,
-          writer.contentWidth,
-          { fontSize: 8.5, lineHeight: 4.0, baseColor: COLORS.slate950 }
-        );
-        if (v.peakSubWindow) {
+      if (ctx.factors.length > 0) {
+        writer.renderSectionHeading('Weightage Breakdown');
+        for (const f of ctx.factors) {
           writer.renderRichParagraph(
-            `Peak Alignment Sub-Window: ${cleanAscii(v.peakSubWindow)}`,
+            `**${cleanAscii(f.label)}** (${cleanAscii(f.category)}): **${f.earnedWeight} / ${f.maxWeight}** [${f.satisfied ? 'Met' : 'Not Met'}]${f.note ? ` - ${cleanAscii(f.note)}` : ''}`,
             writer.margin,
             writer.contentWidth,
-            { fontSize: 8.0, lineHeight: 3.8, baseColor: COLORS.slate600 }
+            { fontSize: 8.1, lineHeight: 3.9, baseColor: COLORS.slate800 }
           );
         }
-        writer.renderMarkdown(v.answerMarkdown, COLORS.amber700);
+      }
+      writer.renderSectionHeading('2-Year Dasha & 8-Graha Analysis (Moon Excluded)');
+      writer.renderMarkdown(slot.displayMarkdown || slot.answerMarkdown, COLORS.amber700);
+    } else {
+      if (slot.finalVerdict) {
+        writer.renderSectionHeading('Final Verdict');
+        writer.renderRichParagraph(
+          cleanAscii(slot.finalVerdict.replace(/\n+/g, ' ')),
+          writer.margin,
+          writer.contentWidth,
+          { fontSize: 8.6, lineHeight: 4.1, baseColor: COLORS.slate950 }
+        );
+      }
+      writer.renderSectionHeading('Stage 1 - Natal Promise (Zero Transit Data)');
+      writer.renderMarkdown(slot.displayMarkdown || slot.answerMarkdown, COLORS.amber700);
+
+      const validations = Object.values(slot.validationsByWindowId || {});
+      if (validations.length > 0) {
+        writer.renderSectionHeading(`Stage 2 - Delivery Capability Audits (${validations.length})`);
+        for (const v of validations) {
+          const deltaStr =
+            v.adjustedPct !== null
+              ? `Ideal ${v.idealPct}% -> Reality ${v.adjustedPct}% (${v.verdict})`
+              : `Ideal ${v.idealPct}% (${v.verdict})`;
+          writer.renderRichParagraph(
+            `**${v.mdLord} MD > ${v.adLord} AD (${v.startDate} to ${v.endDate})** - ${cleanAscii(deltaStr)}`,
+            writer.margin,
+            writer.contentWidth,
+            { fontSize: 8.5, lineHeight: 4.0, baseColor: COLORS.slate950 }
+          );
+          if (v.peakSubWindow) {
+            writer.renderRichParagraph(
+              `Peak Alignment Sub-Window: ${cleanAscii(v.peakSubWindow)}`,
+              writer.margin,
+              writer.contentWidth,
+              { fontSize: 8.0, lineHeight: 3.8, baseColor: COLORS.slate600 }
+            );
+          }
+          writer.renderMarkdown(v.answerMarkdown, COLORS.amber700);
+        }
       }
     }
   } else {
     writer.renderRichParagraph(
-      'No Stage 1 blueprint generated yet for the selected system & model.',
+      'No analysis generated yet for the selected system & model.',
       writer.margin,
       writer.contentWidth,
       { fontSize: 8.2, lineHeight: 3.9, baseColor: COLORS.slate600 }
@@ -193,5 +225,6 @@ export function downloadGeneralQuestionPdf(params: {
   }
 
   const ts = createReportFilenameTimestamp();
-  writer.doc.save(`General_Question_Mesh_${profile.person_id}_${slotId}_${ts}.pdf`);
+  const prefix = isContextual ? 'Contextual_Questioning' : 'General_Questioning';
+  writer.doc.save(`${prefix}_${profile.person_id}_${slotId}_${ts}.pdf`);
 }

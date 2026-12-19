@@ -30,6 +30,7 @@ import { NatalPlacement, PersonMaster } from '../data/horoscopeData';
 import { NatalV1EnrichmentInput } from '../services/natalDashaPromiseEngine';
 import { fetchPersonFullLifelineBundle } from '../services/lifeHistoryService';
 import {
+  buildContextualTwoYearContext,
   buildGeneralQuestionStage1Context,
   extractFinalVerdict,
   formatGeneralPromptForCopy,
@@ -40,7 +41,9 @@ import {
   lockProtectedGeneralQuestion,
   ProfileVaultStatus,
   protectExistingGeneralQuestion,
+  QuestioningMode,
   resolveGeneralQuestionSlot,
+  runContextualQuestionAnalysis,
   runGeneralQuestionStage1,
   runStage2ValidateWindow,
   SavedGeneralQuestionItem,
@@ -119,11 +122,18 @@ const LENS_OPTIONS: LensOption[] = [
   }
 ];
 
-const STARTER_QUESTIONS = [
+const STARTER_GENERAL_QUESTIONS = [
   'Do I have the capability of buying a house?',
   'Do I have a strong chance of foreign settlement?',
   'When and how can marriage materialize?',
   'Is a major career transition or business launch supported?'
+];
+
+const STARTER_CONTEXTUAL_QUESTIONS = [
+  'Can a job switch or promotion happen in the next 2 years?',
+  'Is marriage or serious relationship commitment likely in this 2-year stack?',
+  'Can a property purchase or major asset move materialize within 2 years?',
+  'Will financial growth outweigh obstacles over the next 2 years?'
 ];
 
 function getResolvedSlotSet(item: SavedGeneralQuestionItem): Set<GeneralQuestionSlotId> {
@@ -206,6 +216,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
   // Fresh question composer state
   const [newQuestionDraft, setNewQuestionDraft] = useState<string>('');
+  const [newQuestionMode, setNewQuestionMode] = useState<QuestioningMode>('general');
   const [newQuestionProtect, setNewQuestionProtect] = useState<boolean>(false);
   const [checkedNewLenses, setCheckedNewLenses] = useState<Set<GeneralQuestionSlotId>>(
     () => new Set<GeneralQuestionSlotId>(['gemini_pro'])
@@ -219,6 +230,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const [readingView, setReadingView] = useState<ReadingViewMode>('all');
 
   // Filtering & running state
+  const [modeFilter, setModeFilter] = useState<'all' | QuestioningMode>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [runningStage1Slot, setRunningStage1Slot] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; label: string } | null>(null);
@@ -347,17 +359,27 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   );
   const expandedValidation = expandedWindow ? validationsMap[expandedWindow.id] || null : null;
 
+  const isContextualActive = activeQuestionItem?.questionMode === 'contextual';
+  const contextualSummary = isContextualActive ? activeSlotData?.contextualSummary : undefined;
+
   const filteredQuestions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return questions;
     return questions.filter(item => {
-      if (item.isProtected) {
-        // Never allow searching plaintext of locked questions — only show if currently unlocked and matching.
-        return unlockedState?.questionId === item.id && unlockedState.item.question.toLowerCase().includes(q);
+      const isUnlockedMem = unlockedState?.questionId === item.id;
+      const effectiveItem = item.isProtected && isUnlockedMem && unlockedState ? unlockedState.item : item;
+      const isHiddenLocked = Boolean(item.isProtected && !isUnlockedMem);
+
+      if (modeFilter !== 'all') {
+        if (isHiddenLocked) return false;
+        const rowMode: QuestioningMode = effectiveItem.questionMode === 'contextual' ? 'contextual' : 'general';
+        if (rowMode !== modeFilter) return false;
       }
-      return (item.question || '').toLowerCase().includes(q);
+
+      if (!q) return true;
+      if (isHiddenLocked) return false;
+      return (effectiveItem.question || '').toLowerCase().includes(q);
     });
-  }, [questions, searchQuery, unlockedState]);
+  }, [questions, searchQuery, modeFilter, unlockedState]);
 
   const copyText = async (txt: string, key: string) => {
     try {
@@ -576,9 +598,16 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
     const newId = `gq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
+    const askedDate = nowIso.slice(0, 10);
+    const horizonDt = new Date(`${askedDate}T12:00:00Z`);
+    horizonDt.setUTCFullYear(horizonDt.getUTCFullYear() + 2);
+    const horizonEndDate = horizonDt.toISOString().slice(0, 10);
+
     let workingItem: SavedGeneralQuestionItem = {
       id: newId,
       question: qText,
+      questionMode: newQuestionMode,
+      ...(newQuestionMode === 'contextual' ? { askedDate, horizonEndDate } : {}),
       isProtected: newQuestionProtect,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -601,21 +630,35 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
         const controller = new AbortController();
         abortRef.current = controller;
 
-        const ctx = buildGeneralQuestionStage1Context({
-          personId,
-          systemId: lens.systemId,
-          question: qText,
-          profile: prof,
-          placements: plac,
-          apiIntervals: intervals,
-          enrichment: enrich
-        });
-
-        const slotResult = await runGeneralQuestionStage1({
-          providerId: lens.providerId,
-          context: ctx,
-          abortSignal: controller.signal
-        });
+        const slotResult =
+          newQuestionMode === 'contextual'
+            ? await runContextualQuestionAnalysis({
+                providerId: lens.providerId,
+                context: buildContextualTwoYearContext({
+                  personId,
+                  systemId: lens.systemId,
+                  question: qText,
+                  askedDate,
+                  profile: prof,
+                  placements: plac,
+                  apiIntervals: intervals,
+                  enrichment: enrich
+                }),
+                abortSignal: controller.signal
+              })
+            : await runGeneralQuestionStage1({
+                providerId: lens.providerId,
+                context: buildGeneralQuestionStage1Context({
+                  personId,
+                  systemId: lens.systemId,
+                  question: qText,
+                  profile: prof,
+                  placements: plac,
+                  apiIntervals: intervals,
+                  enrichment: enrich
+                }),
+                abortSignal: controller.signal
+              });
 
         if (slotResult.cancelled || cancelAllRef.current) break;
 
@@ -684,20 +727,35 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
     try {
       const { intervals, enrich, prof, plac } = await ensureLifelineBundle();
-      const ctx = buildGeneralQuestionStage1Context({
-        personId,
-        systemId: lens.systemId,
-        question: activeQuestionItem.question,
-        profile: prof,
-        placements: plac,
-        apiIntervals: intervals,
-        enrichment: enrich
-      });
-      const slotResult = await runGeneralQuestionStage1({
-        providerId: lens.providerId,
-        context: ctx,
-        abortSignal: controller.signal
-      });
+      const isCtx = activeQuestionItem.questionMode === 'contextual';
+      const slotResult = isCtx
+        ? await runContextualQuestionAnalysis({
+            providerId: lens.providerId,
+            context: buildContextualTwoYearContext({
+              personId,
+              systemId: lens.systemId,
+              question: activeQuestionItem.question,
+              askedDate: activeQuestionItem.askedDate || activeQuestionItem.createdAt?.slice(0, 10),
+              profile: prof,
+              placements: plac,
+              apiIntervals: intervals,
+              enrichment: enrich
+            }),
+            abortSignal: controller.signal
+          })
+        : await runGeneralQuestionStage1({
+            providerId: lens.providerId,
+            context: buildGeneralQuestionStage1Context({
+              personId,
+              systemId: lens.systemId,
+              question: activeQuestionItem.question,
+              profile: prof,
+              placements: plac,
+              apiIntervals: intervals,
+              enrichment: enrich
+            }),
+            abortSignal: controller.signal
+          });
       if (slotResult.cancelled) return;
 
       const updatedItem: SavedGeneralQuestionItem = {
@@ -892,6 +950,19 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
     if (activeSlotData?.promptUsed) {
       return formatGeneralPromptForCopy(activeSlotData.systemInstructionUsed || '', activeSlotData.promptUsed);
     }
+    if (activeQuestionItem.questionMode === 'contextual') {
+      const ctx = buildContextualTwoYearContext({
+        personId,
+        systemId: activeSystem,
+        question: activeQuestionItem.question,
+        askedDate: activeQuestionItem.askedDate || activeQuestionItem.createdAt?.slice(0, 10),
+        profile,
+        placements,
+        apiIntervals: loadedIntervals,
+        enrichment: loadedEnrichment || enrichment
+      });
+      return formatGeneralPromptForCopy(ctx.systemInstruction, ctx.prompt);
+    }
     const ctx = buildGeneralQuestionStage1Context({
       personId,
       systemId: activeSystem,
@@ -914,17 +985,17 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
           <div className="text-xs font-medium text-sky-700 dark:text-sky-300 tracking-wide">
             {profileDescriptor}
             <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
-            <span>Natal Promise &amp; Delivery Capability</span>
+            <span>General &amp; Contextual</span>
             <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
             <span className={vaultStatus?.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}>
               {vaultStatus?.enabled ? 'Authenticator paired' : 'Authenticator not paired'}
             </span>
           </div>
           <h2 className="font-serif text-3xl sm:text-[2.2rem] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
-            General Question
+            Questioning
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-            Private ledger of asked questions with per-question Microsoft Authenticator protection and break-glass recovery passphrase.
+            Ask lifetime General questions or immediate 2-year Contextual Yes/No checks, with per-question Microsoft Authenticator protection and break-glass recovery passphrase.
           </p>
         </div>
 
@@ -991,22 +1062,70 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               Ask a fresh question
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Choose whether this question stays normal or is encrypted behind your profile&apos;s Authenticator, and tick which of the four lenses should interpret it.
+              Pick General (lifetime Dasha-Bhukti windows) or Contextual (2-year immediate Yes/No &amp; weightage from today), choose Normal or Protected encryption, and run across your selected lenses.
             </p>
           </div>
 
           <form onSubmit={handleAskFreshQuestion} className="space-y-7">
+            {/* Questioning Type: General vs Contextual */}
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                Questioning Mode
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setNewQuestionMode('general')}
+                  className={`p-4 rounded-xl border text-left transition cursor-pointer space-y-1 ${
+                    newQuestionMode === 'general'
+                      ? 'border-sky-600 dark:border-sky-400 bg-sky-500/10'
+                      : 'border-slate-300/70 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                    <Compass className="w-4 h-4 text-sky-700 dark:text-sky-300" />
+                    <span>General</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Stage 1 evaluates lifetime Dasha-Bhukti promise with zero transits, then Stage 2 validates each window with real transits.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setNewQuestionMode('contextual')}
+                  className={`p-4 rounded-xl border text-left transition cursor-pointer space-y-1 ${
+                    newQuestionMode === 'contextual'
+                      ? 'border-amber-600 dark:border-amber-400 bg-amber-500/10'
+                      : 'border-slate-300/70 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                    <Clock className="w-4 h-4 text-amber-700 dark:text-amber-300" />
+                    <span>Contextual (Current 2-Year Stack)</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Evaluates current Dasha-Bhukti + 2 years from today across Saturn, Jupiter, Rahu, Ketu, Mars, Mercury, Venus &amp; Sun (no Moon) for a Yes/No (&gt;50%), %, and weightage score.
+                  </p>
+                </button>
+              </div>
+            </div>
+
             <div className="space-y-2.5">
               <textarea
                 ref={composerRef}
                 rows={4}
                 value={newQuestionDraft}
                 onChange={e => setNewQuestionDraft(e.target.value)}
-                placeholder="Type your confidential or general question here..."
+                placeholder={
+                  newQuestionMode === 'contextual'
+                    ? 'Ask about immediate likelihood in the current Dasha-Bhukti and next 2 years...'
+                    : 'Type your confidential or general question here...'
+                }
                 className="w-full rounded-xl border border-slate-300 dark:border-white/20 bg-white/95 dark:bg-slate-950/60 px-4 py-3.5 text-sm sm:text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500/60 resize-y leading-relaxed"
               />
               <div className="flex flex-wrap gap-2">
-                {STARTER_QUESTIONS.map(sample => (
+                {(newQuestionMode === 'contextual' ? STARTER_CONTEXTUAL_QUESTIONS : STARTER_GENERAL_QUESTIONS).map(sample => (
                   <button
                     key={sample}
                     type="button"
@@ -1187,6 +1306,31 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
+                {questions.length > 0 && (
+                  <div className="p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-950/60 flex items-center gap-0.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'general', label: 'General' },
+                        { id: 'contextual', label: 'Contextual' }
+                      ] as const
+                    ).map(tab => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setModeFilter(tab.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
+                          modeFilter === tab.id
+                            ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-sm'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {questions.length >= 3 && (
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1244,7 +1388,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                   {questions.length === 0 ? 'No questions asked yet' : 'No matching open questions'}
                 </p>
                 <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
-                  Start a fresh question to evaluate its Natal Promise and Delivery Capability across any of the four lenses.
+                  Start a General or Contextual question to evaluate probability across any of the four lenses.
                 </p>
                 {questions.length === 0 && (
                   <button
@@ -1262,10 +1406,11 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[780px]">
+                <table className="w-full text-left border-collapse min-w-[840px]">
                   <thead>
                     <tr className="border-b border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/60 dark:bg-white/[0.02]">
                       <th className="py-3 pl-5 sm:pl-6 pr-4">Question</th>
+                      <th className="py-3 px-3 whitespace-nowrap">Mode</th>
                       {LENS_OPTIONS.map(lens => (
                         <th key={lens.slotId} className="py-3 px-2.5 text-center whitespace-nowrap">
                           {lens.shortHeader}
@@ -1282,6 +1427,13 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                       const isRowUnlocked = isRowProtected && unlockedState?.questionId === row.id;
                       const resolvedSet = getResolvedSlotSet(row);
                       const isConfirmingDel = confirmDeleteQuestionId === row.id;
+                      const visibleRowItem = isRowUnlocked && unlockedState ? unlockedState.item : row;
+                      const rowModeLabel =
+                        isRowProtected && !isRowUnlocked
+                          ? '—'
+                          : visibleRowItem.questionMode === 'contextual'
+                          ? 'Contextual'
+                          : 'General';
 
                       return (
                         <tr
@@ -1310,10 +1462,25 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                       : 'font-medium text-slate-800 dark:text-slate-100'
                                   }`}
                                 >
-                                  {isRowUnlocked && unlockedState ? unlockedState.item.question : row.question}
+                                  {visibleRowItem.question}
                                 </span>
                               )}
                             </div>
+                          </td>
+
+                          {/* Questioning Mode (Plain text metadata — hidden while locked) */}
+                          <td className="py-3.5 px-3 whitespace-nowrap">
+                            {rowModeLabel === 'Contextual' ? (
+                              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                Contextual · 2-Yr
+                              </span>
+                            ) : rowModeLabel === 'General' ? (
+                              <span className="font-medium text-sky-700 dark:text-sky-300">
+                                General
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 dark:text-slate-500">—</span>
+                            )}
                           </td>
 
                           {/* 4 Tick-Box Columns */}
@@ -1604,7 +1771,11 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                           ? 'bg-emerald-500/15 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
                           : 'border border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
                       }`}
-                      title="Copy Stage 1 Natal Promise prompt (zero transits)"
+                      title={
+                        isContextualActive
+                          ? 'Copy 2-Year Contextual Prompt (Active Dasha + 8 Grahas, No Moon)'
+                          : 'Copy Stage 1 Natal Promise prompt (zero transits)'
+                      }
                     >
                       {copiedKey === 'stage1' ? (
                         <Check className="w-3.5 h-3.5" />
@@ -1627,7 +1798,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                         })
                       }
                       className="h-9 w-9 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center cursor-pointer transition shadow-sm"
-                      title="Download Natal Promise & Delivery Capability PDF"
+                      title={isContextualActive ? 'Download Contextual 2-Year Report PDF' : 'Download Natal Promise & Delivery Capability PDF'}
                       aria-label="Download PDF"
                     >
                       <Download className="w-4 h-4" />
@@ -1644,7 +1815,11 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                           {activeQuestionItem.isProtected ? 'Protected · Unlocked in memory' : 'Active Question'}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>Zero transits in Stage 1</span>
+                        <span className={isContextualActive ? 'font-semibold text-amber-700 dark:text-amber-300' : ''}>
+                          {isContextualActive
+                            ? `Contextual · 2-Yr Stack (${contextualSummary?.askedDate || activeQuestionItem.askedDate || activeQuestionItem.createdAt.slice(0, 10)} → ${contextualSummary?.horizonEndDate || activeQuestionItem.horizonEndDate || '2 yrs'}) · 8 Grahas (No Moon)`
+                            : 'General · Zero transits in Stage 1'}
+                        </span>
                         {activeQuestionItem.createdAt && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -1657,102 +1832,187 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                       </h3>
                     </div>
 
-                    {activeSlotData?.success && (() => {
-                      const verdictText =
-                        activeSlotData.finalVerdict ||
-                        extractFinalVerdict(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown);
-                      if (!verdictText) return null;
-                      return (
-                        <div className="rounded-xl border border-sky-500/30 bg-sky-50/75 dark:bg-sky-950/35 px-4 py-3.5 space-y-1.5">
-                          <div className="text-[11px] font-bold tracking-wide text-sky-800 dark:text-sky-300">
-                            Final Verdict
-                          </div>
-                          <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100 whitespace-pre-line line-clamp-5">
-                            {verdictText}
-                          </p>
-                        </div>
-                      );
-                    })()}
-
-                    {summaryMetrics && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">
-                        <div className="sm:pr-6 space-y-1">
-                          <div className="text-xs text-slate-500 dark:text-slate-400">Candidate Windows</div>
-                          <div className="text-xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
-                            {summaryMetrics.auditedCount} / {summaryMetrics.totalWindows}
-                            <span className="ml-2 text-xs font-sans font-normal text-slate-500 dark:text-slate-400">
-                              audited
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="sm:px-6 space-y-1">
-                          <div className="text-xs text-slate-500 dark:text-slate-400">Highest Natal Promise</div>
-                          {summaryMetrics.bestPromise ? (
-                            <div className="flex items-baseline gap-2 flex-wrap">
-                              <span className="text-xl font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums">
-                                {summaryMetrics.bestPromise.idealPct}%
-                              </span>
-                              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                                {summaryMetrics.bestPromise.mdLord} &rsaquo; {summaryMetrics.bestPromise.adLord}
-                              </span>
+                    {isContextualActive && activeSlotData?.success && contextualSummary ? (
+                      <div className="space-y-5">
+                        {/* Primary Contextual Decision, Percentage & Weightage Strip */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">
+                          <div className="sm:pr-6 space-y-1">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              Contextual Decision (&gt; 50% Rule)
                             </div>
-                          ) : (
-                            <div className="text-sm text-slate-500">—</div>
-                          )}
-                        </div>
-
-                        <div className="sm:pl-6 space-y-1">
-                          <div className="text-xs text-slate-500 dark:text-slate-400">Top Verified Delivery</div>
-                          {summaryMetrics.bestDelivery ? (
-                            <div className="flex items-baseline gap-2 flex-wrap">
+                            <div className="flex items-center gap-2.5">
+                              {contextualSummary.decision === 'YES' ? (
+                                <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              ) : (
+                                <XCircle className="w-6 h-6 text-rose-600 dark:text-rose-400 shrink-0" />
+                              )}
                               <span
-                                className={`text-xl font-bold font-mono tabular-nums ${
-                                  (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 70
+                                className={`text-2xl font-bold tracking-tight ${
+                                  contextualSummary.decision === 'YES'
                                     ? 'text-emerald-700 dark:text-emerald-300'
-                                    : (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 45
-                                    ? 'text-amber-700 dark:text-amber-300'
                                     : 'text-rose-700 dark:text-rose-300'
                                 }`}
                               >
-                                {summaryMetrics.bestDelivery.val.adjustedPct}%
+                                {contextualSummary.decision}
+                              </span>
+                              <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                                {contextualSummary.probabilityPct}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="sm:px-6 space-y-1">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              Weightage Satisfied
+                            </div>
+                            <div className="flex items-baseline gap-2 flex-wrap">
+                              <span
+                                className={`text-2xl font-bold font-mono tabular-nums ${
+                                  contextualSummary.satisfiedHalfWeightage
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : 'text-rose-700 dark:text-rose-300'
+                                }`}
+                              >
+                                {contextualSummary.earnedWeightage} / {contextualSummary.totalWeightageMax}
                               </span>
                               <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                                {summaryMetrics.bestDelivery.win.mdLord} &rsaquo; {summaryMetrics.bestDelivery.win.adLord}
+                                {contextualSummary.weightageStatusLabel}
                               </span>
                             </div>
-                          ) : (
-                            <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                              Pending real-sky audit
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
+                          </div>
 
-                    {activeSlotData?.success && (
-                      <div className="flex items-center gap-6 pt-2 -mb-6 overflow-x-auto">
-                        {(
-                          [
-                            { id: 'all', label: 'Combined View' },
-                            { id: 'delivery', label: `Delivery Capability (${parsedWindows.length})` },
-                            { id: 'promise', label: 'Natal Promise' }
-                          ] as Array<{ id: ReadingViewMode; label: string }>
-                        ).map(tab => (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => setReadingView(tab.id)}
-                            className={`pb-3 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
-                              readingView === tab.id
-                                ? 'border-sky-600 dark:border-sky-400 text-slate-950 dark:text-white'
-                                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                          <div className="sm:pl-6 space-y-1">
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              Running Dasha-Bhukti
+                            </div>
+                            <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                              {contextualSummary.currentDashaLabel}
+                            </div>
+                            {contextualSummary.peakTriggerWindow && (
+                              <div className="text-xs text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                                Peak 2-Yr Window: {contextualSummary.peakTriggerWindow}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {contextualSummary.summaryLine && (
+                          <div
+                            className={`rounded-xl border px-4 py-3.5 space-y-1 ${
+                              contextualSummary.decision === 'YES'
+                                ? 'border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/30'
+                                : 'border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/30'
                             }`}
                           >
-                            {tab.label}
-                          </button>
-                        ))}
+                            <div className="text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
+                              2-Year Contextual Bottom Line ({contextualSummary.askedDate} → {contextualSummary.horizonEndDate})
+                            </div>
+                            <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100">
+                              {contextualSummary.summaryLine}
+                            </p>
+                          </div>
+                        )}
                       </div>
+                    ) : (
+                      <>
+                        {activeSlotData?.success && (() => {
+                          const verdictText =
+                            activeSlotData.finalVerdict ||
+                            extractFinalVerdict(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown);
+                          if (!verdictText) return null;
+                          return (
+                            <div className="rounded-xl border border-sky-500/30 bg-sky-50/75 dark:bg-sky-950/35 px-4 py-3.5 space-y-1.5">
+                              <div className="text-[11px] font-bold tracking-wide text-sky-800 dark:text-sky-300">
+                                Final Verdict
+                              </div>
+                              <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100 whitespace-pre-line line-clamp-5">
+                                {verdictText}
+                              </p>
+                            </div>
+                          );
+                        })()}
+
+                        {summaryMetrics && (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">
+                            <div className="sm:pr-6 space-y-1">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">Candidate Windows</div>
+                              <div className="text-xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
+                                {summaryMetrics.auditedCount} / {summaryMetrics.totalWindows}
+                                <span className="ml-2 text-xs font-sans font-normal text-slate-500 dark:text-slate-400">
+                                  audited
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="sm:px-6 space-y-1">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">Highest Natal Promise</div>
+                              {summaryMetrics.bestPromise ? (
+                                <div className="flex items-baseline gap-2 flex-wrap">
+                                  <span className="text-xl font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                                    {summaryMetrics.bestPromise.idealPct}%
+                                  </span>
+                                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                                    {summaryMetrics.bestPromise.mdLord} &rsaquo; {summaryMetrics.bestPromise.adLord}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="text-sm text-slate-500">—</div>
+                              )}
+                            </div>
+
+                            <div className="sm:pl-6 space-y-1">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">Top Verified Delivery</div>
+                              {summaryMetrics.bestDelivery ? (
+                                <div className="flex items-baseline gap-2 flex-wrap">
+                                  <span
+                                    className={`text-xl font-bold font-mono tabular-nums ${
+                                      (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 70
+                                        ? 'text-emerald-700 dark:text-emerald-300'
+                                        : (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 45
+                                        ? 'text-amber-700 dark:text-amber-300'
+                                        : 'text-rose-700 dark:text-rose-300'
+                                    }`}
+                                  >
+                                    {summaryMetrics.bestDelivery.val.adjustedPct}%
+                                  </span>
+                                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                                    {summaryMetrics.bestDelivery.win.mdLord} &rsaquo; {summaryMetrics.bestDelivery.win.adLord}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                                  Pending real-sky audit
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {activeSlotData?.success && (
+                          <div className="flex items-center gap-6 pt-2 -mb-6 overflow-x-auto">
+                            {(
+                              [
+                                { id: 'all', label: 'Combined View' },
+                                { id: 'delivery', label: `Delivery Capability (${parsedWindows.length})` },
+                                { id: 'promise', label: 'Natal Promise' }
+                              ] as Array<{ id: ReadingViewMode; label: string }>
+                            ).map(tab => (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setReadingView(tab.id)}
+                                className={`pb-3 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                  readingView === tab.id
+                                    ? 'border-sky-600 dark:border-sky-400 text-slate-950 dark:text-white'
+                                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
 
@@ -1761,11 +2021,115 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                     <div className="py-16 flex flex-col items-center justify-center text-center space-y-3">
                       <Loader2 className="w-7 h-7 text-sky-600 dark:text-sky-400 animate-spin" />
                       <div className="font-serif text-lg font-semibold text-slate-900 dark:text-white">
-                        Evaluating Natal Promise
+                        {isContextualActive ? 'Evaluating 2-Year Contextual Stack' : 'Evaluating Natal Promise'}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md leading-relaxed">
-                        Computing pure natal promise and up to 6 nearest high-possibility windows with zero live transits.
+                        {isContextualActive
+                          ? 'Scoring active Dasha-Bhukti & 8-Graha transits (Saturn, Jupiter, Rahu, Ketu, Mars, Mercury, Venus, Sun — excluding Moon) for Yes/No percentage and weightage.'
+                          : 'Computing pure natal promise and up to 6 nearest high-possibility windows with zero live transits.'}
                       </p>
+                    </div>
+                  ) : activeSlotData?.success && isContextualActive ? (
+                    <div className="space-y-8">
+                      {/* Weightage Breakdown Table */}
+                      {contextualSummary && contextualSummary.factors.length > 0 && (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <h4 className="font-serif text-xl font-semibold text-slate-900 dark:text-white">
+                              Weightage Breakdown
+                            </h4>
+                            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              Total Earned: {contextualSummary.earnedWeightage} / {contextualSummary.totalWeightageMax} ({contextualSummary.probabilityPct}%)
+                            </span>
+                          </div>
+                          <div className="overflow-x-auto rounded-xl border border-slate-200/85 dark:border-white/10">
+                            <table className="w-full text-left border-collapse min-w-[680px]">
+                              <thead>
+                                <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                  <th className="py-2.5 pl-4 pr-3">Weightage Pillar</th>
+                                  <th className="py-2.5 px-3 whitespace-nowrap">Scope</th>
+                                  <th className="py-2.5 px-3 whitespace-nowrap">Weightage Score</th>
+                                  <th className="py-2.5 px-3 whitespace-nowrap">Criteria Met</th>
+                                  <th className="py-2.5 pl-3 pr-4">Astrological Basis</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200/60 dark:divide-white/8 text-xs">
+                                {contextualSummary.factors.map((f, idx) => {
+                                  const ratio = f.maxWeight > 0 ? Math.round((f.earnedWeight / f.maxWeight) * 100) : 0;
+                                  return (
+                                    <tr key={`${f.label}-${idx}`} className="bg-white/60 dark:bg-slate-950/30">
+                                      <td className="py-3 pl-4 pr-3 font-semibold text-slate-900 dark:text-white">
+                                        {f.label}
+                                      </td>
+                                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                        {f.category}
+                                      </td>
+                                      <td className="py-3 px-3 whitespace-nowrap">
+                                        <div className="flex items-center gap-2.5">
+                                          <span className="font-mono font-bold tabular-nums text-slate-900 dark:text-white w-14">
+                                            {f.earnedWeight} / {f.maxWeight}
+                                          </span>
+                                          <div className="w-20 h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                                            <div
+                                              className={`h-full rounded-full ${
+                                                f.satisfied ? 'bg-emerald-500' : ratio >= 35 ? 'bg-amber-500' : 'bg-rose-500'
+                                              }`}
+                                              style={{ width: `${Math.min(100, Math.max(0, ratio))}%` }}
+                                            />
+                                          </div>
+                                        </div>
+                                      </td>
+                                      <td className="py-3 px-3 whitespace-nowrap">
+                                        {f.satisfied ? (
+                                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                            Satisfied
+                                          </span>
+                                        ) : (
+                                          <span className="inline-flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-300">
+                                            <XCircle className="w-3.5 h-3.5" />
+                                            Below Half
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-3 pl-3 pr-4 text-slate-700 dark:text-slate-200 leading-relaxed">
+                                        {f.note || '—'}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Full Contextual Editorial Report */}
+                      <article className="space-y-4">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h4 className="font-serif text-xl font-semibold text-slate-900 dark:text-white">
+                            2-Year Dasha &amp; 8-Graha Analysis (Moon Excluded)
+                          </h4>
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            <span>{activeSystem === 'kp_system' ? 'KP System' : 'Parashara / Jaimini'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Saturn..Sun (No Moon)</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono">{activeSlotData.modelUsed}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              {(activeSlotData.executionTimeMs / 1000).toFixed(1)}s
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white/92 dark:bg-slate-950/50 px-6 sm:px-9 py-6">
+                          <div className={`mx-auto max-w-[82ch] ${COMPACT_REPORT_CLASS}`}>
+                            {renderEditorialMarkdown(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown)}
+                          </div>
+                        </div>
+                      </article>
                     </div>
                   ) : activeSlotData?.success ? (
                     <div className="space-y-10">
@@ -2035,7 +2399,9 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                         {selectedProvider === 'claude_fable' ? 'Fable' : 'Gemini'}
                       </div>
                       <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Generate this lens to add another check mark to your ledger and inspect up to 6 delivery capability windows.
+                        {isContextualActive
+                          ? 'Generate this lens to evaluate the 2-year Contextual Yes/No possibility, percentage, and weightage breakdown.'
+                          : 'Generate this lens to add another check mark to your ledger and inspect up to 6 delivery capability windows.'}
                       </p>
                       <button
                         type="button"

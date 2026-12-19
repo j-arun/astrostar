@@ -5655,7 +5655,13 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           return;
         }
         const dek = unwrapProfileDek(rootDir, check.vault);
-        const decrypted = decryptJson<{ question: string; slots: Record<string, any> }>(
+        const decrypted = decryptJson<{
+          question: string;
+          questionMode?: string;
+          askedDate?: string;
+          horizonEndDate?: string;
+          slots: Record<string, any>;
+        }>(
           target.encryptedPayload,
           dek
         );
@@ -5671,6 +5677,9 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
             id: target.id,
             isProtected: true,
             question: decrypted.question,
+            questionMode: decrypted.questionMode === 'contextual' ? 'contextual' : 'general',
+            ...(decrypted.askedDate ? { askedDate: decrypted.askedDate } : {}),
+            ...(decrypted.horizonEndDate ? { horizonEndDate: decrypted.horizonEndDate } : {}),
             slots: decrypted.slots || {},
             createdAt: target.createdAt,
             updatedAt: target.updatedAt,
@@ -5726,7 +5735,13 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
             resolvedSlots: meta.resolvedSlots,
             auditedCount: meta.auditedCount,
             encryptedPayload: encryptJson(
-              { question: existing.question, slots: existing.slots || {} },
+              {
+                question: existing.question,
+                questionMode: existing.questionMode === 'contextual' ? 'contextual' : 'general',
+                ...(existing.askedDate ? { askedDate: existing.askedDate } : {}),
+                ...(existing.horizonEndDate ? { horizonEndDate: existing.horizonEndDate } : {}),
+                slots: existing.slots || {}
+              },
               dek
             )
           };
@@ -5800,7 +5815,13 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           return;
         }
         const dek = unwrapProfileDek(rootDir, vault);
-        const decrypted = decryptJson<{ question: string; slots: Record<string, any> }>(
+        const decrypted = decryptJson<{
+          question: string;
+          questionMode?: string;
+          askedDate?: string;
+          horizonEndDate?: string;
+          slots: Record<string, any>;
+        }>(
           existing.encryptedPayload,
           dek
         );
@@ -5810,6 +5831,9 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           id: existing.id,
           isProtected: false,
           question: decrypted.question,
+          questionMode: decrypted.questionMode === 'contextual' ? 'contextual' : 'general',
+          ...(decrypted.askedDate ? { askedDate: decrypted.askedDate } : {}),
+          ...(decrypted.horizonEndDate ? { horizonEndDate: decrypted.horizonEndDate } : {}),
           slots: decrypted.slots || {},
           createdAt: existing.createdAt || nowIso,
           updatedAt: nowIso,
@@ -5891,7 +5915,13 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
             resolvedSlots: meta.resolvedSlots,
             auditedCount: meta.auditedCount,
             encryptedPayload: encryptJson(
-              { question: questionItem.question, slots: questionItem.slots || {} },
+              {
+                question: questionItem.question,
+                questionMode: questionItem.questionMode === 'contextual' ? 'contextual' : 'general',
+                ...(questionItem.askedDate ? { askedDate: questionItem.askedDate } : {}),
+                ...(questionItem.horizonEndDate ? { horizonEndDate: questionItem.horizonEndDate } : {}),
+                slots: questionItem.slots || {}
+              },
               dek
             )
           };
@@ -5900,6 +5930,9 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
             id: questionItem.id,
             isProtected: false,
             question: questionItem.question,
+            questionMode: questionItem.questionMode === 'contextual' ? 'contextual' : 'general',
+            ...(questionItem.askedDate ? { askedDate: questionItem.askedDate } : {}),
+            ...(questionItem.horizonEndDate ? { horizonEndDate: questionItem.horizonEndDate } : {}),
             slots: questionItem.slots || {},
             createdAt: existing?.createdAt || questionItem.createdAt || nowIso,
             updatedAt: nowIso,

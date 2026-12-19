@@ -716,7 +716,7 @@ export default function App() {
               // === [ADDON: NATAL_V1_START] ===
               { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },
               // === [ADDON: NATAL_V1_END] ===
-              { id: 'general_question', label: 'General Question', icon: HelpCircle },
+              { id: 'general_question', label: 'Questioning', icon: HelpCircle },
               { id: 'report', label: 'Prediction Studio', icon: FileText },
               { id: 'manifestation', label: 'Event Manifestation Studio', icon: Sparkles },
               { id: 'api', label: 'Query Studio', icon: Server },
@@ -978,8 +978,8 @@ export default function App() {
                       } catch {}
                     }}
                     className="w-9 h-9 rounded-xl flex items-center justify-center bg-sky-600 hover:bg-sky-500 text-white shadow border-t border-sky-300/40 transition cursor-pointer shrink-0"
-                    title="Open General Question (Natal Promise & Delivery Capability)"
-                    aria-label="General Question"
+                    title="Open Questioning (General & Contextual)"
+                    aria-label="Questioning"
                   >
                     <HelpCircle className="w-4 h-4" />
                   </button>

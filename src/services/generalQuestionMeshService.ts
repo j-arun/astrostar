@@ -27,6 +27,31 @@ import {
 export type GeneralQuestionProviderId = 'gemini_pro' | 'claude_fable';
 export type GeneralQuestionSystemId = 'parashara_jaimini' | 'kp_system';
 export type GeneralQuestionSlotId = 'gemini_pro' | 'claude_fable' | 'kp_gemini_pro' | 'kp_claude_fable';
+export type QuestioningMode = 'general' | 'contextual';
+
+export interface ContextualWeightageFactor {
+  label: string;
+  category: string;
+  maxWeight: number;
+  earnedWeight: number;
+  satisfied: boolean;
+  note: string;
+}
+
+export interface ContextualVerdictSummary {
+  askedDate: string;
+  horizonEndDate: string;
+  currentDashaLabel: string;
+  decision: 'YES' | 'NO';
+  probabilityPct: number;
+  totalWeightageMax: number;
+  earnedWeightage: number;
+  satisfiedHalfWeightage: boolean;
+  weightageStatusLabel: string;
+  peakTriggerWindow?: string;
+  summaryLine?: string;
+  factors: ContextualWeightageFactor[];
+}
 
 export function resolveGeneralQuestionSlot(
   systemId: GeneralQuestionSystemId,
@@ -88,11 +113,16 @@ export interface GeneralQuestionSlotResult extends NatalDashaAiSynthesisResult {
   finalVerdict?: string;
   parsedWindows: Stage1BlueprintWindow[];
   validationsByWindowId: Record<string, Stage2WindowValidation>;
+  contextualSummary?: ContextualVerdictSummary;
+  contextualSkySummary?: string;
 }
 
 export interface SavedGeneralQuestionItem {
   id: string;
   question: string;
+  questionMode?: QuestioningMode;
+  askedDate?: string;
+  horizonEndDate?: string;
   createdAt: string;
   updatedAt: string;
   slots: Partial<Record<GeneralQuestionSlotId, GeneralQuestionSlotResult>>;
@@ -917,3 +947,507 @@ export async function runStage2ValidateWindow(params: {
     }
   };
 }
+
+// =============================================================================
+// CONTEXTUAL QUESTIONING ENGINE (TODAY + 2 YEARS · ACTIVE DASHA + 8 GRAHAS, NO MOON)
+// =============================================================================
+
+export interface ContextualComputedContext {
+  personId: string;
+  systemId: GeneralQuestionSystemId;
+  question: string;
+  askedDate: string;
+  horizonEndDate: string;
+  currentDashaLabel: string;
+  profile: NatalPersonProfileInput;
+  placements: NatalPlacement[];
+  dashaTree: NatalMdOption[];
+  evaluation: NatalDashaPromiseEvaluation;
+  lifetimeEval: LifetimeNatalEvaluation;
+  kpModel: KpChartModel;
+  realSkyTwoYearSummary: string;
+  prompt: string;
+  systemInstruction: string;
+  approxTokens: number;
+}
+
+function addTwoYearsIso(startIso: string): string {
+  const dt = new Date(`${startIso}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return startIso;
+  dt.setUTCFullYear(dt.getUTCFullYear() + 2);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Scans the EXACT 2-year window from `askedDate` .. `horizonEndDate` across:
+ *   - Slow / Nodal Grahas: Saturn, Jupiter, Rahu, Ketu
+ *   - Main Inner Grahas: Mars, Mercury, Venus, Sun
+ * Moon is intentionally EXCLUDED for Contextual 2-year probability evaluation.
+ */
+export function buildRealSkyTwoYearContextualStack(params: {
+  startDate: string;
+  endDate: string;
+  natalLagnaIdx: number;
+  natalRashiIdx: number;
+}): string {
+  const { startDate, endDate, natalLagnaIdx, natalRashiIdx } = params;
+  const startMs = Date.parse(`${startDate}T12:00:00Z`);
+  const endMs = Date.parse(`${endDate}T12:00:00Z`);
+  if (isNaN(startMs) || isNaN(endMs) || endMs < startMs) {
+    return `Unable to compute 2-year contextual transit stack for ${startDate} to ${endDate}.`;
+  }
+
+  const totalDays = Math.max(1, Math.round((endMs - startMs) / 86400000));
+  const slowGrahas = ['Saturn', 'Jupiter', 'Rahu', 'Ketu'];
+  const mainInnerGrahas = ['Mars', 'Mercury', 'Venus', 'Sun'];
+  const allContextualGrahas = [...slowGrahas, ...mainInnerGrahas];
+
+  const lines: string[] = [
+    `2-YEAR CONTEXTUAL TRANSIT STACK: ${startDate} to ${endDate} (${totalDays} days)`,
+    `Included Grahas (8): Saturn, Jupiter, Rahu, Ketu (slow/nodal) + Mars, Mercury, Venus, Sun (main inner).`,
+    `Excluded Graha: Moon (intentionally excluded — day-level lunar pinpointing not part of 2-year stack).`
+  ];
+
+  for (const graha of allContextualGrahas) {
+    const isSlow = slowGrahas.includes(graha);
+    const stepDays = isSlow ? 7 : 6;
+    interface Span {
+      signName: string;
+      hL: number;
+      hM: number;
+      motion: string;
+      nakshatra: string;
+      starLord: string;
+      start: string;
+      end: string;
+    }
+    const spans: Span[] = [];
+
+    for (let d = 0; d <= totalDays; d += stepDays) {
+      const dt = new Date(startMs + Math.min(d, totalDays) * 86400000);
+      const iso = dt.toISOString().slice(0, 10);
+      const pos = getGrahaTransitPosition(graha, dt, natalLagnaIdx, natalRashiIdx);
+      const signName = pos.transit_rashi_name.split(' ')[0];
+      const hL = pos.relative_to_natal_lagna.house_number;
+      const hM = pos.relative_to_natal_rashi.house_number;
+      const motion =
+        pos.motion_type === 'Adisara'
+          ? 'Adisara'
+          : pos.is_retrograde
+          ? 'Retrograde(Vakra)'
+          : 'Direct';
+      const nakshatra = pos.graha_pada_chara.nakshatra_name;
+      const starLord = pos.graha_pada_chara.nakshatra_lord.split(' ')[0];
+
+      const prev = spans[spans.length - 1];
+      if (!prev || prev.signName !== signName || prev.motion !== motion || (isSlow && prev.nakshatra !== nakshatra)) {
+        spans.push({ signName, hL, hM, motion, nakshatra, starLord, start: iso, end: iso });
+      } else {
+        prev.end = iso;
+      }
+    }
+
+    lines.push(`\n${graha}${isSlow ? ' [Slow/Nodal]' : ' [Main Inner]'}:`);
+    const maxSegs = isSlow ? 24 : 32;
+    for (const s of spans.slice(0, maxSegs)) {
+      lines.push(
+        `  - ${s.start}..${s.end}: ${s.signName} (L${s.hL}/M${s.hM}) | Motion: ${s.motion} | Star: ${s.nakshatra} (StarL: ${s.starLord})`
+      );
+    }
+    if (spans.length > maxSegs) {
+      lines.push(`  ... (+${spans.length - maxSegs} remaining sign/motion segments inside 2-year horizon)`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+function buildTwoYearDashaStack(params: {
+  dashaTree: NatalMdOption[];
+  lifetimeEval: LifetimeNatalEvaluation;
+  askedDate: string;
+  horizonEndDate: string;
+}): {
+  currentDashaLabel: string;
+  adLines: string[];
+  pdLines: string[];
+} {
+  const { dashaTree, lifetimeEval, askedDate, horizonEndDate } = params;
+  let currentDashaLabel = 'Active Dasha Unavailable';
+
+  const adLines: string[] = [];
+  for (const ad of lifetimeEval.chronologicalAds) {
+    if (ad.endDate < askedDate || ad.startDate > horizonEndDate) continue;
+    const tag = ad.startDate <= askedDate && ad.endDate >= askedDate ? 'ACTIVE TODAY' : 'NEXT IN 2-YR';
+    adLines.push(
+      `- [${tag}] ${ad.mdLord} MD > ${ad.adLord} AD (${ad.startDate} to ${ad.endDate}) | ${ad.sambandhaLabel} | Car:${ad.careerScore}% Fin:${ad.financeScore}% Mar:${ad.marriageScore}% House:${ad.houseScore}% Risk:${ad.watchOutScore}%`
+    );
+  }
+
+  const pdLines: string[] = [];
+  for (const md of dashaTree) {
+    if (md.endDate < askedDate || md.startDate > horizonEndDate) continue;
+    for (const ad of md.antardashas) {
+      if (ad.endDate < askedDate || ad.startDate > horizonEndDate) continue;
+      if (ad.startDate <= askedDate && ad.endDate >= askedDate && currentDashaLabel === 'Active Dasha Unavailable') {
+        currentDashaLabel = `${md.cleanMdLord} MD > ${ad.cleanAdLord} AD`;
+      }
+      for (const pd of ad.pds || []) {
+        if (pd.endDate < askedDate || pd.startDate > horizonEndDate) continue;
+        const isToday = pd.startDate <= askedDate && pd.endDate >= askedDate;
+        if (isToday) {
+          currentDashaLabel = `${md.cleanMdLord} MD > ${ad.cleanAdLord} AD > ${pd.cleanPdLord} PD`;
+        }
+        pdLines.push(
+          `- [${isToday ? 'ACTIVE RIGHT NOW' : 'UPCOMING 2-YR'}] ${md.cleanMdLord} MD > ${ad.cleanAdLord} AD > ${pd.cleanPdLord} PD (${pd.startDate}..${pd.endDate})`
+        );
+      }
+    }
+  }
+
+  return { currentDashaLabel, adLines, pdLines };
+}
+
+export function buildContextualTwoYearContext(params: {
+  personId: string;
+  systemId: GeneralQuestionSystemId;
+  question: string;
+  askedDate?: string;
+  profile: Partial<PersonMaster> & { person_id: string };
+  placements: NatalPlacement[];
+  apiIntervals?: DashaIntervalItem[];
+  enrichment?: NatalV1EnrichmentInput;
+}): ContextualComputedContext {
+  const { personId, systemId, question, profile, placements, apiIntervals, enrichment } = params;
+  const cleanQuestion = question.trim();
+  const askedDate = params.askedDate || new Date().toISOString().slice(0, 10);
+  const horizonEndDate = addTwoYearsIso(askedDate);
+
+  const { dashaTree, evaluation } = evaluateNatalDashaPromise({
+    personId,
+    profile: profile as NatalPersonProfileInput,
+    placements: placements as NatalPlacementRow[],
+    apiIntervals,
+    enrichment
+  });
+
+  const lifetimeEval = evaluateLifetimeNatalWindows(evaluation, dashaTree, askedDate);
+  const rawPlacements = placements as NatalPlacementRow[];
+  const lagnaIdx = evaluation.lagnaIdx;
+  const moonIdx = evaluation.moonIdx;
+  const is001 = personId === '001ME' || isChartSignature001ME(lagnaIdx, moonIdx, rawPlacements);
+
+  const kpModel = buildKpChartModel(evaluation, rawPlacements, {
+    kpSnapshot: enrichment?.kpSnapshot,
+    profile: profile as any
+  });
+
+  const { currentDashaLabel, adLines, pdLines } = buildTwoYearDashaStack({
+    dashaTree,
+    lifetimeEval,
+    askedDate,
+    horizonEndDate
+  });
+
+  const realSkyTwoYearSummary = buildRealSkyTwoYearContextualStack({
+    startDate: askedDate,
+    endDate: horizonEndDate,
+    natalLagnaIdx: lagnaIdx,
+    natalRashiIdx: moonIdx
+  });
+
+  const d1Lines = Object.values(evaluation.planetsD1).map(p => {
+    const flags: string[] = [];
+    if (p.isRetro) flags.push('R');
+    if (p.dignity) flags.push(p.dignity);
+    if (p.hasNeechaBhanga) flags.push('NB');
+    if (p.isCombust) flags.push('Comb');
+    return `${p.planet} | ${p.signName} | L${p.hLagna}/M${p.hMoon} | ${p.degStr} | ${p.nakshatra} P${p.pada}${flags.length ? ` | ${flags.join(',')}` : ''}`;
+  });
+
+  const vargaSummaries = ['D2', 'D4', 'D7', 'D9', 'D10', 'D11', 'D12', 'D30']
+    .map(k => {
+      const v = evaluation.vargas[k];
+      if (!v) return null;
+      const occ = (v.houses || [])
+        .filter(h => Array.isArray(h.planets) && h.planets.length > 0)
+        .map(h => `H${h.house}(${h.sign}):${h.planets.join(',')}`)
+        .join(' | ');
+      return `${k} (Lagna ${v.lagnaSign}): ${occ || 'Empty'}`;
+    })
+    .filter(Boolean) as string[];
+
+  const savMap = is001 ? CALIBRATED_ASHTAKAVARGA_001ME?.savTotalPoints : evaluation.ashtakavarga?.savTotalPoints;
+  const savLine = savMap
+    ? Object.entries(savMap)
+        .map(([idx, pts]) => `S${idx}:${pts}`)
+        .join(' | ')
+    : '';
+
+  const shadbalaRows = is001 && SHADBALA_STRENGTHS_001ME
+    ? Object.entries(SHADBALA_STRENGTHS_001ME).map(([pl, val]: [string, any]) => `${pl}:${val.rupas ?? val.totalRupas ?? val}`)
+    : (evaluation.shadbalaEntries || []).map(s => `${s.planet}:${s.total} (${s.ratio},${s.status})`);
+
+  const contextualLaw = [
+    `CONTEXTUAL 2-YEAR EVALUATION LAW (FROM ${askedDate} TO ${horizonEndDate}):`,
+    `You are evaluating the immediate probability of the user's question materializing RIGHT NOW in the active Dasha-Bhukti (${currentDashaLabel}) and across the ENTIRE 2-YEAR STACK from ${askedDate} through ${horizonEndDate}.`,
+    'STRICT GRAHA SCOPE: Evaluate BOTH the Slow/Nodal Grahas (Saturn, Jupiter, Rahu, Ketu) AND the Main Inner Grahas (Mars, Mercury, Venus, Sun) supplied below. Do NOT rely on Moon transits.',
+    'STRICT 100-POINT WEIGHTAGE & YES/NO RULE:',
+    'Score the 4 mandatory weightage pillars honestly so `earnedWeightage` equals `probabilityPct` (0 to 100):',
+    '  1. Natal Promise & Structural Strength (maxWeight: 20)',
+    '  2. Current Active MD > AD & 2-Year PD Stack (maxWeight: 30)',
+    '  3. Slow Grahas 2-Year Stack: Saturn, Jupiter, Rahu, Ketu (maxWeight: 30)',
+    '  4. Main Inner Grahas 2-Year Stack: Mars, Mercury, Venus, Sun (maxWeight: 20)',
+    '- DECISION RULE: Strictly `YES` if `probabilityPct > 50`, and `NO` if `probabilityPct <= 50`.',
+    '- LOW WEIGHTAGE HONESTY: If fewer than half of the total weightage criteria (< 50 / 100) are satisfied, you MUST declare **NO**, show the exact low weightage score (e.g., 32 / 100), and explain clearly which pillars failed without inflating the percentage.',
+    'OUTPUT STRUCTURE:',
+    '1. Start with `## Contextual Verdict (2-Year Window)` — state **YES** or **NO**, **XX% Possibility**, **Earned Weightage XX / 100** (noting clearly whether half weightage >= 50 is met or not), active Dasha-Bhukti today, and peak 2-year trigger window in 4–5 crisp lines.',
+    '2. Render the **Weightage Breakdown Table** (`| Weightage Pillar | Category | Earned / Max | Met? | Astrological Basis |`).',
+    '3. Render the **Current Dasha-Bhukti & 2-Year Graha Stack Audit** covering active MD/AD/PD, Saturn/Jupiter/Rahu/Ketu (direct vs retrograde/adisara & nakshatra/star-lord), and Mars/Mercury/Venus/Sun alignment.',
+    '4. Append ONE clean fenced `json` block at the very end:',
+    '```json',
+    '{"decision":"YES","probabilityPct":68,"totalWeightageMax":100,"earnedWeightage":68,"peakTriggerWindow":"YYYY-MM to YYYY-MM","summaryLine":"Concise 1-2 line verdict.","factors":[{"label":"Natal Promise & Structural Strength","category":"Natal Base","maxWeight":20,"earnedWeight":16,"satisfied":true,"note":"Reason"},{"label":"Active Dasha-Bhukti & 2-Yr PD Stack","category":"Dasha-Bhukti","maxWeight":30,"earnedWeight":22,"satisfied":true,"note":"Reason"},{"label":"Slow Grahas: Saturn, Jupiter, Rahu, Ketu","category":"Slow Grahas","maxWeight":30,"earnedWeight":18,"satisfied":true,"note":"Reason"},{"label":"Main Inner Grahas: Mars, Mercury, Venus, Sun","category":"Main Grahas","maxWeight":20,"earnedWeight":12,"satisfied":true,"note":"Reason"}]}',
+    '```'
+  ].join('\n');
+
+  let systemInstruction = '';
+  let prompt = '';
+
+  if (systemId === 'kp_system') {
+    const kpChrono = buildKpChronologicalDbaSections({
+      kpModel,
+      lifetimeEval,
+      dashaTree,
+      todayIso: askedDate,
+      nearTermMonths: 24
+    });
+    systemInstruction =
+      'You are an Expert Krishnamurti Paddhati (KP) Master Astrologer executing a Contextual 2-Year Yes/No & Weightage Audit. Evaluate strictly from KP 12 Placidus Cusps, Cuspal Sub-Lords, 4-Step ABCD Significators, the running MD > AD > PD stack over the exact next 2 years, and the real 8-graha transit stack (Saturn, Jupiter, Rahu, Ketu, Mars, Mercury, Venus, Sun — excluding Moon). Strictly apply >50% = YES and <=50% = NO with full 100-point weightage accounting.';
+
+    prompt = [
+      `[CONTEXTUAL QUESTIONING (KP SYSTEM) · 2-YEAR STACK FROM ${askedDate} TO ${horizonEndDate}]`,
+      `Question Date Anchor: ${askedDate} | 2-Year Horizon End: ${horizonEndDate} | Running Today: ${currentDashaLabel}`,
+      `KP Lagna: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL:${kpModel.lagnaInfo.starLord} / SubL:${kpModel.lagnaInfo.subLord}) | Janma Rashi: ${evaluation.moonSign} | Janma Star: ${evaluation.janmaStar}`,
+      `Ayanamsa: ${kpModel.ayanamsaLabel} | Basis: ${kpModel.hasExactPlacidus ? 'Exact Placidus Cusps' : 'Equal-House Fallback'}`,
+      `[KP CONFIDENCE & GUARDRAIL]\n${getKpConfidenceAndMissingRulesBlock(kpModel)}`,
+      `[KP CUSPS & 4-STEP ABCD SIGNIFICATORS]\n${formatKpModelBlocks(kpModel)}`,
+      `[2-YEAR ACTIVE & UPCOMING DASHA-BHUKTI-PRATYANTARDASHA STACK (${askedDate}..${horizonEndDate})]\n${kpChrono.activeAndNearTermPdLines.join('\n') || pdLines.join('\n')}`,
+      `[2-YEAR REAL EPHEMERIS TRANSIT STACK (8 GRAHAS · NO MOON)]\n${realSkyTwoYearSummary}`,
+      `[OUTPUT INSTRUCTIONS]\n${contextualLaw}`,
+      `[USER CONTEXTUAL QUESTION]\n${cleanQuestion}`
+    ].join('\n\n');
+  } else {
+    systemInstruction =
+      'You are a Master Classical Parashara & Jaimini Vedic Astrologer executing a Contextual 2-Year Yes/No & Weightage Audit. Evaluate strictly from Natal D1/Vargas/SAV/Shadbala/Yogas/Jaimini Karakas, the running MD > AD > PD stack over the exact next 2 years, and the real 8-graha transit stack (Saturn, Jupiter, Rahu, Ketu, Mars, Mercury, Venus, Sun — excluding Moon). Strictly apply >50% = YES and <=50% = NO with honest 100-point weightage accounting.';
+
+    prompt = [
+      `[CONTEXTUAL QUESTIONING (PARASHARA & JAIMINI) · 2-YEAR STACK FROM ${askedDate} TO ${horizonEndDate}]`,
+      `Question Date Anchor: ${askedDate} | 2-Year Horizon End: ${horizonEndDate} | Running Today: ${currentDashaLabel}`,
+      `Lagna: ${evaluation.lagnaSign} (L1) | Janma Rashi: ${evaluation.moonSign} (M1) | Janma Star: ${evaluation.janmaStar}`,
+      `[D1 PLACEMENTS]\n${d1Lines.join('\n')}`,
+      `[DIVISIONAL CHARTS (D2..D30)]\n${vargaSummaries.join('\n')}`,
+      savLine ? `[SARVASHTAKAVARGA (SAV)]\n${savLine}` : '',
+      shadbalaRows.length ? `[SHADBALA]\n${shadbalaRows.join(' | ')}` : '',
+      `[JAIMINI KARAKAS & ARUDHAS]\n${evaluation.jaiminiKarakas.map(k => `${k.rank}:${k.planet}(L${k.hL})`).join(' | ')} | ${evaluation.arudhas.slice(0, 8).map(a => `${a.label}:${a.signName}(L${a.hL})`).join(', ')}`,
+      `[YOGAS & DOSHAS]\n${[...(evaluation.yogasAndDoshas?.rajaYogas || []).map(y => `- [RAJA] ${y.name}: ${y.condition}`), ...(evaluation.yogasAndDoshas?.generalYogas || []).map(y => `- [YOGA] ${y.name}: ${y.condition}`), ...(evaluation.yogasAndDoshas?.doshas || []).map(d => `- [DOSHA:${d.status}] ${d.name}`)].join('\n') || 'None'}`,
+      `[2-YEAR ACTIVE & UPCOMING MD > AD OVERVIEW (${askedDate}..${horizonEndDate})]\n${adLines.join('\n') || 'None'}`,
+      `[2-YEAR ACTIVE & UPCOMING PRATYANTARDASHA STACK (${askedDate}..${horizonEndDate})]\n${pdLines.join('\n') || 'None'}`,
+      `[2-YEAR REAL EPHEMERIS TRANSIT STACK (8 GRAHAS · NO MOON)]\n${realSkyTwoYearSummary}`,
+      `[OUTPUT INSTRUCTIONS]\n${contextualLaw}`,
+      `[USER CONTEXTUAL QUESTION]\n${cleanQuestion}`
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
+  return {
+    personId,
+    systemId,
+    question: cleanQuestion,
+    askedDate,
+    horizonEndDate,
+    currentDashaLabel,
+    profile: profile as NatalPersonProfileInput,
+    placements,
+    dashaTree,
+    evaluation,
+    lifetimeEval,
+    kpModel,
+    realSkyTwoYearSummary,
+    prompt,
+    systemInstruction,
+    approxTokens: Math.round(prompt.length / 4)
+  };
+}
+
+export function parseContextualSummaryFromMarkdown(
+  rawMarkdown: string,
+  meta: {
+    askedDate: string;
+    horizonEndDate: string;
+    currentDashaLabel: string;
+  }
+): {
+  displayMarkdown: string;
+  finalVerdict: string;
+  contextualSummary: ContextualVerdictSummary;
+} {
+  let clean = (rawMarkdown || '').trim();
+  const blockRegex = /```(?:json|contextual_json)\s*\n([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null = null;
+  let foundBlock = '';
+  let foundJson = '';
+
+  while ((match = blockRegex.exec(clean)) !== null) {
+    const body = (match[1] || '').trim();
+    if (body.includes('"probabilityPct"') || body.includes('"decision"') || body.includes('"factors"')) {
+      foundBlock = match[0];
+      foundJson = body;
+    }
+  }
+
+  let parsedPct: number | null = null;
+  let totalWeightageMax = 100;
+  let earnedWeightage: number | null = null;
+  let peakTriggerWindow = '';
+  let summaryLine = '';
+  let factors: ContextualWeightageFactor[] = [];
+
+  if (foundJson) {
+    try {
+      const obj = JSON.parse(foundJson);
+      if (typeof obj.probabilityPct === 'number' && Number.isFinite(obj.probabilityPct)) {
+        parsedPct = Math.min(100, Math.max(0, Math.round(obj.probabilityPct)));
+      }
+      if (typeof obj.totalWeightageMax === 'number' && obj.totalWeightageMax > 0) {
+        totalWeightageMax = Math.round(obj.totalWeightageMax);
+      }
+      if (typeof obj.earnedWeightage === 'number' && Number.isFinite(obj.earnedWeightage)) {
+        earnedWeightage = Math.min(totalWeightageMax, Math.max(0, Math.round(obj.earnedWeightage)));
+      }
+      if (typeof obj.peakTriggerWindow === 'string') {
+        peakTriggerWindow = obj.peakTriggerWindow.trim();
+      }
+      if (typeof obj.summaryLine === 'string') {
+        summaryLine = obj.summaryLine.trim();
+      }
+      if (Array.isArray(obj.factors)) {
+        factors = obj.factors.map((f: any) => {
+          const maxW = Math.max(1, Math.round(Number(f.maxWeight) || 25));
+          const earnedW = Math.min(maxW, Math.max(0, Math.round(Number(f.earnedWeight) || 0)));
+          const satisfied = typeof f.satisfied === 'boolean' ? f.satisfied : earnedW >= maxW * 0.5;
+          return {
+            label: String(f.label || 'Weightage Factor').trim(),
+            category: String(f.category || 'Astrology').trim(),
+            maxWeight: maxW,
+            earnedWeight: earnedW,
+            satisfied,
+            note: String(f.note || '').trim()
+          };
+        });
+      }
+      if (foundBlock) {
+        clean = clean.replace(foundBlock, '').trim();
+      }
+    } catch {}
+  }
+
+  if (factors.length > 0) {
+    const sumMax = factors.reduce((s, f) => s + f.maxWeight, 0);
+    const sumEarned = factors.reduce((s, f) => s + f.earnedWeight, 0);
+    if (sumMax > 0) {
+      totalWeightageMax = sumMax;
+      earnedWeightage = sumEarned;
+      if (parsedPct === null) {
+        parsedPct = Math.round((sumEarned / sumMax) * 100);
+      }
+    }
+  }
+
+  if (parsedPct === null) {
+    const pctMatch = clean.match(/(\d{1,3})\s*%\s*(?:Possibility|Probability|Chance)/i) || clean.match(/(?:Possibility|Probability)[:\s*]+(\d{1,3})\s*%/i);
+    if (pctMatch) {
+      parsedPct = Math.min(100, Math.max(0, parseInt(pctMatch[1], 10)));
+    }
+  }
+
+  const finalPct = parsedPct ?? 0;
+  const finalEarned = earnedWeightage ?? Math.round((finalPct / 100) * totalWeightageMax);
+  const halfMark = totalWeightageMax / 2;
+  const decision: 'YES' | 'NO' = finalPct > 50 ? 'YES' : 'NO';
+  const satisfiedHalfWeightage = finalEarned > halfMark;
+  const weightageStatusLabel =
+    finalEarned > halfMark
+      ? `Above Half Weightage (${finalEarned} / ${totalWeightageMax})`
+      : finalEarned === halfMark
+      ? `At 50% Borderline (${finalEarned} / ${totalWeightageMax})`
+      : `Low Weightage · Below Half (${finalEarned} / ${totalWeightageMax})`;
+
+  const extractedVerdict =
+    summaryLine ||
+    extractFinalVerdict(clean) ||
+    `${decision} (${finalPct}% possibility · Weightage ${finalEarned}/${totalWeightageMax}) over ${meta.askedDate} to ${meta.horizonEndDate}.`;
+
+  return {
+    displayMarkdown: clean,
+    finalVerdict: extractedVerdict,
+    contextualSummary: {
+      askedDate: meta.askedDate,
+      horizonEndDate: meta.horizonEndDate,
+      currentDashaLabel: meta.currentDashaLabel,
+      decision,
+      probabilityPct: finalPct,
+      totalWeightageMax,
+      earnedWeightage: finalEarned,
+      satisfiedHalfWeightage,
+      weightageStatusLabel,
+      ...(peakTriggerWindow ? { peakTriggerWindow } : {}),
+      ...(summaryLine ? { summaryLine } : {}),
+      factors
+    }
+  };
+}
+
+export async function runContextualQuestionAnalysis(params: {
+  providerId: GeneralQuestionProviderId;
+  context: ContextualComputedContext;
+  abortSignal?: AbortSignal;
+}): Promise<GeneralQuestionSlotResult> {
+  const res = await runNatalDashaAISynthesis({
+    providerId: params.providerId,
+    prompt: params.context.prompt,
+    systemInstruction: params.context.systemInstruction,
+    abortSignal: params.abortSignal
+  });
+
+  if (!res.success) {
+    return {
+      ...res,
+      zeroTransitsVerified: false,
+      displayMarkdown: '',
+      parsedWindows: [],
+      validationsByWindowId: {}
+    };
+  }
+
+  const parsed = parseContextualSummaryFromMarkdown(res.answerMarkdown, {
+    askedDate: params.context.askedDate,
+    horizonEndDate: params.context.horizonEndDate,
+    currentDashaLabel: params.context.currentDashaLabel
+  });
+
+  return {
+    ...res,
+    savedAt: new Date().toISOString(),
+    promptUsed: params.context.prompt,
+    systemInstructionUsed: params.context.systemInstruction,
+    zeroTransitsVerified: false,
+    displayMarkdown: parsed.displayMarkdown,
+    finalVerdict: parsed.finalVerdict,
+    parsedWindows: [],
+    validationsByWindowId: {},
+    contextualSummary: parsed.contextualSummary,
+    contextualSkySummary: params.context.realSkyTwoYearSummary
+  };
+}
+

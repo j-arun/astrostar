@@ -6,6 +6,22 @@ import https from 'https';
 import path from 'path';
 import pg from 'pg';
 import { createReportFilenameTimestamp } from './src/services/reportFilename.ts';
+import {
+  beginProfileVaultSetup,
+  confirmProfileVaultSetup,
+  createUnlockSession,
+  decryptJson,
+  encryptJson,
+  listProtectedProfileIds,
+  loadProfileVault,
+  resolveConfinedPath,
+  revokeAllProfileSessions,
+  revokeUnlockSession,
+  sanitizeCode,
+  unwrapProfileDek,
+  validateUnlockSession,
+  verifyProfileVaultCredential
+} from './src/server/vaultSecurity.ts';
 
 export interface ServerApiOptions {
   rootDir: string;
@@ -5389,13 +5405,12 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
   });
 
   // ---------------------------------------------------------------------------
-  // GENERAL QUESTION 2-STAGE BLIND BLUEPRINT + REAL-SKY MESH (/api/general-questions)
+  // PER-PROFILE AUTHENTICATOR (TOTP) & RECOVERY PASSPHRASE VAULT
+  // (/api/profile-security)
   // ---------------------------------------------------------------------------
-  app.use('/api/general-questions', async (req: Request, res: Response) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  app.use('/api/profile-security', async (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
 
     if (req.method === 'OPTIONS') {
       res.statusCode = 204;
@@ -5404,32 +5419,202 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     }
 
     const reqUrl = new URL(req.url || '/', 'http://localhost');
-    const dirPath = path.resolve(rootDir, 'data', 'general_questions');
-    const sanitizePersonCode = (raw: unknown): string =>
-      String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+    const subPath = reqUrl.pathname.replace(/\/+$/, '') || '/';
 
-    if (req.method === 'GET') {
+    if (req.method === 'GET' && subPath === '/') {
       try {
-        const code = sanitizePersonCode(reqUrl.searchParams.get('person_id') || '');
+        const code = sanitizeCode(reqUrl.searchParams.get('person_id') || '');
+        const protectedProfiles = listProtectedProfileIds(rootDir);
+        if (!code) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, protectedProfiles }));
+          return;
+        }
+        const vault = loadProfileVault(rootDir, code);
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          enabled: Boolean(vault?.enabled),
+          hasPendingSetup: Boolean(vault && (!vault.enabled || vault.pendingTotpSecretEnc)),
+          updatedAt: vault?.updatedAt || null,
+          protectedProfiles
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to read vault status.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/setup-begin') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const result = await beginProfileVaultSetup({
+          rootDir,
+          personId: code,
+          label: typeof payload.label === 'string' ? payload.label.slice(0, 48) : undefined,
+          passphrase: String(payload.passphrase || ''),
+          replaceExistingWithPassphrase:
+            typeof payload.existing_passphrase === 'string' ? payload.existing_passphrase : undefined
+        });
+        res.statusCode = 200;
+        res.end(JSON.stringify({ success: true, personId: code, ...result }));
+      } catch (err: any) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Could not start Authenticator setup.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/setup-confirm') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const result = confirmProfileVaultSetup({
+          rootDir,
+          personId: code,
+          totpCode: String(payload.totp_code || '')
+        });
+        res.statusCode = result.success ? 200 : 401;
+        res.end(JSON.stringify({
+          ...result,
+          personId: code,
+          enabled: result.success,
+          protectedProfiles: listProtectedProfileIds(rootDir)
+        }));
+      } catch (err: any) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Could not confirm Authenticator setup.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/verify') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const method = payload.method === 'passphrase' ? 'passphrase' : 'totp';
+        const result = verifyProfileVaultCredential({
+          rootDir,
+          personId: code,
+          method,
+          credential: String(payload.credential || '')
+        });
+        res.statusCode = result.valid ? 200 : 401;
+        res.end(JSON.stringify({ success: result.valid, error: result.error }));
+      } catch (err: any) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Verification failed.' }));
+      }
+      return;
+    }
+
+    res.statusCode = 404;
+    res.end(JSON.stringify({ success: false, error: 'Not found.' }));
+  });
+
+  // ---------------------------------------------------------------------------
+  // GENERAL QUESTION — NATAL PROMISE & DELIVERY CAPABILITY
+  // (/api/general-questions) with per-question AES-256-GCM encryption
+  // ---------------------------------------------------------------------------
+  app.use('/api/general-questions', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const subPath = reqUrl.pathname.replace(/\/+$/, '') || '/';
+    const dirPath = path.resolve(rootDir, 'data', 'general_questions');
+
+    const getBearer = (): string => {
+      const auth = String(req.headers['authorization'] || '');
+      return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    };
+
+    const computeLedgerMeta = (slots: Record<string, any> | undefined) => {
+      const safeSlots = slots && typeof slots === 'object' ? slots : {};
+      const resolvedSlots = Object.entries(safeSlots)
+        .filter(([, data]: [string, any]) => Boolean(data?.success))
+        .map(([k]) => k);
+      const auditedCount = Object.values(safeSlots).reduce(
+        (sum: number, data: any) => sum + Object.keys(data?.validationsByWindowId || {}).length,
+        0
+      );
+      return { resolvedSlots, auditedCount };
+    };
+
+    const toPublicRecord = (entry: any) => {
+      if (entry?.isProtected) {
+        return {
+          id: entry.id,
+          isProtected: true,
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
+          resolvedSlots: Array.isArray(entry.resolvedSlots) ? entry.resolvedSlots : [],
+          auditedCount: Number(entry.auditedCount || 0)
+        };
+      }
+      const meta = computeLedgerMeta(entry?.slots);
+      return {
+        ...entry,
+        isProtected: false,
+        resolvedSlots: meta.resolvedSlots,
+        auditedCount: meta.auditedCount
+      };
+    };
+
+    const readList = (code: string): { filePath: string; relPath: string; questions: any[]; updatedAt: string | null } => {
+      const filePath = resolveConfinedPath(dirPath, `${code}.json`);
+      const relPath = `data/general_questions/${code}.json`;
+      if (!fs.existsSync(filePath)) {
+        return { filePath, relPath, questions: [], updatedAt: null };
+      }
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+      return {
+        filePath,
+        relPath,
+        questions: Array.isArray(parsed?.questions) ? parsed.questions : [],
+        updatedAt: parsed?.updatedAt || null
+      };
+    };
+
+    const writeList = (code: string, questions: any[]) => {
+      if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
+      const filePath = resolveConfinedPath(dirPath, `${code}.json`);
+      const nowIso = new Date().toISOString();
+      if (questions.length === 0) {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        return null;
+      }
+      fs.writeFileSync(filePath, JSON.stringify({ personId: code, questions, updatedAt: nowIso }, null, 2), {
+        encoding: 'utf-8',
+        mode: 0o600
+      });
+      return nowIso;
+    };
+
+    if (req.method === 'GET' && subPath === '/') {
+      try {
+        const code = sanitizeCode(reqUrl.searchParams.get('person_id') || '');
         if (!code) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
           return;
         }
-        const filePath = path.resolve(dirPath, `${code}.json`);
-        const relPath = `data/general_questions/${code}.json`;
-        if (!fs.existsSync(filePath)) {
-          res.statusCode = 200;
-          res.end(JSON.stringify({ success: true, personId: code, questions: [], updatedAt: null, filePath: relPath }));
-          return;
-        }
-        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+        const { questions, updatedAt, relPath } = readList(code);
         res.statusCode = 200;
         res.end(JSON.stringify({
           success: true,
           personId: code,
-          questions: Array.isArray(parsed?.questions) ? parsed.questions : [],
-          updatedAt: parsed?.updatedAt || null,
+          questions: questions.map(toPublicRecord),
+          updatedAt,
           filePath: relPath
         }));
       } catch (err: any) {
@@ -5439,12 +5624,221 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       return;
     }
 
-    if (req.method === 'POST') {
+    if (req.method === 'POST' && subPath === '/unlock') {
       try {
-        const bodyText = await readRequestBody(req);
-        const payload = JSON.parse(bodyText || '{}');
-        const code = sanitizePersonCode(payload.person_id);
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const questionId = String(payload.question_id || '').trim();
+        const method = payload.method === 'passphrase' ? 'passphrase' : 'totp';
+        const credential = String(payload.credential || '');
+        if (!code || !questionId) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing person_id or question_id.' }));
+          return;
+        }
+        const check = verifyProfileVaultCredential({ rootDir, personId: code, method, credential });
+        if (!check.valid || !check.vault) {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ success: false, error: check.error || 'Verification failed.' }));
+          return;
+        }
+        const { questions } = readList(code);
+        const target = questions.find(q => q?.id === questionId);
+        if (!target) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ success: false, error: 'Question not found.' }));
+          return;
+        }
+        if (!target.isProtected) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, questionItem: toPublicRecord(target) }));
+          return;
+        }
+        const dek = unwrapProfileDek(rootDir, check.vault);
+        const decrypted = decryptJson<{ question: string; slots: Record<string, any> }>(
+          target.encryptedPayload,
+          dek
+        );
+        const session = createUnlockSession(code, questionId, method);
+        const meta = computeLedgerMeta(decrypted.slots);
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          unlockToken: session.token,
+          expiresAt: session.expiresAt,
+          method,
+          questionItem: {
+            id: target.id,
+            isProtected: true,
+            question: decrypted.question,
+            slots: decrypted.slots || {},
+            createdAt: target.createdAt,
+            updatedAt: target.updatedAt,
+            resolvedSlots: meta.resolvedSlots,
+            auditedCount: meta.auditedCount
+          }
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Could not unlock question.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/lock') {
+      revokeUnlockSession(getBearer());
+      res.statusCode = 200;
+      res.end(JSON.stringify({ success: true }));
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/protect') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const questionId = String(payload.question_id || '').trim();
+        const vault = loadProfileVault(rootDir, code);
+        if (!vault || !vault.enabled) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({
+            success: false,
+            error: 'Set up Microsoft Authenticator for this profile in Settings before protecting a question.'
+          }));
+          return;
+        }
+        const { questions, relPath } = readList(code);
+        const idx = questions.findIndex(q => q?.id === questionId);
+        if (idx === -1) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ success: false, error: 'Question not found.' }));
+          return;
+        }
+        const existing = questions[idx];
+        if (!existing.isProtected) {
+          const dek = unwrapProfileDek(rootDir, vault);
+          const meta = computeLedgerMeta(existing.slots);
+          const nowIso = new Date().toISOString();
+          questions[idx] = {
+            id: existing.id,
+            isProtected: true,
+            createdAt: existing.createdAt || nowIso,
+            updatedAt: nowIso,
+            resolvedSlots: meta.resolvedSlots,
+            auditedCount: meta.auditedCount,
+            encryptedPayload: encryptJson(
+              { question: existing.question, slots: existing.slots || {} },
+              dek
+            )
+          };
+          const updatedAt = writeList(code, questions);
+          res.statusCode = 200;
+          res.end(JSON.stringify({
+            success: true,
+            personId: code,
+            questions: questions.map(toPublicRecord),
+            updatedAt,
+            filePath: relPath
+          }));
+          return;
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          questions: questions.map(toPublicRecord),
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to protect question.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/unprotect') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const questionId = String(payload.question_id || '').trim();
+        const bearer = getBearer();
+        let vault = loadProfileVault(rootDir, code);
+
+        const activeSession = validateUnlockSession(bearer, code, questionId);
+        if (!activeSession) {
+          const method = payload.method === 'passphrase' ? 'passphrase' : 'totp';
+          const check = verifyProfileVaultCredential({
+            rootDir,
+            personId: code,
+            method,
+            credential: String(payload.credential || '')
+          });
+          if (!check.valid || !check.vault) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({ success: false, error: check.error || 'Authenticator verification required.' }));
+            return;
+          }
+          vault = check.vault;
+        }
+
+        if (!vault) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Profile vault not found.' }));
+          return;
+        }
+
+        const { questions, relPath } = readList(code);
+        const idx = questions.findIndex(q => q?.id === questionId);
+        if (idx === -1) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ success: false, error: 'Question not found.' }));
+          return;
+        }
+        const existing = questions[idx];
+        if (!existing.isProtected) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, questions: questions.map(toPublicRecord), filePath: relPath }));
+          return;
+        }
+        const dek = unwrapProfileDek(rootDir, vault);
+        const decrypted = decryptJson<{ question: string; slots: Record<string, any> }>(
+          existing.encryptedPayload,
+          dek
+        );
+        const meta = computeLedgerMeta(decrypted.slots);
+        const nowIso = new Date().toISOString();
+        questions[idx] = {
+          id: existing.id,
+          isProtected: false,
+          question: decrypted.question,
+          slots: decrypted.slots || {},
+          createdAt: existing.createdAt || nowIso,
+          updatedAt: nowIso,
+          resolvedSlots: meta.resolvedSlots,
+          auditedCount: meta.auditedCount
+        };
+        if (bearer) revokeUnlockSession(bearer);
+        const updatedAt = writeList(code, questions);
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          questions: questions.map(toPublicRecord),
+          updatedAt,
+          filePath: relPath
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to remove protection.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
         const questionItem = payload.question_item;
+        const shouldProtect = Boolean(payload.protect || questionItem?.isProtected);
         if (!code) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
@@ -5455,30 +5849,81 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           res.end(JSON.stringify({ success: false, error: 'Missing question_item payload.' }));
           return;
         }
-        if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
-        const filePath = path.resolve(dirPath, `${code}.json`);
-        const relPath = `data/general_questions/${code}.json`;
 
-        let questions: any[] = [];
-        if (fs.existsSync(filePath)) {
-          try {
-            const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
-            if (Array.isArray(parsed?.questions)) questions = parsed.questions;
-          } catch {}
-        }
-
-        const nowIso = new Date().toISOString();
+        const { questions, relPath } = readList(code);
         const idx = questions.findIndex(q => q?.id === questionItem.id);
-        const updatedEntry = { ...questionItem, updatedAt: nowIso };
-        if (idx >= 0) {
-          questions[idx] = updatedEntry;
+        const existing = idx >= 0 ? questions[idx] : null;
+        const nowIso = new Date().toISOString();
+        const meta = computeLedgerMeta(questionItem.slots);
+
+        let entryToStore: any;
+        let issuedToken: string | undefined;
+        let issuedExpiresAt: number | undefined;
+
+        if (shouldProtect || existing?.isProtected) {
+          const vault = loadProfileVault(rootDir, code);
+          if (!vault || !vault.enabled) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({
+              success: false,
+              error: 'Set up Microsoft Authenticator for this profile in Settings before saving a protected question.'
+            }));
+            return;
+          }
+          if (existing?.isProtected) {
+            const validSession = validateUnlockSession(getBearer(), code, existing.id);
+            if (!validSession) {
+              res.statusCode = 401;
+              res.end(JSON.stringify({ success: false, error: 'Unlock this protected question before modifying it.' }));
+              return;
+            }
+          } else {
+            const session = createUnlockSession(code, questionItem.id, 'totp');
+            issuedToken = session.token;
+            issuedExpiresAt = session.expiresAt;
+          }
+          const dek = unwrapProfileDek(rootDir, vault);
+          entryToStore = {
+            id: questionItem.id,
+            isProtected: true,
+            createdAt: existing?.createdAt || questionItem.createdAt || nowIso,
+            updatedAt: nowIso,
+            resolvedSlots: meta.resolvedSlots,
+            auditedCount: meta.auditedCount,
+            encryptedPayload: encryptJson(
+              { question: questionItem.question, slots: questionItem.slots || {} },
+              dek
+            )
+          };
         } else {
-          questions = [updatedEntry, ...questions];
+          entryToStore = {
+            id: questionItem.id,
+            isProtected: false,
+            question: questionItem.question,
+            slots: questionItem.slots || {},
+            createdAt: existing?.createdAt || questionItem.createdAt || nowIso,
+            updatedAt: nowIso,
+            resolvedSlots: meta.resolvedSlots,
+            auditedCount: meta.auditedCount
+          };
         }
 
-        fs.writeFileSync(filePath, JSON.stringify({ personId: code, questions, updatedAt: nowIso }, null, 2), 'utf-8');
+        if (idx >= 0) {
+          questions[idx] = entryToStore;
+        } else {
+          questions.unshift(entryToStore);
+        }
+
+        const updatedAt = writeList(code, questions);
         res.statusCode = 200;
-        res.end(JSON.stringify({ success: true, personId: code, questions, updatedAt: nowIso, filePath: relPath }));
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          questions: questions.map(toPublicRecord),
+          updatedAt,
+          filePath: relPath,
+          ...(issuedToken ? { unlockToken: issuedToken, expiresAt: issuedExpiresAt } : {})
+        }));
       } catch (err: any) {
         res.statusCode = 500;
         res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to save general question.' }));
@@ -5486,9 +5931,9 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       return;
     }
 
-    if (req.method === 'DELETE') {
+    if (req.method === 'DELETE' && subPath === '/') {
       try {
-        const code = sanitizePersonCode(reqUrl.searchParams.get('person_id') || '');
+        const code = sanitizeCode(reqUrl.searchParams.get('person_id') || '');
         const deleteAll = reqUrl.searchParams.get('all') === '1' || reqUrl.searchParams.get('all') === 'true';
         const questionId = String(reqUrl.searchParams.get('question_id') || '').trim();
         if (!code || (!deleteAll && !questionId)) {
@@ -5496,33 +5941,26 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           res.end(JSON.stringify({ success: false, error: 'Missing person_id or question_id.' }));
           return;
         }
-        const filePath = path.resolve(dirPath, `${code}.json`);
-        const relPath = `data/general_questions/${code}.json`;
-        if (!fs.existsSync(filePath)) {
-          res.statusCode = 200;
-          res.end(JSON.stringify({ success: true, personId: code, questions: [], updatedAt: null, filePath: relPath }));
-          return;
-        }
+        const { questions, relPath } = readList(code);
         if (deleteAll) {
-          fs.unlinkSync(filePath);
+          revokeAllProfileSessions(code);
+          writeList(code, []);
           res.statusCode = 200;
           res.end(JSON.stringify({ success: true, personId: code, deletedAll: true, questions: [], updatedAt: null, filePath: relPath }));
           return;
         }
-        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
-        const nextQuestions = (Array.isArray(parsed?.questions) ? parsed.questions : []).filter(
-          (q: any) => q?.id !== questionId
-        );
-        if (nextQuestions.length === 0) {
-          fs.unlinkSync(filePath);
-          res.statusCode = 200;
-          res.end(JSON.stringify({ success: true, personId: code, deletedQuestionId: questionId, questions: [], updatedAt: null, filePath: relPath }));
-          return;
-        }
-        const nowIso = new Date().toISOString();
-        fs.writeFileSync(filePath, JSON.stringify({ personId: code, questions: nextQuestions, updatedAt: nowIso }, null, 2), 'utf-8');
+        revokeUnlockSession(getBearer());
+        const nextQuestions = questions.filter((q: any) => q?.id !== questionId);
+        const updatedAt = writeList(code, nextQuestions);
         res.statusCode = 200;
-        res.end(JSON.stringify({ success: true, personId: code, deletedQuestionId: questionId, questions: nextQuestions, updatedAt: nowIso, filePath: relPath }));
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          deletedQuestionId: questionId,
+          questions: nextQuestions.map(toPublicRecord),
+          updatedAt,
+          filePath: relPath
+        }));
       } catch (err: any) {
         res.statusCode = 500;
         res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete general question.' }));

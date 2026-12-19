@@ -104,8 +104,7 @@ import {
   deleteProfileGeneralQuestion,
   loadCachedGeneralQuestionsMap,
   loadProfileGeneralQuestions,
-  SavedGeneralQuestionItem,
-  saveProfileGeneralQuestion
+  SavedGeneralQuestionItem
 } from './services/generalQuestionMeshService';
 import { NatalDashaAiSynthesisResult } from './services/natalDashaPromptBuilder';
 
@@ -1704,15 +1703,14 @@ export default function App() {
             questions={activeGeneralQuestions}
             isLoadingQuestions={loadingGeneralQuestionsPersonId === activePersonId}
             defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
-            onSaveQuestion={async item => {
-              const savedList = await saveProfileGeneralQuestion(activePersonId, item);
+            onReplaceQuestions={updatedList => {
               setGeneralQuestionsByPerson(prev => ({
                 ...prev,
-                [activePersonId]: savedList
+                [activePersonId]: updatedList
               }));
             }}
-            onDeleteQuestion={async questionId => {
-              const updatedList = await deleteProfileGeneralQuestion(activePersonId, questionId);
+            onDeleteQuestion={async (questionId, unlockToken) => {
+              const updatedList = await deleteProfileGeneralQuestion(activePersonId, questionId, unlockToken);
               setGeneralQuestionsByPerson(prev => ({
                 ...prev,
                 [activePersonId]: updatedList
@@ -1724,6 +1722,12 @@ export default function App() {
                 ...prev,
                 [activePersonId]: updatedList
               }));
+            }}
+            onNavigateToSettings={() => {
+              setActiveTab('settings');
+              try {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              } catch {}
             }}
           />
         )}

@@ -95,6 +95,17 @@ export interface SavedGeneralQuestionItem {
   createdAt: string;
   updatedAt: string;
   slots: Partial<Record<GeneralQuestionSlotId, GeneralQuestionSlotResult>>;
+  isProtected?: boolean;
+  resolvedSlots?: GeneralQuestionSlotId[];
+  auditedCount?: number;
+}
+
+export interface ProfileVaultStatus {
+  personId: string;
+  enabled: boolean;
+  hasPendingSetup: boolean;
+  updatedAt: string | null;
+  protectedProfiles: string[];
 }
 
 export interface GeneralQuestionComputedContext {
@@ -137,11 +148,13 @@ export function loadCachedGeneralQuestionsMap(): Record<string, SavedGeneralQues
 function writeCachedGeneralQuestions(personId: string, items: SavedGeneralQuestionItem[]): void {
   try {
     if (typeof window === 'undefined') return;
+    // CRITICAL: Never cache protected questions in localStorage.
+    const openOnly = items.filter(q => !q.isProtected);
     const all = loadCachedGeneralQuestionsMap();
-    if (items.length === 0) {
+    if (openOnly.length === 0) {
       delete all[personId];
     } else {
-      all[personId] = items;
+      all[personId] = openOnly;
     }
     if (Object.keys(all).length === 0) {
       localStorage.removeItem(GENERAL_Q_STORAGE_KEY);
@@ -152,65 +165,89 @@ function writeCachedGeneralQuestions(personId: string, items: SavedGeneralQuesti
 }
 
 export async function loadProfileGeneralQuestions(personId: string): Promise<SavedGeneralQuestionItem[]> {
-  const cached = loadCachedGeneralQuestionsMap()[personId] || [];
+  const cached = (loadCachedGeneralQuestionsMap()[personId] || []).filter(q => !q.isProtected);
   try {
     const res = await fetch(`/api/general-questions?person_id=${encodeURIComponent(personId)}`);
     if (res.ok) {
       const data = await res.json();
       const serverList: SavedGeneralQuestionItem[] = Array.isArray(data?.questions) ? data.questions : [];
-      const resolved =
-        data?.updatedAt !== null && data?.updatedAt !== undefined
-          ? serverList
-          : serverList.length > 0
-          ? serverList
-          : cached;
-      writeCachedGeneralQuestions(personId, resolved);
-      return resolved;
+      writeCachedGeneralQuestions(personId, serverList);
+      return serverList;
     }
   } catch {}
   return cached;
 }
 
+export interface SaveGeneralQuestionResult {
+  questions: SavedGeneralQuestionItem[];
+  unlockToken?: string;
+  expiresAt?: number;
+  error?: string;
+}
+
 export async function saveProfileGeneralQuestion(
   personId: string,
-  item: SavedGeneralQuestionItem
-): Promise<SavedGeneralQuestionItem[]> {
-  const cached = loadCachedGeneralQuestionsMap()[personId] || [];
-  const idx = cached.findIndex(q => q.id === item.id);
-  const optimistic = idx >= 0
-    ? cached.map((q, i) => (i === idx ? item : q))
-    : [item, ...cached];
-  writeCachedGeneralQuestions(personId, optimistic);
+  item: SavedGeneralQuestionItem,
+  options?: { unlockToken?: string; protect?: boolean }
+): Promise<SaveGeneralQuestionResult> {
+  const shouldProtect = Boolean(options?.protect || item.isProtected);
+  if (!shouldProtect) {
+    const cached = (loadCachedGeneralQuestionsMap()[personId] || []).filter(q => !q.isProtected);
+    const idx = cached.findIndex(q => q.id === item.id);
+    const optimistic = idx >= 0 ? cached.map((q, i) => (i === idx ? item : q)) : [item, ...cached];
+    writeCachedGeneralQuestions(personId, optimistic);
+  }
 
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (options?.unlockToken) {
+      headers['Authorization'] = `Bearer ${options.unlockToken}`;
+    }
     const res = await fetch('/api/general-questions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ person_id: personId, question_item: item })
+      headers,
+      body: JSON.stringify({
+        person_id: personId,
+        question_item: { ...item, isProtected: shouldProtect },
+        protect: shouldProtect
+      })
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data?.questions)) {
-        writeCachedGeneralQuestions(personId, data.questions);
-        return data.questions;
-      }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(data?.questions)) {
+      writeCachedGeneralQuestions(personId, data.questions);
+      return {
+        questions: data.questions,
+        unlockToken: data.unlockToken,
+        expiresAt: data.expiresAt
+      };
     }
-  } catch {}
-  return optimistic;
+    return {
+      questions: shouldProtect ? [] : (loadCachedGeneralQuestionsMap()[personId] || []),
+      error: data?.error || 'Could not save question.'
+    };
+  } catch (err: any) {
+    return {
+      questions: shouldProtect ? [] : (loadCachedGeneralQuestionsMap()[personId] || []),
+      error: err?.message || 'Network error while saving question.'
+    };
+  }
 }
 
 export async function deleteProfileGeneralQuestion(
   personId: string,
-  questionId: string
+  questionId: string,
+  unlockToken?: string
 ): Promise<SavedGeneralQuestionItem[]> {
-  const cached = loadCachedGeneralQuestionsMap()[personId] || [];
+  const cached = (loadCachedGeneralQuestionsMap()[personId] || []).filter(q => !q.isProtected);
   const optimistic = cached.filter(q => q.id !== questionId);
   writeCachedGeneralQuestions(personId, optimistic);
 
   try {
+    const headers: Record<string, string> = {};
+    if (unlockToken) headers['Authorization'] = `Bearer ${unlockToken}`;
     const res = await fetch(
       `/api/general-questions?person_id=${encodeURIComponent(personId)}&question_id=${encodeURIComponent(questionId)}`,
-      { method: 'DELETE' }
+      { method: 'DELETE', headers }
     );
     if (res.ok) {
       const data = await res.json();
@@ -232,6 +269,140 @@ export async function deleteAllProfileGeneralQuestions(personId: string): Promis
     );
   } catch {}
   return [];
+}
+
+// -----------------------------------------------------------------------------
+// PER-PROFILE AUTHENTICATOR & RECOVERY PASSPHRASE API HELPERS
+// -----------------------------------------------------------------------------
+
+export async function getProfileVaultStatus(personId: string): Promise<ProfileVaultStatus> {
+  const res = await fetch(`/api/profile-security?person_id=${encodeURIComponent(personId)}`);
+  if (!res.ok) {
+    return { personId, enabled: false, hasPendingSetup: false, updatedAt: null, protectedProfiles: [] };
+  }
+  const data = await res.json();
+  return {
+    personId: data.personId || personId,
+    enabled: Boolean(data.enabled),
+    hasPendingSetup: Boolean(data.hasPendingSetup),
+    updatedAt: data.updatedAt || null,
+    protectedProfiles: Array.isArray(data.protectedProfiles) ? data.protectedProfiles : []
+  };
+}
+
+export async function beginProfileVaultEnrollment(params: {
+  personId: string;
+  passphrase: string;
+  label?: string;
+  existingPassphrase?: string;
+}): Promise<{
+  success: boolean;
+  qrDataUrl?: string;
+  secretBase32?: string;
+  isRePair?: boolean;
+  error?: string;
+}> {
+  const res = await fetch('/api/profile-security/setup-begin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      person_id: params.personId,
+      passphrase: params.passphrase,
+      label: params.label,
+      existing_passphrase: params.existingPassphrase
+    })
+  });
+  return res.json();
+}
+
+export async function confirmProfileVaultEnrollment(
+  personId: string,
+  totpCode: string
+): Promise<{ success: boolean; enabled?: boolean; protectedProfiles?: string[]; error?: string }> {
+  const res = await fetch('/api/profile-security/setup-confirm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ person_id: personId, totp_code: totpCode })
+  });
+  return res.json();
+}
+
+export async function unlockProtectedGeneralQuestion(params: {
+  personId: string;
+  questionId: string;
+  method: 'totp' | 'passphrase';
+  credential: string;
+}): Promise<{
+  success: boolean;
+  unlockToken?: string;
+  expiresAt?: number;
+  method?: 'totp' | 'passphrase';
+  questionItem?: SavedGeneralQuestionItem;
+  error?: string;
+}> {
+  const res = await fetch('/api/general-questions/unlock', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      person_id: params.personId,
+      question_id: params.questionId,
+      method: params.method,
+      credential: params.credential
+    })
+  });
+  return res.json();
+}
+
+export async function lockProtectedGeneralQuestion(unlockToken: string): Promise<void> {
+  if (!unlockToken) return;
+  try {
+    await fetch('/api/general-questions/lock', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${unlockToken}` }
+    });
+  } catch {}
+}
+
+export async function protectExistingGeneralQuestion(
+  personId: string,
+  questionId: string
+): Promise<{ success: boolean; questions?: SavedGeneralQuestionItem[]; error?: string }> {
+  const res = await fetch('/api/general-questions/protect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ person_id: personId, question_id: questionId })
+  });
+  const data = await res.json();
+  if (res.ok && Array.isArray(data?.questions)) {
+    writeCachedGeneralQuestions(personId, data.questions);
+  }
+  return data;
+}
+
+export async function unprotectGeneralQuestion(params: {
+  personId: string;
+  questionId: string;
+  unlockToken?: string;
+  method?: 'totp' | 'passphrase';
+  credential?: string;
+}): Promise<{ success: boolean; questions?: SavedGeneralQuestionItem[]; error?: string }> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.unlockToken) headers['Authorization'] = `Bearer ${params.unlockToken}`;
+  const res = await fetch('/api/general-questions/unprotect', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      person_id: params.personId,
+      question_id: params.questionId,
+      method: params.method,
+      credential: params.credential
+    })
+  });
+  const data = await res.json();
+  if (res.ok && Array.isArray(data?.questions)) {
+    writeCachedGeneralQuestions(params.personId, data.questions);
+  }
+  return data;
 }
 
 /**

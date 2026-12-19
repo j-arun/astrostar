@@ -10,11 +10,16 @@ import {
   Copy,
   Download,
   Eye,
+  KeyRound,
   Loader2,
+  Lock,
+  LockOpen,
   Plus,
   RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   X,
@@ -30,11 +35,18 @@ import {
   GeneralQuestionProviderId,
   GeneralQuestionSlotId,
   GeneralQuestionSystemId,
+  getProfileVaultStatus,
+  lockProtectedGeneralQuestion,
+  ProfileVaultStatus,
+  protectExistingGeneralQuestion,
   resolveGeneralQuestionSlot,
   runGeneralQuestionStage1,
   runStage2ValidateWindow,
   SavedGeneralQuestionItem,
-  Stage1BlueprintWindow
+  saveProfileGeneralQuestion,
+  Stage1BlueprintWindow,
+  unlockProtectedGeneralQuestion,
+  unprotectGeneralQuestion
 } from '../services/generalQuestionMeshService';
 import { downloadGeneralQuestionPdf } from '../services/assetAndGeneralPdfExport';
 import { renderEditorialMarkdown } from './ChartLifeHistorySection';
@@ -48,12 +60,14 @@ interface GeneralQuestionPageProps {
   questions: SavedGeneralQuestionItem[];
   isLoadingQuestions?: boolean;
   defaultProvider?: GeneralQuestionProviderId;
-  onSaveQuestion: (item: SavedGeneralQuestionItem) => Promise<void> | void;
-  onDeleteQuestion: (questionId: string) => Promise<void> | void;
+  onReplaceQuestions: (items: SavedGeneralQuestionItem[]) => void;
+  onDeleteQuestion: (questionId: string, unlockToken?: string) => Promise<void> | void;
   onDeleteAllQuestions?: () => Promise<void> | void;
+  onNavigateToSettings?: () => void;
 }
 
 type ReadingViewMode = 'all' | 'delivery' | 'promise';
+type PageMode = 'ledger' | 'ask';
 
 interface LensOption {
   slotId: GeneralQuestionSlotId;
@@ -61,6 +75,7 @@ interface LensOption {
   providerId: GeneralQuestionProviderId;
   systemLabel: string;
   providerLabel: string;
+  shortHeader: string;
   accentActive: string;
 }
 
@@ -71,6 +86,7 @@ const LENS_OPTIONS: LensOption[] = [
     providerId: 'gemini_pro',
     systemLabel: 'Parashara',
     providerLabel: 'Gemini',
+    shortHeader: 'P · Gemini',
     accentActive: 'bg-amber-600 text-white border-amber-500 shadow-sm'
   },
   {
@@ -79,6 +95,7 @@ const LENS_OPTIONS: LensOption[] = [
     providerId: 'claude_fable',
     systemLabel: 'Parashara',
     providerLabel: 'Fable',
+    shortHeader: 'P · Fable',
     accentActive: 'bg-purple-600 text-white border-purple-500 shadow-sm'
   },
   {
@@ -87,6 +104,7 @@ const LENS_OPTIONS: LensOption[] = [
     providerId: 'gemini_pro',
     systemLabel: 'KP',
     providerLabel: 'Gemini',
+    shortHeader: 'KP · Gemini',
     accentActive: 'bg-sky-600 text-white border-sky-500 shadow-sm'
   },
   {
@@ -95,6 +113,7 @@ const LENS_OPTIONS: LensOption[] = [
     providerId: 'claude_fable',
     systemLabel: 'KP',
     providerLabel: 'Fable',
+    shortHeader: 'KP · Fable',
     accentActive: 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
   }
 ];
@@ -106,23 +125,19 @@ const STARTER_QUESTIONS = [
   'Is a major career transition or business launch supported?'
 ];
 
-function summarizeQuestionMeta(item: SavedGeneralQuestionItem): string {
-  const readySlots = (Object.entries(item.slots) as Array<[GeneralQuestionSlotId, any]>).filter(
-    ([, data]) => data?.success
-  );
-  const parts: string[] = [];
-  if (readySlots.length > 0) {
-    parts.push(`${readySlots.length}/4 lenses`);
+function getResolvedSlotSet(item: SavedGeneralQuestionItem): Set<GeneralQuestionSlotId> {
+  if (Array.isArray(item.resolvedSlots) && item.resolvedSlots.length > 0) {
+    return new Set(item.resolvedSlots);
   }
-  const validatedCount = readySlots.reduce(
-    (sum, [, data]) => sum + Object.keys(data?.validationsByWindowId || {}).length,
-    0
-  );
-  if (validatedCount > 0) {
-    parts.push(`${validatedCount} audited`);
+  if (item.isProtected) {
+    return new Set(item.resolvedSlots || []);
   }
-  if (parts.length === 0) return 'Draft';
-  return parts.join(' · ');
+  const set = new Set<GeneralQuestionSlotId>();
+  const slots = item.slots || {};
+  (Object.keys(slots) as GeneralQuestionSlotId[]).forEach(k => {
+    if (slots[k]?.success) set.add(k);
+  });
+  return set;
 }
 
 function formatShortDate(iso?: string): string {
@@ -142,6 +157,17 @@ function formatWindowSpan(start: string, end: string): string {
   return `${fmt(start)} – ${fmt(end)}`;
 }
 
+// Compact editorial typography strictly for Natal Promise & Delivery Audit reading panels
+const COMPACT_REPORT_CLASS =
+  'text-[13px] leading-[1.66] ' +
+  '[&_h1]:!text-[19px] [&_h1]:!leading-snug ' +
+  '[&_h2]:!text-[16.5px] [&_h2]:!leading-snug [&_h2]:!mt-5 ' +
+  '[&_h3]:!text-[14.5px] [&_h3]:!mt-4 ' +
+  '[&_h4]:!text-[13.5px] [&_h4]:!mt-3 ' +
+  '[&_p]:!text-[13px] [&_p]:!leading-[1.68] ' +
+  '[&_li]:!text-[12.5px] [&_li]:!leading-[1.6] ' +
+  '[&_table]:!text-[11.5px] [&_th]:!text-[11px] [&_td]:!py-1.5';
+
 export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   personId,
   profile,
@@ -151,74 +177,138 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   questions,
   isLoadingQuestions = false,
   defaultProvider = 'gemini_pro',
-  onSaveQuestion,
+  onReplaceQuestions,
   onDeleteQuestion,
-  onDeleteAllQuestions
+  onDeleteAllQuestions,
+  onNavigateToSettings
 }) => {
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
   const [loadedEnrichment, setLoadedEnrichment] = useState<NatalV1EnrichmentInput | undefined>(enrichment);
+  const [vaultStatus, setVaultStatus] = useState<ProfileVaultStatus | null>(null);
 
-  const [activeQuestionId, setActiveQuestionId] = useState<string | null>(questions[0]?.id || null);
+  const [pageMode, setPageMode] = useState<PageMode>('ledger');
+  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
+
+  // Strictly IN-MEMORY ONLY unlocked state for ONE single protected question at a time.
+  const [unlockedState, setUnlockedState] = useState<{
+    questionId: string;
+    token: string;
+    item: SavedGeneralQuestionItem;
+    method: 'totp' | 'passphrase';
+  } | null>(null);
+
+  // Unlock form state
+  const [unlockMethod, setUnlockMethod] = useState<'totp' | 'passphrase'>('totp');
+  const [unlockCredential, setUnlockCredential] = useState<string>('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [isUnlocking, setIsUnlocking] = useState<boolean>(false);
+
+  // Fresh question composer state
   const [newQuestionDraft, setNewQuestionDraft] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [newQuestionProtect, setNewQuestionProtect] = useState<boolean>(false);
+  const [checkedNewLenses, setCheckedNewLenses] = useState<Set<GeneralQuestionSlotId>>(
+    () => new Set([defaultProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'])
+  );
+
+  // Active report lens & reading focus
   const [activeSystem, setActiveSystem] = useState<GeneralQuestionSystemId>('parashara_jaimini');
   const [selectedProvider, setSelectedProvider] = useState<GeneralQuestionProviderId>(() =>
     defaultProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'
   );
   const [readingView, setReadingView] = useState<ReadingViewMode>('all');
 
+  // Filtering & running state
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [runningStage1Slot, setRunningStage1Slot] = useState<string | null>(null);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [validatingWindowId, setValidatingWindowId] = useState<string | null>(null);
   const [validatingAllProgress, setValidatingAllProgress] = useState<{ done: number; total: number } | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [expandedValidationId, setExpandedValidationId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Confirmation states (inline — no window.confirm)
   const [confirmDeleteQuestionId, setConfirmDeleteQuestionId] = useState<string | null>(null);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState<boolean>(false);
-  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [confirmUnprotect, setConfirmUnprotect] = useState<boolean>(false);
+  const [isWorkingMutation, setIsWorkingMutation] = useState<boolean>(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const cancelAllRef = useRef<boolean>(false);
   const auditPanelRef = useRef<HTMLDivElement | null>(null);
+  const reportAreaRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const unlockedTokenRef = useRef<string>('');
+
+  useEffect(() => {
+    unlockedTokenRef.current = unlockedState?.token || '';
+  }, [unlockedState]);
+
+  const clearCurrentUnlock = () => {
+    const prevToken = unlockedTokenRef.current;
+    if (prevToken) void lockProtectedGeneralQuestion(prevToken);
+    setUnlockedState(null);
+    setUnlockCredential('');
+    setUnlockError(null);
+    setConfirmUnprotect(false);
+  };
 
   useEffect(() => {
     let cancelled = false;
+    clearCurrentUnlock();
+    setSelectedQuestionId(null);
+    setExpandedValidationId(null);
     setLoadedIntervals(undefined);
     setLoadedEnrichment(enrichment);
+
     fetchPersonFullLifelineBundle(personId, profile, placements).then(bundle => {
       if (cancelled) return;
       if (bundle.apiIntervals?.length) setLoadedIntervals(bundle.apiIntervals);
       if (bundle.enrichment) setLoadedEnrichment(bundle.enrichment);
     });
+    getProfileVaultStatus(personId).then(status => {
+      if (!cancelled) setVaultStatus(status);
+    });
+
     return () => {
       cancelled = true;
       cancelAllRef.current = true;
       abortRef.current?.abort();
+      if (unlockedTokenRef.current) {
+        void lockProtectedGeneralQuestion(unlockedTokenRef.current);
+      }
     };
   }, [personId]);
 
   useEffect(() => {
-    if (activeQuestionId && questions.some(q => q.id === activeQuestionId)) return;
-    setActiveQuestionId(questions[0]?.id || null);
-    setExpandedValidationId(null);
-  }, [questions, activeQuestionId]);
+    if (selectedQuestionId && !questions.some(q => q.id === selectedQuestionId)) {
+      clearCurrentUnlock();
+      setSelectedQuestionId(null);
+      setExpandedValidationId(null);
+    }
+  }, [questions, selectedQuestionId]);
 
-  const filteredQuestions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return questions;
-    return questions.filter(item => item.question.toLowerCase().includes(q));
-  }, [questions, searchQuery]);
-
-  const activeQuestionItem = useMemo(
-    () => questions.find(q => q.id === activeQuestionId) || null,
-    [questions, activeQuestionId]
+  const selectedLedgerRow = useMemo(
+    () => questions.find(q => q.id === selectedQuestionId) || null,
+    [questions, selectedQuestionId]
   );
 
-  const effectiveQuestionText = activeQuestionItem ? activeQuestionItem.question : newQuestionDraft.trim();
+  // If the selected question is protected, ONLY expose its real content while unlocked in memory.
+  const isSelectedProtected = Boolean(selectedLedgerRow?.isProtected);
+  const isSelectedUnlocked = Boolean(
+    selectedLedgerRow && isSelectedProtected && unlockedState?.questionId === selectedLedgerRow.id
+  );
+  const activeQuestionItem: SavedGeneralQuestionItem | null = useMemo(() => {
+    if (!selectedLedgerRow) return null;
+    if (selectedLedgerRow.isProtected) {
+      return isSelectedUnlocked && unlockedState ? unlockedState.item : null;
+    }
+    return selectedLedgerRow;
+  }, [selectedLedgerRow, isSelectedUnlocked, unlockedState]);
+
   const activeSlotId = resolveGeneralQuestionSlot(activeSystem, selectedProvider);
-  const activeSlotData = activeQuestionItem?.slots[activeSlotId];
-  const isBusy = runningStage1Slot !== null || validatingWindowId !== null;
+  const activeSlotData = activeQuestionItem?.slots?.[activeSlotId];
+  const isBusy = runningStage1Slot !== null || validatingWindowId !== null || batchProgress !== null;
 
   const parsedWindows = activeSlotData?.parsedWindows || [];
   const validationsMap = activeSlotData?.validationsByWindowId || {};
@@ -256,6 +346,18 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   );
   const expandedValidation = expandedWindow ? validationsMap[expandedWindow.id] || null : null;
 
+  const filteredQuestions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return questions;
+    return questions.filter(item => {
+      if (item.isProtected) {
+        // Never allow searching plaintext of locked questions — only show if currently unlocked and matching.
+        return unlockedState?.questionId === item.id && unlockedState.item.question.toLowerCase().includes(q);
+      }
+      return (item.question || '').toLowerCase().includes(q);
+    });
+  }, [questions, searchQuery, unlockedState]);
+
   const copyText = async (txt: string, key: string) => {
     try {
       await navigator.clipboard.writeText(txt);
@@ -275,39 +377,139 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
     setTimeout(() => setCopiedKey(prev => (prev === key ? null : prev)), 2000);
   };
 
-  const handleStartNewQuestion = () => {
-    setActiveQuestionId(null);
-    setExpandedValidationId(null);
-    setValidationError(null);
-    setConfirmDeleteQuestionId(null);
-    setReadingView('all');
-    setTimeout(() => composerRef.current?.focus(), 40);
+  const handleSelectRow = (row: SavedGeneralQuestionItem) => {
+    if (selectedQuestionId !== row.id) {
+      // Strictly re-lock any previously unlocked protected question when switching rows!
+      clearCurrentUnlock();
+      setExpandedValidationId(null);
+      setActionError(null);
+      setConfirmDeleteQuestionId(null);
+      setConfirmUnprotect(false);
+    }
+    setPageMode('ledger');
+    setSelectedQuestionId(row.id);
+
+    // Auto-select the first available resolved lens on open questions
+    if (!row.isProtected) {
+      const resolved = getResolvedSlotSet(row);
+      const firstReady = LENS_OPTIONS.find(l => resolved.has(l.slotId));
+      if (firstReady) {
+        setActiveSystem(firstReady.systemId);
+        setSelectedProvider(firstReady.providerId);
+      }
+    }
+
+    setTimeout(() => {
+      reportAreaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
-  const handleDeleteQuestion = async (questionId: string) => {
-    if (isDeleting) return;
-    setIsDeleting(true);
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedLedgerRow || !selectedLedgerRow.isProtected || isUnlocking) return;
+    setUnlockError(null);
+    setIsUnlocking(true);
     try {
-      cancelAllRef.current = true;
-      abortRef.current?.abort();
-      await onDeleteQuestion(questionId);
-      setConfirmDeleteQuestionId(null);
-      setExpandedValidationId(null);
-      setValidationError(null);
-      if (activeQuestionId === questionId) {
-        setNewQuestionDraft('');
+      const res = await unlockProtectedGeneralQuestion({
+        personId,
+        questionId: selectedLedgerRow.id,
+        method: unlockMethod,
+        credential: unlockCredential
+      });
+      if (!res.success || !res.questionItem || !res.unlockToken) {
+        setUnlockError(res.error || 'Verification failed.');
+        return;
+      }
+      setUnlockedState({
+        questionId: selectedLedgerRow.id,
+        token: res.unlockToken,
+        item: res.questionItem,
+        method: res.method || unlockMethod
+      });
+      setUnlockCredential('');
+      setUnlockError(null);
+
+      const resolved = getResolvedSlotSet(res.questionItem);
+      const firstReady = LENS_OPTIONS.find(l => resolved.has(l.slotId));
+      if (firstReady) {
+        setActiveSystem(firstReady.systemId);
+        setSelectedProvider(firstReady.providerId);
       }
     } finally {
-      setIsDeleting(false);
+      setIsUnlocking(false);
     }
   };
 
-  const handleDeleteAllQuestions = async () => {
-    if (isDeleting) return;
-    setIsDeleting(true);
+  const handleProtectRow = async (questionId: string) => {
+    if (!vaultStatus?.enabled) {
+      setActionError('Pair Microsoft Authenticator for this profile in Settings before protecting a question.');
+      return;
+    }
+    setIsWorkingMutation(true);
+    setActionError(null);
+    try {
+      const res = await protectExistingGeneralQuestion(personId, questionId);
+      if (!res.success || !res.questions) {
+        setActionError(res.error || 'Could not protect question.');
+        return;
+      }
+      onReplaceQuestions(res.questions);
+      clearCurrentUnlock();
+      setExpandedValidationId(null);
+    } finally {
+      setIsWorkingMutation(false);
+    }
+  };
+
+  const handleUnprotectSelected = async () => {
+    if (!selectedLedgerRow || !isSelectedUnlocked || !unlockedState) return;
+    setIsWorkingMutation(true);
+    setActionError(null);
+    try {
+      const res = await unprotectGeneralQuestion({
+        personId,
+        questionId: selectedLedgerRow.id,
+        unlockToken: unlockedState.token
+      });
+      if (!res.success || !res.questions) {
+        setActionError(res.error || 'Could not remove protection.');
+        return;
+      }
+      onReplaceQuestions(res.questions);
+      setUnlockedState(null);
+      setConfirmUnprotect(false);
+    } finally {
+      setIsWorkingMutation(false);
+    }
+  };
+
+  const handleDeleteRow = async (questionId: string) => {
+    if (isWorkingMutation) return;
+    setIsWorkingMutation(true);
     try {
       cancelAllRef.current = true;
       abortRef.current?.abort();
+      const tokenForDelete = unlockedState?.questionId === questionId ? unlockedState.token : undefined;
+      await onDeleteQuestion(questionId, tokenForDelete);
+      if (selectedQuestionId === questionId) {
+        clearCurrentUnlock();
+        setSelectedQuestionId(null);
+      }
+      setConfirmDeleteQuestionId(null);
+      setExpandedValidationId(null);
+      setActionError(null);
+    } finally {
+      setIsWorkingMutation(false);
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    if (isWorkingMutation) return;
+    setIsWorkingMutation(true);
+    try {
+      cancelAllRef.current = true;
+      abortRef.current?.abort();
+      clearCurrentUnlock();
       if (onDeleteAllQuestions) {
         await onDeleteAllQuestions();
       } else {
@@ -317,102 +519,210 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
       }
       setConfirmDeleteAll(false);
       setConfirmDeleteQuestionId(null);
+      setSelectedQuestionId(null);
       setExpandedValidationId(null);
-      setValidationError(null);
-      setActiveQuestionId(null);
-      setNewQuestionDraft('');
+      setActionError(null);
     } finally {
-      setIsDeleting(false);
+      setIsWorkingMutation(false);
     }
   };
 
-  const handleRunStage1 = async (
-    systemId: GeneralQuestionSystemId,
-    providerId: GeneralQuestionProviderId
-  ) => {
-    const qText = (activeQuestionItem ? activeQuestionItem.question : newQuestionDraft).trim();
-    if (!qText || isBusy || isLoadingQuestions) return;
+  const toggleNewLensCheckbox = (slotId: GeneralQuestionSlotId) => {
+    setCheckedNewLenses(prev => {
+      const next = new Set(prev);
+      if (next.has(slotId)) {
+        if (next.size > 1) next.delete(slotId);
+      } else {
+        next.add(slotId);
+      }
+      return next;
+    });
+  };
 
-    const slotId = resolveGeneralQuestionSlot(systemId, providerId);
-    setActiveSystem(systemId);
-    setSelectedProvider(providerId);
-    setRunningStage1Slot(slotId);
-    setValidationError(null);
+  const ensureLifelineBundle = async () => {
+    if (loadedIntervals) {
+      return {
+        intervals: loadedIntervals,
+        enrich: loadedEnrichment || enrichment,
+        prof: profile,
+        plac: placements
+      };
+    }
+    const bundle = await fetchPersonFullLifelineBundle(personId, profile, placements);
+    if (bundle.apiIntervals?.length) setLoadedIntervals(bundle.apiIntervals);
+    if (bundle.enrichment) setLoadedEnrichment(bundle.enrichment);
+    return {
+      intervals: bundle.apiIntervals,
+      enrich: bundle.enrichment || enrichment,
+      prof: bundle.profile,
+      plac: bundle.placements
+    };
+  };
+
+  const handleAskFreshQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const qText = newQuestionDraft.trim();
+    if (!qText || isBusy || isLoadingQuestions || checkedNewLenses.size === 0) return;
+    if (newQuestionProtect && !vaultStatus?.enabled) {
+      setActionError('Pair Microsoft Authenticator for this profile in Settings before creating a Protected Question.');
+      return;
+    }
+
+    const queue = LENS_OPTIONS.filter(l => checkedNewLenses.has(l.slotId));
+    cancelAllRef.current = false;
+    setActionError(null);
+    setBatchProgress({ done: 0, total: queue.length, label: `${queue[0].systemLabel} · ${queue[0].providerLabel}` });
+
+    const newId = `gq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    let workingItem: SavedGeneralQuestionItem = {
+      id: newId,
+      question: qText,
+      isProtected: newQuestionProtect,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      slots: {}
+    };
+    let activeToken = '';
+
+    try {
+      const { intervals, enrich, prof, plac } = await ensureLifelineBundle();
+      for (let i = 0; i < queue.length; i++) {
+        if (cancelAllRef.current) break;
+        const lens = queue[i];
+        setRunningStage1Slot(lens.slotId);
+        setBatchProgress({
+          done: i,
+          total: queue.length,
+          label: `${lens.systemLabel} · ${lens.providerLabel}`
+        });
+
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        const ctx = buildGeneralQuestionStage1Context({
+          personId,
+          systemId: lens.systemId,
+          question: qText,
+          profile: prof,
+          placements: plac,
+          apiIntervals: intervals,
+          enrichment: enrich
+        });
+
+        const slotResult = await runGeneralQuestionStage1({
+          providerId: lens.providerId,
+          context: ctx,
+          abortSignal: controller.signal
+        });
+
+        if (slotResult.cancelled || cancelAllRef.current) break;
+
+        workingItem = {
+          ...workingItem,
+          updatedAt: new Date().toISOString(),
+          slots: {
+            ...workingItem.slots,
+            [lens.slotId]: slotResult
+          }
+        };
+
+        const saveRes = await saveProfileGeneralQuestion(personId, workingItem, {
+          protect: newQuestionProtect,
+          unlockToken: activeToken || undefined
+        });
+
+        if (saveRes.error) {
+          setActionError(saveRes.error);
+          break;
+        }
+        if (saveRes.unlockToken) activeToken = saveRes.unlockToken;
+        onReplaceQuestions(saveRes.questions);
+
+        setBatchProgress({
+          done: i + 1,
+          total: queue.length,
+          label: `${lens.systemLabel} · ${lens.providerLabel}`
+        });
+      }
+
+      if (Object.keys(workingItem.slots).length > 0) {
+        const firstLens = queue[0];
+        setActiveSystem(firstLens.systemId);
+        setSelectedProvider(firstLens.providerId);
+        setSelectedQuestionId(workingItem.id);
+        setPageMode('ledger');
+        setNewQuestionDraft('');
+        if (workingItem.isProtected && activeToken) {
+          setUnlockedState({
+            questionId: workingItem.id,
+            token: activeToken,
+            item: workingItem,
+            method: 'totp'
+          });
+        }
+      }
+    } finally {
+      abortRef.current = null;
+      setRunningStage1Slot(null);
+      setBatchProgress(null);
+    }
+  };
+
+  const handleRunMissingLensOnActive = async (lens: LensOption) => {
+    if (!activeQuestionItem || isBusy) return;
+    setActiveSystem(lens.systemId);
+    setSelectedProvider(lens.providerId);
+    setRunningStage1Slot(lens.slotId);
+    setActionError(null);
     setExpandedValidationId(null);
 
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      let intervalsToUse = loadedIntervals;
-      let enrichToUse = loadedEnrichment || enrichment;
-      let profileToUse = profile;
-      let placementsToUse = placements;
-
-      if (!intervalsToUse) {
-        const bundle = await fetchPersonFullLifelineBundle(personId, profile, placements);
-        if (bundle.apiIntervals?.length) {
-          intervalsToUse = bundle.apiIntervals;
-          setLoadedIntervals(bundle.apiIntervals);
-        }
-        if (bundle.enrichment) {
-          enrichToUse = bundle.enrichment;
-          setLoadedEnrichment(bundle.enrichment);
-        }
-        profileToUse = bundle.profile;
-        placementsToUse = bundle.placements;
-      }
-
+      const { intervals, enrich, prof, plac } = await ensureLifelineBundle();
       const ctx = buildGeneralQuestionStage1Context({
         personId,
-        systemId,
-        question: qText,
-        profile: profileToUse,
-        placements: placementsToUse,
-        apiIntervals: intervalsToUse,
-        enrichment: enrichToUse
+        systemId: lens.systemId,
+        question: activeQuestionItem.question,
+        profile: prof,
+        placements: plac,
+        apiIntervals: intervals,
+        enrichment: enrich
       });
-
       const slotResult = await runGeneralQuestionStage1({
-        providerId,
+        providerId: lens.providerId,
         context: ctx,
         abortSignal: controller.signal
       });
-
       if (slotResult.cancelled) return;
 
-      const nowIso = new Date().toISOString();
-      const targetItem: SavedGeneralQuestionItem = activeQuestionItem
-        ? {
-            ...activeQuestionItem,
-            updatedAt: nowIso,
-            slots: {
-              ...activeQuestionItem.slots,
-              [slotId]: slotResult
-            }
-          }
-        : {
-            id: `gq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            question: qText,
-            createdAt: nowIso,
-            updatedAt: nowIso,
-            slots: { [slotId]: slotResult }
-          };
+      const updatedItem: SavedGeneralQuestionItem = {
+        ...activeQuestionItem,
+        updatedAt: new Date().toISOString(),
+        slots: {
+          ...activeQuestionItem.slots,
+          [lens.slotId]: slotResult
+        }
+      };
 
-      await onSaveQuestion(targetItem);
-      setActiveQuestionId(targetItem.id);
-      if (!activeQuestionItem) setNewQuestionDraft('');
+      const saveRes = await saveProfileGeneralQuestion(personId, updatedItem, {
+        protect: Boolean(updatedItem.isProtected),
+        unlockToken: unlockedState?.questionId === updatedItem.id ? unlockedState.token : undefined
+      });
+      if (saveRes.error) {
+        setActionError(saveRes.error);
+        return;
+      }
+      onReplaceQuestions(saveRes.questions);
+      if (updatedItem.isProtected && unlockedState?.questionId === updatedItem.id) {
+        setUnlockedState({ ...unlockedState, item: updatedItem });
+      }
     } finally {
       abortRef.current = null;
       setRunningStage1Slot(null);
     }
-  };
-
-  const handleSelectLens = (lens: LensOption) => {
-    setActiveSystem(lens.systemId);
-    setSelectedProvider(lens.providerId);
-    setExpandedValidationId(null);
-    setValidationError(null);
   };
 
   const openAuditPanel = (winId: string) => {
@@ -434,21 +744,21 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const handleValidateSingleWindow = async (win: Stage1BlueprintWindow) => {
     if (!activeQuestionItem || !activeSlotData?.success || isBusy) return;
     setValidatingWindowId(win.id);
-    setValidationError(null);
+    setActionError(null);
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
+      const { intervals, enrich, prof, plac } = await ensureLifelineBundle();
       const ctx = buildGeneralQuestionStage1Context({
         personId,
         systemId: activeSystem,
         question: activeQuestionItem.question,
-        profile,
-        placements,
-        apiIntervals: loadedIntervals,
-        enrichment: loadedEnrichment || enrichment
+        profile: prof,
+        placements: plac,
+        apiIntervals: intervals,
+        enrichment: enrich
       });
-
       const res = await runStage2ValidateWindow({
         providerId: selectedProvider,
         systemId: activeSystem,
@@ -457,13 +767,11 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
         context: ctx,
         abortSignal: controller.signal
       });
-
       if (res.cancelled) return;
       if (!res.validation) {
-        setValidationError(res.error || 'Delivery capability audit failed.');
+        setActionError(res.error || 'Delivery capability audit failed.');
         return;
       }
-
       const updatedItem: SavedGeneralQuestionItem = {
         ...activeQuestionItem,
         updatedAt: new Date().toISOString(),
@@ -478,8 +786,18 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
           }
         }
       };
-
-      await onSaveQuestion(updatedItem);
+      const saveRes = await saveProfileGeneralQuestion(personId, updatedItem, {
+        protect: Boolean(updatedItem.isProtected),
+        unlockToken: unlockedState?.questionId === updatedItem.id ? unlockedState.token : undefined
+      });
+      if (saveRes.error) {
+        setActionError(saveRes.error);
+        return;
+      }
+      onReplaceQuestions(saveRes.questions);
+      if (updatedItem.isProtected && unlockedState?.questionId === updatedItem.id) {
+        setUnlockedState({ ...unlockedState, item: updatedItem });
+      }
       openAuditPanel(win.id);
     } finally {
       abortRef.current = null;
@@ -494,23 +812,22 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
     if (queue.length === 0) return;
 
     cancelAllRef.current = false;
-    setValidationError(null);
+    setActionError(null);
     setValidatingAllProgress({ done: 0, total: queue.length });
-
     let workingItem: SavedGeneralQuestionItem = activeQuestionItem;
     const workingValidations = { ...validationsMap };
 
     try {
+      const { intervals, enrich, prof, plac } = await ensureLifelineBundle();
       const ctx = buildGeneralQuestionStage1Context({
         personId,
         systemId: activeSystem,
         question: activeQuestionItem.question,
-        profile,
-        placements,
-        apiIntervals: loadedIntervals,
-        enrichment: loadedEnrichment || enrichment
+        profile: prof,
+        placements: plac,
+        apiIntervals: intervals,
+        enrichment: enrich
       });
-
       for (let i = 0; i < queue.length; i++) {
         if (cancelAllRef.current) break;
         const win = queue[i];
@@ -526,7 +843,6 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
           context: ctx,
           abortSignal: controller.signal
         });
-
         if (res.cancelled || cancelAllRef.current) break;
         if (res.validation) {
           workingValidations[win.id] = res.validation;
@@ -541,10 +857,19 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               }
             }
           };
-          await onSaveQuestion(workingItem);
+          const saveRes = await saveProfileGeneralQuestion(personId, workingItem, {
+            protect: Boolean(workingItem.isProtected),
+            unlockToken: unlockedState?.questionId === workingItem.id ? unlockedState.token : undefined
+          });
+          if (!saveRes.error) {
+            onReplaceQuestions(saveRes.questions);
+            if (workingItem.isProtected && unlockedState?.questionId === workingItem.id) {
+              setUnlockedState({ ...unlockedState, item: workingItem });
+            }
+          }
           setExpandedValidationId(win.id);
         } else {
-          setValidationError(`${win.mdLord}–${win.adLord}: ${res.error || 'Audit failed.'}`);
+          setActionError(`${win.mdLord}–${win.adLord}: ${res.error || 'Audit failed.'}`);
         }
         setValidatingAllProgress({ done: i + 1, total: queue.length });
       }
@@ -561,14 +886,14 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   };
 
   const stage1CopyText = () => {
+    if (!activeQuestionItem) return '';
     if (activeSlotData?.promptUsed) {
       return formatGeneralPromptForCopy(activeSlotData.systemInstructionUsed || '', activeSlotData.promptUsed);
     }
-    if (!effectiveQuestionText) return '';
     const ctx = buildGeneralQuestionStage1Context({
       personId,
       systemId: activeSystem,
-      question: effectiveQuestionText,
+      question: activeQuestionItem.question,
       profile,
       placements,
       apiIntervals: loadedIntervals,
@@ -580,302 +905,313 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const profileDescriptor = symbolicLabel ? `${personId} · ${symbolicLabel}` : personId;
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-14">
-      {/* Editorial Page Masthead */}
+    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-16">
+      {/* Masthead */}
       <header className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-slate-300/60 dark:border-white/10">
         <div className="space-y-1.5 min-w-0">
           <div className="text-xs font-medium text-sky-700 dark:text-sky-300 tracking-wide">
             {profileDescriptor}
             <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
             <span>Natal Promise &amp; Delivery Capability</span>
+            <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+            <span className={vaultStatus?.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}>
+              {vaultStatus?.enabled ? 'Authenticator paired' : 'Authenticator not paired'}
+            </span>
           </div>
           <h2 className="font-serif text-3xl sm:text-[2.2rem] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
             General Question
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-            Establish pure natal promise with zero live transits first, then measure delivery capability for each Dasha-Bhukti window against the real sky.
+            Private ledger of asked questions with per-question Microsoft Authenticator protection and break-glass recovery passphrase.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          {activeQuestionItem && (
+        {/* Two-Mode Switcher */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="p-1 rounded-xl bg-slate-200/75 dark:bg-slate-950/60 flex items-center gap-0.5">
             <button
               type="button"
-              onClick={handleStartNewQuestion}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap shadow-sm"
+              onClick={() => setPageMode('ledger')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                pageMode === 'ledger'
+                  ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+              }`}
             >
-              <Plus className="w-4 h-4" />
-              <span>New Question</span>
+              Saved Questions ({questions.length})
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => {
+                setPageMode('ask');
+                setActionError(null);
+                setTimeout(() => composerRef.current?.focus(), 40);
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                pageMode === 'ask'
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Ask Fresh Question</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Spacious Two-Column Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-[300px_minmax(0,1fr)] gap-6 items-start">
-        {/* Left Rail: Confidential Question Vault */}
-        <aside className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/75 dark:bg-slate-900/55 backdrop-blur-xl flex flex-col overflow-hidden xl:sticky xl:top-[73px]">
-          <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
-            <div className="flex items-baseline gap-2 min-w-0">
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                Saved Questions
-              </h3>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                {questions.length}
-              </span>
-            </div>
+      {actionError && (
+        <div className="px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-sm flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          {actionError.includes('Settings') && onNavigateToSettings && (
             <button
               type="button"
-              onClick={handleStartNewQuestion}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/10 transition cursor-pointer whitespace-nowrap"
+              onClick={onNavigateToSettings}
+              className="px-3 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New</span>
+              Open Settings
             </button>
-          </div>
-
-          {questions.length >= 3 && (
-            <div className="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-white/8">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Filter questions..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300/70 dark:border-white/12 bg-white/80 dark:bg-slate-950/50 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500/60"
-                />
-              </div>
-            </div>
           )}
+        </div>
+      )}
 
-          <div className="max-h-[320px] xl:max-h-[calc(100vh-310px)] overflow-y-auto divide-y divide-slate-200/60 dark:divide-white/8">
-            {isLoadingQuestions ? (
-              <div className="px-4 py-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Loading saved questions...</span>
-              </div>
-            ) : filteredQuestions.length === 0 ? (
-              <div className="px-4 py-8 text-center space-y-1.5">
-                <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  {questions.length === 0 ? 'No saved questions yet' : 'No matching questions'}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  {questions.length === 0
-                    ? 'Ask a question on the right to evaluate its natal promise.'
-                    : 'Clear your filter to see all saved questions.'}
-                </p>
-              </div>
-            ) : (
-              filteredQuestions.map(q => {
-                const isSelected = q.id === activeQuestionId;
-                const isConfirming = confirmDeleteQuestionId === q.id;
-                return (
-                  <div
-                    key={q.id}
-                    className={`group px-4 py-3.5 transition-colors ${
-                      isSelected
-                        ? 'bg-sky-500/12 dark:bg-sky-400/14'
-                        : 'hover:bg-slate-100/75 dark:hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveQuestionId(q.id);
-                          setExpandedValidationId(null);
-                          setValidationError(null);
-                          setConfirmDeleteQuestionId(null);
-                        }}
-                        className="flex-1 min-w-0 text-left cursor-pointer space-y-1.5"
-                      >
-                        <p
-                          className={`text-[13px] leading-snug line-clamp-2 ${
-                            isSelected
-                              ? 'font-semibold text-slate-950 dark:text-white'
-                              : 'font-medium text-slate-700 dark:text-slate-200'
-                          }`}
-                        >
-                          {q.question}
-                        </p>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                          {summarizeQuestionMeta(q)}
-                        </div>
-                      </button>
-
-                      {isConfirming ? (
-                        <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                          <button
-                            type="button"
-                            disabled={isDeleting}
-                            onClick={() => handleDeleteQuestion(q.id)}
-                            className="px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            Yes
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isDeleting}
-                            onClick={() => setConfirmDeleteQuestionId(null)}
-                            className="px-1.5 py-1 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer"
-                          >
-                            No
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isDeleting}
-                          onClick={() => setConfirmDeleteQuestionId(q.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 opacity-70 group-hover:opacity-100 transition cursor-pointer shrink-0 disabled:opacity-40"
-                          title="Delete this question permanently"
-                          aria-label="Delete saved question"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/60 dark:bg-white/[0.02] space-y-2.5">
-            {questions.length > 0 && (
-              confirmDeleteAll ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isDeleting}
-                    onClick={handleDeleteAllQuestions}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  >
-                    {isDeleting ? 'Deleting...' : `Delete All (${questions.length})`}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isDeleting}
-                    onClick={() => setConfirmDeleteAll(false)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-white/15 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteAll(true)}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/8 hover:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete All Questions</span>
-                </button>
-              )
-            )}
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Deleting permanently removes the saved file from disk and clears browser storage.
+      {/* =====================================================================
+          MODE A: ASK FRESH QUESTION
+         ===================================================================== */}
+      {pageMode === 'ask' && (
+        <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl p-6 sm:p-9 max-w-4xl space-y-7">
+          <div className="space-y-1.5">
+            <h3 className="font-serif text-2xl sm:text-3xl font-semibold text-slate-900 dark:text-white [text-wrap:balance]">
+              Ask a fresh question
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              Choose whether this question stays normal or is encrypted behind your profile&apos;s Authenticator, and tick which of the four lenses should interpret it.
             </p>
           </div>
-        </aside>
 
-        {/* Right Stage: Main Analysis Surface */}
-        <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden min-w-0">
-          {/* 4-Lens Matrix Toolbar */}
-          <div className="px-5 sm:px-7 py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {LENS_OPTIONS.map(lens => {
-                const isSelected = activeSlotId === lens.slotId;
-                const isReady = Boolean(activeQuestionItem?.slots[lens.slotId]?.success);
-                const isRunningThis = runningStage1Slot === lens.slotId;
-                return (
+          <form onSubmit={handleAskFreshQuestion} className="space-y-7">
+            <div className="space-y-2.5">
+              <textarea
+                ref={composerRef}
+                rows={4}
+                value={newQuestionDraft}
+                onChange={e => setNewQuestionDraft(e.target.value)}
+                placeholder="Type your confidential or general question here..."
+                className="w-full rounded-xl border border-slate-300 dark:border-white/20 bg-white/95 dark:bg-slate-950/60 px-4 py-3.5 text-sm sm:text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500/60 resize-y leading-relaxed"
+              />
+              <div className="flex flex-wrap gap-2">
+                {STARTER_QUESTIONS.map(sample => (
                   <button
-                    key={lens.slotId}
+                    key={sample}
                     type="button"
-                    disabled={isBusy && !isRunningThis}
-                    onClick={() => handleSelectLens(lens)}
-                    className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45 ${
-                      isSelected
-                        ? lens.accentActive
-                        : isReady
-                        ? 'border-slate-300/85 dark:border-white/20 bg-white/85 dark:bg-white/[0.06] text-slate-900 dark:text-white hover:border-slate-400 dark:hover:border-white/35'
-                        : 'border-slate-300/70 dark:border-white/12 bg-slate-50/70 dark:bg-white/[0.02] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07]'
-                    }`}
-                    title={
-                      isReady
-                        ? `View saved ${lens.systemLabel} (${lens.providerLabel}) analysis`
-                        : `Generate ${lens.systemLabel} (${lens.providerLabel}) natal promise`
-                    }
+                    onClick={() => setNewQuestionDraft(sample)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300/70 dark:border-white/12 bg-slate-50/70 dark:bg-white/[0.03] hover:border-sky-400/55 text-xs text-slate-700 dark:text-slate-200 transition cursor-pointer"
                   >
-                    {isRunningThis ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    ) : isReady ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 opacity-90" />
-                    ) : lens.providerId === 'gemini_pro' ? (
-                      <Sparkles className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                    ) : (
-                      <Compass className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                    )}
-                    <span>
-                      {lens.systemLabel} · {lens.providerLabel}
-                    </span>
+                    {sample}
                   </button>
-                );
-              })}
+                ))}
+              </div>
+            </div>
+
+            {/* Privacy Selection: Normal vs Protected Question */}
+            <div className="space-y-2.5 pt-5 border-t border-slate-200/80 dark:border-white/10">
+              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                Protection Level
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setNewQuestionProtect(false)}
+                  className={`p-4 rounded-xl border text-left transition cursor-pointer space-y-1 ${
+                    !newQuestionProtect
+                      ? 'border-slate-900 dark:border-white bg-slate-900/5 dark:bg-white/10'
+                      : 'border-slate-300/70 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                    <LockOpen className="w-4 h-4 text-slate-500 dark:text-slate-300" />
+                    <span>Normal Question</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Visible directly in your Saved Questions ledger for quick access.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setNewQuestionProtect(true)}
+                  className={`p-4 rounded-xl border text-left transition cursor-pointer space-y-1 ${
+                    newQuestionProtect
+                      ? 'border-emerald-600 dark:border-emerald-400 bg-emerald-500/10'
+                      : 'border-slate-300/70 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                    <Lock className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
+                    <span>Protected Question</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Encrypted on disk with zero text hints. Requires your 6-digit Authenticator code each time you open it.
+                  </p>
+                </button>
+              </div>
+
+              {newQuestionProtect && !vaultStatus?.enabled && (
+                <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-900 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-3">
+                  <span>
+                    Microsoft Authenticator is not paired for profile <strong className="font-mono">{personId}</strong> yet.
+                  </span>
+                  {onNavigateToSettings && (
+                    <button
+                      type="button"
+                      onClick={onNavigateToSettings}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      <span>Set up in Settings</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 4-Lens Checkboxes */}
+            <div className="space-y-2.5 pt-5 border-t border-slate-200/80 dark:border-white/10">
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="text-xs font-bold text-slate-900 dark:text-white">
+                  Run Against (select one or more)
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Selected lenses run one-by-one for full depth
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {LENS_OPTIONS.map(lens => {
+                  const checked = checkedNewLenses.has(lens.slotId);
+                  return (
+                    <label
+                      key={lens.slotId}
+                      className={`px-3.5 py-3 rounded-xl border flex items-center gap-2.5 cursor-pointer transition select-none ${
+                        checked
+                          ? 'border-sky-500/70 bg-sky-500/10 text-slate-950 dark:text-white'
+                          : 'border-slate-300/75 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleNewLensCheckbox(lens.slotId)}
+                        className="w-4 h-4 accent-sky-600 rounded cursor-pointer"
+                      />
+                      <span className="text-xs font-semibold whitespace-nowrap">
+                        {lens.systemLabel} · {lens.providerLabel}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Submit Row */}
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <button
+                type="submit"
+                disabled={
+                  isBusy ||
+                  !newQuestionDraft.trim() ||
+                  (newQuestionProtect && !vaultStatus?.enabled)
+                }
+                className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-45 shadow-sm transition"
+              >
+                {batchProgress ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span className="tabular-nums">
+                      Running {batchProgress.done + 1}/{batchProgress.total}: {batchProgress.label}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {newQuestionProtect ? <Lock className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
+                    <span>
+                      {newQuestionProtect ? 'Save Protected & Analyze' : 'Ask & Analyze'} ({checkedNewLenses.size})
+                    </span>
+                  </>
+                )}
+              </button>
 
               {isBusy && (
                 <button
                   type="button"
                   onClick={handleCancelAny}
-                  className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-200 border border-rose-500/35 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-200 border border-rose-500/35 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <XCircle className="w-3.5 h-3.5" />
+                  <XCircle className="w-4 h-4" />
                   <span>Cancel</span>
                 </button>
               )}
-            </div>
 
-            {/* Utility Actions */}
-            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                disabled={!effectiveQuestionText}
-                onClick={() => copyText(stage1CopyText(), 'stage1')}
-                className={`h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium transition cursor-pointer disabled:opacity-40 whitespace-nowrap ${
-                  copiedKey === 'stage1'
-                    ? 'bg-emerald-500/15 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
-                    : 'border border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
-                }`}
-                title="Copy Stage 1 Natal Promise prompt (zero transits)"
+                onClick={() => setPageMode('ledger')}
+                className="px-4 py-2.5 rounded-xl border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
               >
-                {copiedKey === 'stage1' ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <>
-                    <Eye className="w-3.5 h-3.5" />
-                    <Copy className="w-3 h-3 opacity-75" />
-                  </>
-                )}
+                Back to Saved Questions
               </button>
+            </div>
+          </form>
+        </section>
+      )}
 
-              {activeQuestionItem && (
-                <>
-                  {confirmDeleteQuestionId === activeQuestionItem.id ? (
+      {/* =====================================================================
+          MODE B: TOP SAVED QUESTIONS LEDGER + SELECTED REPORT READER
+         ===================================================================== */}
+      {pageMode === 'ledger' && (
+        <div className="space-y-6">
+          {/* Top Section: Question Ledger Table with 4 Tick-Box Columns */}
+          <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden">
+            <div className="px-5 sm:px-6 py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-baseline gap-2.5">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Saved Questions Ledger
+                </h3>
+                <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  {questions.length} total
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {questions.length >= 3 && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      placeholder="Filter open questions..."
+                      className="w-48 pl-8 pr-3 py-1.5 rounded-lg border border-slate-300/70 dark:border-white/12 bg-white/80 dark:bg-slate-950/50 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500/60"
+                    />
+                  </div>
+                )}
+
+                {questions.length > 1 && (
+                  confirmDeleteAll ? (
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={isDeleting}
-                        onClick={() => handleDeleteQuestion(activeQuestionItem.id)}
-                        className="h-9 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        disabled={isWorkingMutation}
+                        onClick={handleDeleteAll}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+                        {isWorkingMutation ? 'Deleting...' : `Delete All (${questions.length})`}
                       </button>
                       <button
                         type="button"
-                        disabled={isDeleting}
-                        onClick={() => setConfirmDeleteQuestionId(null)}
-                        className="h-9 px-2.5 rounded-xl border border-slate-300/80 dark:border-white/15 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                        onClick={() => setConfirmDeleteAll(false)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-white/15 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -883,577 +1219,824 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteQuestionId(activeQuestionItem.id)}
-                      className="h-9 px-3 rounded-xl border border-rose-500/30 bg-rose-500/8 hover:bg-rose-500/18 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
-                      title="Permanently delete this confidential question and all its reports"
-                      aria-label="Delete confidential question"
+                      onClick={() => setConfirmDeleteAll(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/8 hover:bg-rose-500/18 text-rose-700 dark:text-rose-300 text-xs font-semibold transition cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
+                      <span>Delete All</span>
                     </button>
-                  )}
+                  )
+                )}
+              </div>
+            </div>
 
+            {isLoadingQuestions ? (
+              <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Loading questions...</span>
+              </div>
+            ) : filteredQuestions.length === 0 ? (
+              <div className="py-14 px-6 text-center space-y-3">
+                <p className="font-serif text-lg font-semibold text-slate-900 dark:text-white">
+                  {questions.length === 0 ? 'No questions asked yet' : 'No matching open questions'}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
+                  Start a fresh question to evaluate its Natal Promise and Delivery Capability across any of the four lenses.
+                </p>
+                {questions.length === 0 && (
                   <button
                     type="button"
-                    onClick={() =>
-                      downloadGeneralQuestionPdf({
-                        profile,
-                        symbolicLabel,
-                        questionItem: activeQuestionItem,
-                        slotId: activeSlotId
-                      })
-                    }
-                    className="h-9 w-9 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center cursor-pointer transition shadow-sm"
-                    title="Download Natal Promise & Delivery Capability PDF"
-                    aria-label="Download General Question PDF"
+                    onClick={() => setPageMode('ask')}
+                    className="mt-1 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Download className="w-4 h-4" />
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Ask Fresh Question</span>
                   </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Body */}
-          <div className="p-5 sm:p-8 space-y-8">
-            {validationError && (
-              <div className="px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-sm flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{validationError}</span>
-              </div>
-            )}
-
-            {/* Question Stage */}
-            {activeQuestionItem ? (
-              <div className="space-y-6 pb-6 border-b border-slate-200/80 dark:border-white/10">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                    <span className="font-semibold text-sky-700 dark:text-sky-300">Active Question</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Zero transits in Stage 1</span>
-                    {activeQuestionItem.createdAt && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>Saved {formatShortDate(activeQuestionItem.createdAt)}</span>
-                      </>
-                    )}
-                  </div>
-                  <h3 className="font-serif text-2xl sm:text-[1.75rem] font-semibold text-slate-900 dark:text-white leading-snug max-w-4xl [text-wrap:balance]">
-                    {activeQuestionItem.question}
-                  </h3>
-                </div>
-
-                {/* Computed Executive Summary Strip (unboxed, hairline-separated) */}
-                {summaryMetrics && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">
-                    <div className="sm:pr-6 space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Candidate Windows</div>
-                      <div className="text-xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
-                        {summaryMetrics.auditedCount} / {summaryMetrics.totalWindows}
-                        <span className="ml-2 text-xs font-sans font-normal text-slate-500 dark:text-slate-400">
-                          audited
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="sm:px-6 space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Highest Natal Promise</div>
-                      {summaryMetrics.bestPromise ? (
-                        <div className="flex items-baseline gap-2 flex-wrap">
-                          <span className="text-xl font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums">
-                            {summaryMetrics.bestPromise.idealPct}%
-                          </span>
-                          <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                            {summaryMetrics.bestPromise.mdLord} &rsaquo; {summaryMetrics.bestPromise.adLord}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="text-sm text-slate-500">—</div>
-                      )}
-                    </div>
-
-                    <div className="sm:pl-6 space-y-1">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">Top Verified Delivery</div>
-                      {summaryMetrics.bestDelivery ? (
-                        <div className="flex items-baseline gap-2 flex-wrap">
-                          <span
-                            className={`text-xl font-bold font-mono tabular-nums ${
-                              (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 70
-                                ? 'text-emerald-700 dark:text-emerald-300'
-                                : (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 45
-                                ? 'text-amber-700 dark:text-amber-300'
-                                : 'text-rose-700 dark:text-rose-300'
-                            }`}
-                          >
-                            {summaryMetrics.bestDelivery.val.adjustedPct}%
-                          </span>
-                          <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                            {summaryMetrics.bestDelivery.win.mdLord} &rsaquo; {summaryMetrics.bestDelivery.win.adLord}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                          Pending real-sky audit
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Reading Focus Underline Tabs */}
-                {activeSlotData?.success && (
-                  <div className="flex items-center gap-6 pt-2 -mb-6 overflow-x-auto">
-                    {(
-                      [
-                        { id: 'all', label: 'Combined View' },
-                        { id: 'delivery', label: `Delivery Capability (${parsedWindows.length})` },
-                        { id: 'promise', label: 'Natal Promise' }
-                      ] as Array<{ id: ReadingViewMode; label: string }>
-                    ).map(tab => {
-                      const active = readingView === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setReadingView(tab.id)}
-                          className={`pb-3 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
-                            active
-                              ? 'border-sky-600 dark:border-sky-400 text-slate-950 dark:text-white'
-                              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 )}
               </div>
             ) : (
-              /* Spacious New Question Composer */
-              <div className="py-4 sm:py-6 max-w-3xl space-y-6">
-                <div className="space-y-2">
-                  <h3 className="font-serif text-2xl sm:text-3xl font-semibold text-slate-900 dark:text-white [text-wrap:balance]">
-                    What would you like to examine?
-                  </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Type your question below, then click any of the four lenses above to compute the pure natal promise first.
-                  </p>
-                </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[780px]">
+                  <thead>
+                    <tr className="border-b border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/60 dark:bg-white/[0.02]">
+                      <th className="py-3 pl-5 sm:pl-6 pr-4">Question</th>
+                      {LENS_OPTIONS.map(lens => (
+                        <th key={lens.slotId} className="py-3 px-2.5 text-center whitespace-nowrap">
+                          {lens.shortHeader}
+                        </th>
+                      ))}
+                      <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                      <th className="py-3 pl-3 pr-5 sm:pr-6 text-right whitespace-nowrap">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/60 dark:divide-white/8 text-xs">
+                    {filteredQuestions.map(row => {
+                      const isRowSelected = row.id === selectedQuestionId;
+                      const isRowProtected = Boolean(row.isProtected);
+                      const isRowUnlocked = isRowProtected && unlockedState?.questionId === row.id;
+                      const resolvedSet = getResolvedSlotSet(row);
+                      const isConfirmingDel = confirmDeleteQuestionId === row.id;
 
-                <textarea
-                  ref={composerRef}
-                  rows={4}
-                  value={newQuestionDraft}
-                  onChange={e => setNewQuestionDraft(e.target.value)}
-                  placeholder="Ask any life question (for example: Do I have the capability of buying a house? What about foreign settlement, marriage, or career expansion?)"
-                  className="w-full rounded-xl border border-slate-300 dark:border-white/20 bg-white/95 dark:bg-slate-950/60 px-4 py-3.5 text-sm sm:text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500/60 resize-y leading-relaxed"
-                />
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    disabled={isBusy || !newQuestionDraft.trim()}
-                    onClick={() => handleRunStage1(activeSystem, selectedProvider)}
-                    className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-45 transition shadow-sm"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>
-                      Analyze with {activeSystem === 'kp_system' ? 'KP' : 'Parashara'} ·{' '}
-                      {selectedProvider === 'claude_fable' ? 'Fable' : 'Gemini'}
-                    </span>
-                  </button>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Or click any lens button in the toolbar above.
-                  </span>
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Starting prompts
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {STARTER_QUESTIONS.map(sample => (
-                      <button
-                        key={sample}
-                        type="button"
-                        onClick={() => setNewQuestionDraft(sample)}
-                        className="px-4 py-2.5 rounded-xl border border-slate-300/75 dark:border-white/12 bg-slate-50/60 dark:bg-white/[0.03] hover:bg-sky-50/80 dark:hover:bg-sky-500/10 hover:border-sky-400/50 text-left text-xs font-medium text-slate-700 dark:text-slate-200 transition cursor-pointer"
-                      >
-                        {sample}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pt-6 border-t border-slate-200/80 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-6">
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      01. Natal Promise
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      Zero live ephemeris data is sent. Evaluates pure natal promise, vargas, and dashas to rank up to 6 nearest high-probability windows with direct vs. retrograde and star-lord conditions.
-                    </p>
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      02. Delivery Capability
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      Audits any single window—or all sequentially one-by-one—against actual sky transits to reveal how theoretical promise translates into real delivery probability.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Loading State */}
-            {runningStage1Slot === activeSlotId ? (
-              <div className="py-20 flex flex-col items-center justify-center text-center space-y-3">
-                <Loader2 className="w-8 h-8 text-sky-600 dark:text-sky-400 animate-spin" />
-                <div className="font-serif text-lg font-semibold text-slate-900 dark:text-white">
-                  Evaluating Natal Promise
-                </div>
-                <p className="text-sm text-slate-600 dark:text-slate-300 max-w-lg leading-relaxed">
-                  Analyzing pure natal chart promise, up to 6 nearest high-possibility Dasha-Bhukti windows, and Direct vs. Retrograde/Adisara transit recipes without peeking at the live sky.
-                </p>
-              </div>
-            ) : activeSlotData?.success ? (
-              <div className="space-y-10">
-                {/* Stage 2: Delivery Capability Window Cards */}
-                {readingView !== 'promise' && parsedWindows.length > 0 && (
-                  <div className="space-y-5">
-                    <div className="flex flex-wrap items-end justify-between gap-4">
-                      <div className="space-y-1">
-                        <h4 className="font-serif text-xl font-semibold text-slate-900 dark:text-white">
-                          Delivery Capability Windows
-                        </h4>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                          Audit one focused window at a time for peak precision, or run all {parsedWindows.length} sequentially (one call per window).
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={handleValidateAllSequentially}
-                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-45 whitespace-nowrap transition shadow-sm"
-                      >
-                        {validatingAllProgress ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span className="tabular-nums">
-                              Auditing {validatingAllProgress.done} / {validatingAllProgress.total}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            <span>Audit All {parsedWindows.length} (One-by-One)</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-stretch">
-                      {parsedWindows.map(win => {
-                        const val = validationsMap[win.id];
-                        const isRunningThis = validatingWindowId === win.id;
-                        const isAuditOpen = expandedValidationId === win.id;
-                        const realPct = val?.adjustedPct ?? null;
-                        const alignmentTone =
-                          realPct === null
-                            ? ''
-                            : realPct >= 70
-                            ? 'text-emerald-700 dark:text-emerald-300'
-                            : realPct >= 45
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : 'text-rose-700 dark:text-rose-300';
-                        const barColor =
-                          realPct === null
-                            ? 'bg-sky-500'
-                            : realPct >= 70
-                            ? 'bg-emerald-500'
-                            : realPct >= 45
-                            ? 'bg-amber-500'
-                            : 'bg-rose-500';
-
-                        return (
-                          <div
-                            key={win.id}
-                            className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
-                              isAuditOpen
-                                ? 'border-sky-500/70 bg-sky-50/60 dark:bg-sky-950/35'
-                                : 'border-slate-300/75 dark:border-white/12 bg-slate-50/55 dark:bg-slate-950/35 hover:border-slate-400/75 dark:hover:border-white/25'
-                            }`}
-                          >
-                            <div className="space-y-3.5">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                                    Window 0{win.rank}
-                                    <span className="mx-1.5" aria-hidden="true">·</span>
-                                    {formatWindowSpan(win.startDate, win.endDate)}
-                                  </div>
-                                  <div className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                                    {win.mdLord} MD &rsaquo; {win.adLord} AD
-                                  </div>
-                                </div>
-
-                                <div className="text-right shrink-0 tabular-nums font-mono">
-                                  <div className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                                    Promise {win.idealPct}%
-                                  </div>
-                                  {realPct !== null && (
-                                    <div className={`text-sm font-bold ${alignmentTone}`}>
-                                      Delivery {realPct}%
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <div className="h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden relative">
-                                  <div
-                                    className="absolute inset-y-0 left-0 bg-amber-400/40 dark:bg-amber-300/30 rounded-full"
-                                    style={{ width: `${Math.min(100, Math.max(0, win.idealPct))}%` }}
-                                  />
-                                  {realPct !== null && (
-                                    <div
-                                      className={`absolute inset-y-0 left-0 ${barColor} rounded-full transition-all duration-300`}
-                                      style={{ width: `${Math.min(100, Math.max(0, realPct))}%` }}
-                                    />
-                                  )}
-                                </div>
-                                {val?.verdict && (
-                                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">
-                                    {val.verdict}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="space-y-2 text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed">
-                                <p>
-                                  <span className="font-semibold text-slate-900 dark:text-white">Transit Mesh: </span>
-                                  {win.requiredSlowPlanets || win.recipeSummary}
-                                </p>
-                                {win.retroVsDirectNote && (
-                                  <p className="text-slate-600 dark:text-slate-300">
-                                    <span className="font-semibold text-slate-900 dark:text-white">Direct / Retro: </span>
-                                    {win.retroVsDirectNote}
-                                  </p>
-                                )}
-                                {win.starLordCondition && (
-                                  <p className="text-slate-600 dark:text-slate-300">
-                                    <span className="font-semibold text-slate-900 dark:text-white">Star-Lord: </span>
-                                    {win.starLordCondition}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/80 dark:border-white/10">
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => handleValidateSingleWindow(win)}
-                                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 whitespace-nowrap transition"
-                                >
-                                  {isRunningThis ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <ShieldCheck className="w-3.5 h-3.5" />
-                                  )}
-                                  <span>
-                                    {isRunningThis
-                                      ? 'Auditing Sky...'
-                                      : val
-                                      ? 'Re-Audit'
-                                      : 'Check Delivery'}
+                      return (
+                        <tr
+                          key={row.id}
+                          onClick={() => handleSelectRow(row)}
+                          className={`transition-colors cursor-pointer ${
+                            isRowSelected
+                              ? 'bg-sky-500/10 dark:bg-sky-400/12'
+                              : 'hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          <td className="py-3.5 pl-5 sm:pl-6 pr-4 max-w-[380px]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {isRowProtected && !isRowUnlocked ? (
+                                <>
+                                  <Lock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                                  <span className="font-semibold text-slate-900 dark:text-white">
+                                    Protected Question
                                   </span>
-                                </button>
-
-                                {val && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      isAuditOpen ? setExpandedValidationId(null) : openAuditPanel(win.id)
-                                    }
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition border ${
-                                      isAuditOpen
-                                        ? 'border-sky-500/60 bg-sky-600/15 text-sky-900 dark:text-sky-100'
-                                        : 'border-slate-300/80 dark:border-white/15 text-slate-800 dark:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-white/10'
-                                    }`}
-                                  >
-                                    {isAuditOpen ? 'Close Audit' : 'Read Audit'}
-                                  </button>
-                                )}
-                              </div>
-
-                              {val && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    copyText(
-                                      formatGeneralPromptForCopy(val.systemInstructionUsed || '', val.promptUsed || ''),
-                                      `val-${win.id}`
-                                    )
-                                  }
-                                  className="p-1.5 rounded-lg border border-slate-300/80 dark:border-white/15 text-slate-600 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-white/10 cursor-pointer"
-                                  title="Copy Delivery Capability audit prompt"
-                                  aria-label="Copy Delivery Capability prompt"
+                                </>
+                              ) : (
+                                <span
+                                  className={`truncate ${
+                                    isRowSelected
+                                      ? 'font-semibold text-slate-950 dark:text-white'
+                                      : 'font-medium text-slate-800 dark:text-slate-100'
+                                  }`}
                                 >
-                                  {copiedKey === `val-${win.id}` ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
+                                  {isRowUnlocked && unlockedState ? unlockedState.item.question : row.question}
+                                </span>
                               )}
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          </td>
 
-                    {/* Full-Width Delivery Audit Reader with Prev / Next Navigation */}
-                    {expandedWindow && expandedValidation && (
-                      <div
-                        ref={auditPanelRef}
-                        className="rounded-2xl border border-sky-500/45 bg-white/95 dark:bg-slate-950/75 overflow-hidden"
-                      >
-                        <div className="px-6 py-4 border-b border-slate-200/80 dark:border-white/10 bg-sky-50/70 dark:bg-sky-950/30 flex flex-wrap items-center justify-between gap-3">
-                          <div className="space-y-0.5">
-                            <div className="text-xs font-mono text-sky-700 dark:text-sky-300 tabular-nums">
-                              Delivery Capability Audit · Window 0{expandedWindow.rank} ·{' '}
-                              {formatWindowSpan(expandedWindow.startDate, expandedWindow.endDate)}
-                            </div>
-                            <h5 className="font-serif text-lg font-semibold text-slate-900 dark:text-white">
-                              {expandedWindow.mdLord} MD &rsaquo; {expandedWindow.adLord} AD — Promise{' '}
-                              {expandedWindow.idealPct}%
-                              {expandedValidation.adjustedPct !== null
-                                ? ` → Delivery ${expandedValidation.adjustedPct}%`
-                                : ''}
-                            </h5>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            {auditedWindowIds.length > 1 && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => stepAuditWindow(-1)}
-                                  className="p-2 rounded-lg border border-slate-300/70 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
-                                  title="Previous audited window"
-                                  aria-label="Previous audited window"
-                                >
-                                  <ChevronLeft className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => stepAuditWindow(1)}
-                                  className="p-2 rounded-lg border border-slate-300/70 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
-                                  title="Next audited window"
-                                  aria-label="Next audited window"
-                                >
-                                  <ChevronRight className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setExpandedValidationId(null)}
-                              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
-                              title="Close audit reader"
-                              aria-label="Close audit reader"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
+                          {/* 4 Tick-Box Columns */}
+                          {LENS_OPTIONS.map(lens => {
+                            const hasIt = resolvedSet.has(lens.slotId);
+                            return (
+                              <td key={lens.slotId} className="py-3.5 px-2.5 text-center">
+                                {hasIt ? (
+                                  <CheckCircle2
+                                    className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mx-auto"
+                                    aria-label={`${lens.systemLabel} ${lens.providerLabel} resolved`}
+                                  />
+                                ) : (
+                                  <span className="text-slate-300 dark:text-slate-600">—</span>
+                                )}
+                              </td>
+                            );
+                          })}
 
-                        <div className="px-6 sm:px-10 py-8">
-                          <div className="mx-auto max-w-[78ch] space-y-4">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pb-3 border-b border-slate-200/70 dark:border-white/10 tabular-nums">
-                              <span className="font-semibold text-slate-900 dark:text-white">
-                                {expandedValidation.verdict}
+                          {/* Protection Status */}
+                          <td className="py-3.5 px-3 whitespace-nowrap">
+                            {isRowProtected ? (
+                              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-semibold">
+                                <Lock className="w-3 h-3" />
+                                {isRowUnlocked ? 'Unlocked' : 'Protected'}
                               </span>
-                              {expandedValidation.peakSubWindow && (
+                            ) : (
+                              <span className="text-slate-500 dark:text-slate-400">Normal</span>
+                            )}
+                          </td>
+
+                          {/* Row Actions */}
+                          <td
+                            className="py-3.5 pl-3 pr-5 sm:pr-6 text-right whitespace-nowrap"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center gap-1.5">
+                              {isConfirmingDel ? (
                                 <>
-                                  <span aria-hidden="true">·</span>
-                                  <span>Peak window: {expandedValidation.peakSubWindow}</span>
+                                  <button
+                                    type="button"
+                                    disabled={isWorkingMutation}
+                                    onClick={() => handleDeleteRow(row.id)}
+                                    className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                  >
+                                    Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteQuestionId(null)}
+                                    className="px-2 py-1 rounded-md border border-slate-300 dark:border-white/15 text-[11px] cursor-pointer"
+                                  >
+                                    No
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectRow(row)}
+                                    className="px-2.5 py-1 rounded-lg border border-slate-300/80 dark:border-white/15 text-[11px] font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
+                                  >
+                                    {isRowProtected && !isRowUnlocked ? 'Unlock' : 'Open'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteQuestionId(row.id)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                                    title="Delete question permanently"
+                                    aria-label="Delete question"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
                                 </>
                               )}
                             </div>
-                            {renderEditorialMarkdown(expandedValidation.answerMarkdown)}
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Bottom Area: Unlock Gate OR Full Report Reader */}
+          <div ref={reportAreaRef} className="scroll-mt-20">
+            {selectedLedgerRow && isSelectedProtected && !isSelectedUnlocked ? (
+              /* Per-Question Authenticator Unlock Gate */
+              <section className="rounded-2xl border border-emerald-500/35 bg-white/85 dark:bg-slate-900/65 backdrop-blur-xl p-8 sm:p-12 text-center space-y-6">
+                <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-500/12 border border-emerald-500/30 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
+                  <Lock className="w-5 h-5" />
+                </div>
+
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h3 className="font-serif text-2xl font-semibold text-slate-900 dark:text-white">
+                    Protected Question
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {unlockMethod === 'totp'
+                      ? `Enter the live 6-digit Microsoft Authenticator code for profile ${personId} to decrypt and view this question.`
+                      : `Enter your break-glass recovery passphrase for profile ${personId} to unlock this question.`}
+                  </p>
+                </div>
+
+                {unlockError && (
+                  <div className="max-w-sm mx-auto px-4 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-xs flex items-center justify-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{unlockError}</span>
                   </div>
                 )}
 
-                {/* Stage 1: Full Natal Promise Editorial Essay */}
-                {readingView !== 'delivery' && (
-                  <article
-                    className={`${
-                      readingView === 'all' ? 'pt-6 border-t border-slate-200/80 dark:border-white/10' : ''
-                    } space-y-5`}
+                <form onSubmit={handleUnlockSubmit} className="max-w-sm mx-auto space-y-4">
+                  {unlockMethod === 'totp' ? (
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoFocus
+                      maxLength={6}
+                      value={unlockCredential}
+                      onChange={e => setUnlockCredential(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                      placeholder="000000"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-white/20 bg-white dark:bg-slate-950/70 text-center font-mono text-xl tracking-[0.35em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+                    />
+                  ) : (
+                    <input
+                      type="password"
+                      autoFocus
+                      value={unlockCredential}
+                      onChange={e => setUnlockCredential(e.target.value)}
+                      placeholder="Recovery passphrase"
+                      className="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-white/20 bg-white dark:bg-slate-950/70 text-center text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500"
+                    />
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={
+                      isUnlocking ||
+                      (unlockMethod === 'totp' ? unlockCredential.length !== 6 : !unlockCredential.trim())
+                    }
+                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 transition"
                   >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h4 className="font-serif text-xl font-semibold text-slate-900 dark:text-white">
-                        Natal Promise
-                      </h4>
+                    {isUnlocking ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : unlockMethod === 'totp' ? (
+                      <Smartphone className="w-4 h-4" />
+                    ) : (
+                      <KeyRound className="w-4 h-4" />
+                    )}
+                    <span>{isUnlocking ? 'Verifying...' : 'Unlock Question'}</span>
+                  </button>
+                </form>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUnlockMethod(m => (m === 'totp' ? 'passphrase' : 'totp'));
+                    setUnlockCredential('');
+                    setUnlockError(null);
+                  }}
+                  className="text-xs font-medium text-sky-700 dark:text-sky-300 hover:underline cursor-pointer"
+                >
+                  {unlockMethod === 'totp'
+                    ? 'Lost phone? Use break-glass recovery passphrase'
+                    : 'Use 6-digit Microsoft Authenticator code instead'}
+                </button>
+              </section>
+            ) : activeQuestionItem ? (
+              /* Active Open / Unlocked Question Report Workspace */
+              <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden">
+                {/* 4-Lens Switcher + Protection/Export Actions */}
+                <div className="px-5 sm:px-7 py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {LENS_OPTIONS.map(lens => {
+                      const isSelected = activeSlotId === lens.slotId;
+                      const isReady = Boolean(activeQuestionItem.slots?.[lens.slotId]?.success);
+                      const isRunningThis = runningStage1Slot === lens.slotId;
+                      return (
+                        <button
+                          key={lens.slotId}
+                          type="button"
+                          disabled={isBusy && !isRunningThis}
+                          onClick={() => {
+                            setActiveSystem(lens.systemId);
+                            setSelectedProvider(lens.providerId);
+                            setExpandedValidationId(null);
+                          }}
+                          className={`h-9 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-45 ${
+                            isSelected
+                              ? lens.accentActive
+                              : isReady
+                              ? 'border-slate-300/85 dark:border-white/20 bg-white/85 dark:bg-white/[0.06] text-slate-900 dark:text-white hover:border-slate-400'
+                              : 'border-slate-300/70 dark:border-white/12 bg-slate-50/70 dark:bg-white/[0.02] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07]'
+                          }`}
+                        >
+                          {isRunningThis ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isReady ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 opacity-90" />
+                          ) : lens.providerId === 'gemini_pro' ? (
+                            <Sparkles className="w-3.5 h-3.5 opacity-75" />
+                          ) : (
+                            <Compass className="w-3.5 h-3.5 opacity-75" />
+                          )}
+                          <span>
+                            {lens.systemLabel} · {lens.providerLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+
+                    {isBusy && (
+                      <button
+                        type="button"
+                        onClick={handleCancelAny}
+                        className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-200 border border-rose-500/35 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Cancel</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Right Actions */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {activeQuestionItem.isProtected ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={clearCurrentUnlock}
+                          className="h-9 px-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          title="Lock this question immediately and clear it from memory"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Lock Now</span>
+                        </button>
+
+                        {confirmUnprotect ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isWorkingMutation}
+                              onClick={handleUnprotectSelected}
+                              className="h-9 px-2.5 rounded-xl bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Make Normal
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmUnprotect(false)}
+                              className="h-9 px-2 rounded-xl border border-slate-300 dark:border-white/15 text-xs cursor-pointer"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmUnprotect(true)}
+                            className="h-9 px-3 rounded-xl border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            title="Remove protection and convert to a normal question"
+                          >
+                            <LockOpen className="w-3.5 h-3.5" />
+                            <span>Unprotect</span>
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isWorkingMutation}
+                        onClick={() => handleProtectRow(activeQuestionItem.id)}
+                        className="h-9 px-3 rounded-xl border border-emerald-500/35 bg-emerald-500/8 hover:bg-emerald-500/18 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        title="Encrypt this question behind your profile Authenticator"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Protect</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => copyText(stage1CopyText(), 'stage1')}
+                      className={`h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-medium transition cursor-pointer ${
+                        copiedKey === 'stage1'
+                          ? 'bg-emerald-500/15 border border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                          : 'border border-slate-300/80 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10'
+                      }`}
+                      title="Copy Stage 1 Natal Promise prompt (zero transits)"
+                    >
+                      {copiedKey === 'stage1' ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <>
+                          <Eye className="w-3.5 h-3.5" />
+                          <Copy className="w-3 h-3 opacity-75" />
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadGeneralQuestionPdf({
+                          profile,
+                          symbolicLabel,
+                          questionItem: activeQuestionItem,
+                          slotId: activeSlotId
+                        })
+                      }
+                      className="h-9 w-9 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center cursor-pointer transition shadow-sm"
+                      title="Download Natal Promise & Delivery Capability PDF"
+                      aria-label="Download PDF"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Body */}
+                <div className="p-5 sm:p-8 space-y-8">
+                  <div className="space-y-6 pb-6 border-b border-slate-200/80 dark:border-white/10">
+                    <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        <span>{activeSystem === 'kp_system' ? 'KP System' : 'Parashara / Jaimini'}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>Zero transits</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono">{activeSlotData.modelUsed}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {(activeSlotData.executionTimeMs / 1000).toFixed(1)}s
+                        <span className={activeQuestionItem.isProtected ? 'font-semibold text-emerald-700 dark:text-emerald-300' : 'font-semibold text-sky-700 dark:text-sky-300'}>
+                          {activeQuestionItem.isProtected ? 'Protected · Unlocked in memory' : 'Active Question'}
                         </span>
+                        <span aria-hidden="true">·</span>
+                        <span>Zero transits in Stage 1</span>
+                        {activeQuestionItem.createdAt && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Saved {formatShortDate(activeQuestionItem.createdAt)}</span>
+                          </>
+                        )}
                       </div>
+                      <h3 className="font-serif text-2xl sm:text-[1.7rem] font-semibold text-slate-900 dark:text-white leading-snug max-w-4xl [text-wrap:balance]">
+                        {activeQuestionItem.question}
+                      </h3>
                     </div>
 
-                    <div className="rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white/92 dark:bg-slate-950/50 px-6 sm:px-10 py-8">
-                      <div className="mx-auto max-w-[78ch]">
-                        {renderEditorialMarkdown(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown)}
+                    {summaryMetrics && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">
+                        <div className="sm:pr-6 space-y-1">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">Candidate Windows</div>
+                          <div className="text-xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
+                            {summaryMetrics.auditedCount} / {summaryMetrics.totalWindows}
+                            <span className="ml-2 text-xs font-sans font-normal text-slate-500 dark:text-slate-400">
+                              audited
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="sm:px-6 space-y-1">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">Highest Natal Promise</div>
+                          {summaryMetrics.bestPromise ? (
+                            <div className="flex items-baseline gap-2 flex-wrap">
+                              <span className="text-xl font-bold text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                                {summaryMetrics.bestPromise.idealPct}%
+                              </span>
+                              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                                {summaryMetrics.bestPromise.mdLord} &rsaquo; {summaryMetrics.bestPromise.adLord}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="text-sm text-slate-500">—</div>
+                          )}
+                        </div>
+
+                        <div className="sm:pl-6 space-y-1">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">Top Verified Delivery</div>
+                          {summaryMetrics.bestDelivery ? (
+                            <div className="flex items-baseline gap-2 flex-wrap">
+                              <span
+                                className={`text-xl font-bold font-mono tabular-nums ${
+                                  (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 70
+                                    ? 'text-emerald-700 dark:text-emerald-300'
+                                    : (summaryMetrics.bestDelivery.val.adjustedPct ?? 0) >= 45
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : 'text-rose-700 dark:text-rose-300'
+                                }`}
+                              >
+                                {summaryMetrics.bestDelivery.val.adjustedPct}%
+                              </span>
+                              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                                {summaryMetrics.bestDelivery.win.mdLord} &rsaquo; {summaryMetrics.bestDelivery.win.adLord}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                              Pending real-sky audit
+                            </div>
+                          )}
+                        </div>
                       </div>
+                    )}
+
+                    {activeSlotData?.success && (
+                      <div className="flex items-center gap-6 pt-2 -mb-6 overflow-x-auto">
+                        {(
+                          [
+                            { id: 'all', label: 'Combined View' },
+                            { id: 'delivery', label: `Delivery Capability (${parsedWindows.length})` },
+                            { id: 'promise', label: 'Natal Promise' }
+                          ] as Array<{ id: ReadingViewMode; label: string }>
+                        ).map(tab => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setReadingView(tab.id)}
+                            className={`pb-3 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                              readingView === tab.id
+                                ? 'border-sky-600 dark:border-sky-400 text-slate-950 dark:text-white'
+                                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Active Slot Body */}
+                  {runningStage1Slot === activeSlotId ? (
+                    <div className="py-16 flex flex-col items-center justify-center text-center space-y-3">
+                      <Loader2 className="w-7 h-7 text-sky-600 dark:text-sky-400 animate-spin" />
+                      <div className="font-serif text-lg font-semibold text-slate-900 dark:text-white">
+                        Evaluating Natal Promise
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md leading-relaxed">
+                        Computing pure natal promise and up to 6 nearest high-possibility windows with zero live transits.
+                      </p>
                     </div>
-                  </article>
-                )}
-              </div>
-            ) : activeQuestionItem ? (
-              <div className="py-16 text-center space-y-3 max-w-lg mx-auto">
-                <div className="font-serif text-lg font-semibold text-slate-900 dark:text-white">
-                  No report yet for {activeSystem === 'kp_system' ? 'KP' : 'Parashara'} ·{' '}
-                  {selectedProvider === 'claude_fable' ? 'Fable' : 'Gemini'}
+                  ) : activeSlotData?.success ? (
+                    <div className="space-y-10">
+                      {/* Delivery Capability Cards */}
+                      {readingView !== 'promise' && parsedWindows.length > 0 && (
+                        <div className="space-y-5">
+                          <div className="flex flex-wrap items-end justify-between gap-4">
+                            <div className="space-y-1">
+                              <h4 className="font-serif text-xl font-semibold text-slate-900 dark:text-white">
+                                Delivery Capability Windows
+                              </h4>
+                              <p className="text-xs text-slate-600 dark:text-slate-300">
+                                Audit one focused window at a time for precision, or run all {parsedWindows.length} sequentially (one call per window).
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={handleValidateAllSequentially}
+                              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-45 whitespace-nowrap shadow-sm"
+                            >
+                              {validatingAllProgress ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span className="tabular-nums">
+                                    Auditing {validatingAllProgress.done}/{validatingAllProgress.total}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  <span>Audit All {parsedWindows.length} (One-by-One)</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 items-stretch">
+                            {parsedWindows.map(win => {
+                              const val = validationsMap[win.id];
+                              const isRunningThis = validatingWindowId === win.id;
+                              const isAuditOpen = expandedValidationId === win.id;
+                              const realPct = val?.adjustedPct ?? null;
+                              const alignmentTone =
+                                realPct === null
+                                  ? ''
+                                  : realPct >= 70
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : realPct >= 45
+                                  ? 'text-amber-700 dark:text-amber-300'
+                                  : 'text-rose-700 dark:text-rose-300';
+                              const barColor =
+                                realPct === null
+                                  ? 'bg-sky-500'
+                                  : realPct >= 70
+                                  ? 'bg-emerald-500'
+                                  : realPct >= 45
+                                  ? 'bg-amber-500'
+                                  : 'bg-rose-500';
+
+                              return (
+                                <div
+                                  key={win.id}
+                                  className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                                    isAuditOpen
+                                      ? 'border-sky-500/70 bg-sky-50/60 dark:bg-sky-950/35'
+                                      : 'border-slate-300/75 dark:border-white/12 bg-slate-50/55 dark:bg-slate-950/35'
+                                  }`}
+                                >
+                                  <div className="space-y-3">
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="min-w-0">
+                                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                                          Window 0{win.rank}
+                                          <span className="mx-1.5" aria-hidden="true">·</span>
+                                          {formatWindowSpan(win.startDate, win.endDate)}
+                                        </div>
+                                        <div className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                                          {win.mdLord} MD &rsaquo; {win.adLord} AD
+                                        </div>
+                                      </div>
+
+                                      <div className="text-right shrink-0 tabular-nums font-mono">
+                                        <div className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                          Promise {win.idealPct}%
+                                        </div>
+                                        {realPct !== null && (
+                                          <div className={`text-sm font-bold ${alignmentTone}`}>
+                                            Delivery {realPct}%
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="space-y-1">
+                                      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden relative">
+                                        <div
+                                          className="absolute inset-y-0 left-0 bg-amber-400/40 dark:bg-amber-300/30 rounded-full"
+                                          style={{ width: `${Math.min(100, Math.max(0, win.idealPct))}%` }}
+                                        />
+                                        {realPct !== null && (
+                                          <div
+                                            className={`absolute inset-y-0 left-0 ${barColor} rounded-full`}
+                                            style={{ width: `${Math.min(100, Math.max(0, realPct))}%` }}
+                                          />
+                                        )}
+                                      </div>
+                                      {val?.verdict && (
+                                        <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">
+                                          {val.verdict}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div className="space-y-1.5 text-[12.5px] text-slate-700 dark:text-slate-200 leading-relaxed">
+                                      <p>
+                                        <span className="font-semibold text-slate-900 dark:text-white">Transit Mesh: </span>
+                                        {win.requiredSlowPlanets || win.recipeSummary}
+                                      </p>
+                                      {win.retroVsDirectNote && (
+                                        <p className="text-slate-600 dark:text-slate-300">
+                                          <span className="font-semibold text-slate-900 dark:text-white">Direct / Retro: </span>
+                                          {win.retroVsDirectNote}
+                                        </p>
+                                      )}
+                                      {win.starLordCondition && (
+                                        <p className="text-slate-600 dark:text-slate-300">
+                                          <span className="font-semibold text-slate-900 dark:text-white">Star-Lord: </span>
+                                          {win.starLordCondition}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/80 dark:border-white/10">
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => handleValidateSingleWindow(win)}
+                                        className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                                      >
+                                        {isRunningThis ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <ShieldCheck className="w-3.5 h-3.5" />
+                                        )}
+                                        <span>{isRunningThis ? 'Auditing...' : val ? 'Re-Audit' : 'Check Delivery'}</span>
+                                      </button>
+                                      {val && (
+                                        <button
+                                          type="button"
+                                          onClick={() => (isAuditOpen ? setExpandedValidationId(null) : openAuditPanel(win.id))}
+                                          className="px-3 py-1.5 rounded-lg border border-slate-300/80 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
+                                        >
+                                          {isAuditOpen ? 'Close Audit' : 'Read Audit'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Full-Width Compact Audit Reader */}
+                          {expandedWindow && expandedValidation && (
+                            <div
+                              ref={auditPanelRef}
+                              className="rounded-2xl border border-sky-500/45 bg-white/95 dark:bg-slate-950/75 overflow-hidden"
+                            >
+                              <div className="px-6 py-3.5 border-b border-slate-200/80 dark:border-white/10 bg-sky-50/70 dark:bg-sky-950/30 flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                  <div className="text-[11px] font-mono text-sky-700 dark:text-sky-300 tabular-nums">
+                                    Delivery Audit · Window 0{expandedWindow.rank} · {formatWindowSpan(expandedWindow.startDate, expandedWindow.endDate)}
+                                  </div>
+                                  <h5 className="font-serif text-base font-semibold text-slate-900 dark:text-white">
+                                    {expandedWindow.mdLord} MD &rsaquo; {expandedWindow.adLord} AD — Promise {expandedWindow.idealPct}%
+                                    {expandedValidation.adjustedPct !== null ? ` → Delivery ${expandedValidation.adjustedPct}%` : ''}
+                                  </h5>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  {auditedWindowIds.length > 1 && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => stepAuditWindow(-1)}
+                                        className="p-1.5 rounded-lg border border-slate-300/70 dark:border-white/15 cursor-pointer"
+                                        aria-label="Previous audit"
+                                      >
+                                        <ChevronLeft className="w-4 h-4" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => stepAuditWindow(1)}
+                                        className="p-1.5 rounded-lg border border-slate-300/70 dark:border-white/15 cursor-pointer"
+                                        aria-label="Next audit"
+                                      >
+                                        <ChevronRight className="w-4 h-4" />
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedValidationId(null)}
+                                    className="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
+                                    aria-label="Close audit"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="px-6 sm:px-9 py-6">
+                                <div className={`mx-auto max-w-[82ch] space-y-3 ${COMPACT_REPORT_CLASS}`}>
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pb-2.5 border-b border-slate-200/70 dark:border-white/10 tabular-nums">
+                                    <span className="font-semibold text-slate-900 dark:text-white">
+                                      {expandedValidation.verdict}
+                                    </span>
+                                    {expandedValidation.peakSubWindow && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span>Peak window: {expandedValidation.peakSubWindow}</span>
+                                      </>
+                                    )}
+                                  </div>
+                                  {renderEditorialMarkdown(expandedValidation.answerMarkdown)}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Compact Natal Promise Editorial Essay */}
+                      {readingView !== 'delivery' && (
+                        <article className={`${readingView === 'all' ? 'pt-6 border-t border-slate-200/80 dark:border-white/10' : ''} space-y-4`}>
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <h4 className="font-serif text-xl font-semibold text-slate-900 dark:text-white">
+                              Natal Promise
+                            </h4>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              <span>{activeSystem === 'kp_system' ? 'KP System' : 'Parashara / Jaimini'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>Zero transits</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono">{activeSlotData.modelUsed}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                {(activeSlotData.executionTimeMs / 1000).toFixed(1)}s
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white/92 dark:bg-slate-950/50 px-6 sm:px-9 py-6">
+                            <div className={`mx-auto max-w-[82ch] ${COMPACT_REPORT_CLASS}`}>
+                              {renderEditorialMarkdown(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown)}
+                            </div>
+                          </div>
+                        </article>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="py-12 text-center space-y-3 max-w-lg mx-auto">
+                      <div className="font-serif text-lg font-semibold text-slate-900 dark:text-white">
+                        Not generated yet for {activeSystem === 'kp_system' ? 'KP' : 'Parashara'} ·{' '}
+                        {selectedProvider === 'claude_fable' ? 'Fable' : 'Gemini'}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Generate this lens to add another check mark to your ledger and inspect up to 6 delivery capability windows.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          const lens = LENS_OPTIONS.find(l => l.slotId === activeSlotId);
+                          if (lens) void handleRunMissingLensOnActive(lens);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-45"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>
+                          Generate {activeSystem === 'kp_system' ? 'KP' : 'Parashara'} ·{' '}
+                          {selectedProvider === 'claude_fable' ? 'Fable' : 'Gemini'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Generate the natal promise under this lens to unlock up to 6 delivery capability windows for this question.
-                </p>
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleRunStage1(activeSystem, selectedProvider)}
-                    className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-45 transition shadow-sm"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>
-                      Generate {activeSystem === 'kp_system' ? 'KP' : 'Parashara'} ·{' '}
-                      {selectedProvider === 'claude_fable' ? 'Fable' : 'Gemini'}
-                    </span>
-                  </button>
-                </div>
-              </div>
+              </section>
             ) : null}
           </div>
-        </section>
-      </div>
+        </div>
+      )}
     </div>
   );
 };

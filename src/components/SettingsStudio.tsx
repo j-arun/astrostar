@@ -32,6 +32,7 @@ import storedPersonsData from '../data/stored_persons.json';
 // === [ADDON: NATAL_V1_START] ===
 import { ingestedPersonsRegistry } from '../data/apiService';
 // === [ADDON: NATAL_V1_END] ===
+import { ProfileAuthenticatorSettings } from './ProfileAuthenticatorSettings';
 
 interface SettingsStudioProps {
   activePersonId?: string;
@@ -276,6 +277,9 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
           </div>
         )}
       </div>
+
+      {/* PROFILE SECURITY: MICROSOFT AUTHENTICATOR & RECOVERY PASSPHRASE */}
+      <ProfileAuthenticatorSettings activePersonId={activePersonId} />
 
       {/* SECTION 1: PROMPT VERSION SELECTOR */}
       <div className="glass-panel rounded-2xl overflow-hidden">

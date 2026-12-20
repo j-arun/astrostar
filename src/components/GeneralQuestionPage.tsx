@@ -795,6 +795,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
       return;
     }
     const prevSummary = activeSlotData.contextualSummary;
+    // One-time revisit only: block recalculation once revisited or already on v2
+    if (prevSummary?.revisitedAt || prevSummary?.modelVersion === 'v2_two_stage') {
+      return;
+    }
     const prevThread = activeSlotData.chatThread;
     setRunningStage1Slot(activeSlotId);
     setActionError(null);
@@ -1988,27 +1992,29 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span className="font-mono tabular-nums text-sky-700 dark:text-sky-300">
-                                  Revisited: {contextualSummary.revisitedFromPct}% ({contextualSummary.revisitedFromDecision}) → {contextualSummary.probabilityPct}% ({contextualSummary.decision})
+                                  Revisited (final): {contextualSummary.revisitedFromPct}% ({contextualSummary.revisitedFromDecision}) → {contextualSummary.probabilityPct}% ({contextualSummary.decision})
                                 </span>
                               </>
                             )}
                           </div>
                           <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={handleRevisitContextualScore}
-                              disabled={isBusy}
-                              className="px-3 py-1.5 rounded-lg border border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/35 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/45 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              {runningStage1Slot === activeSlotId ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <RefreshCw className="w-3.5 h-3.5" />
-                              )}
-                              <span>
-                                {runningStage1Slot === activeSlotId ? 'Revisiting...' : 'Revisit Score'}
-                              </span>
-                            </button>
+                            {contextualSummary.modelVersion !== 'v2_two_stage' && !contextualSummary.revisitedAt && (
+                              <button
+                                type="button"
+                                onClick={handleRevisitContextualScore}
+                                disabled={isBusy}
+                                className="px-3 py-1.5 rounded-lg border border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/35 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/45 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                {runningStage1Slot === activeSlotId ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {runningStage1Slot === activeSlotId ? 'Revisiting...' : 'Revisit Score'}
+                                </span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={scrollToVerdictChat}

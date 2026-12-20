@@ -22,6 +22,7 @@ import type {
 } from '../natal_v1/types';
 import { D1VerificationPanel, SouthIndianChartCard } from './NatalV1SouthIndianGrid';
 import { saveSymbolicLabel } from '../natal_v1/symbolicLabelsClient';
+import { deletePersonProfile } from '../data/apiService';
 
 type OutputTab = 'd1_verify' | 'all_south' | 'dump' | 'shadbala' | 'ashtakavarga' | 'yogas_dasha';
 
@@ -62,6 +63,9 @@ export default function NatalV1Studio() {
   const [editingLabelCode, setEditingLabelCode] = useState<string | null>(null);
   const [editingLabelDraft, setEditingLabelDraft] = useState<string>('');
   const [isSavingLabel, setIsSavingLabel] = useState<boolean>(false);
+  const [confirmDeleteCode, setConfirmDeleteCode] = useState<string | null>(null);
+  const [deletingCode, setDeletingCode] = useState<string | null>(null);
+  const [registryErrorMsg, setRegistryErrorMsg] = useState<string | null>(null);
 
   const loadSavedProfiles = async () => {
     try {
@@ -76,6 +80,20 @@ export default function NatalV1Studio() {
 
   useEffect(() => {
     loadSavedProfiles();
+    const onPersonsUpdated = (e: Event) => {
+      const deletedId = (e as CustomEvent<{ deletedPersonId?: string }> | undefined)?.detail?.deletedPersonId;
+      if (deletedId) {
+        setResult(prev => (prev && prev.profileCode === deletedId ? null : prev));
+        setConfirmDeleteCode(prev =>
+          prev === deletedId || prev === `header:${deletedId}` ? null : prev
+        );
+      }
+      loadSavedProfiles();
+    };
+    window.addEventListener('astro-persons-updated', onPersonsUpdated);
+    return () => {
+      window.removeEventListener('astro-persons-updated', onPersonsUpdated);
+    };
   }, []);
 
   const handleCopy = (text: string, key: string) => {
@@ -190,20 +208,27 @@ export default function NatalV1Studio() {
   };
 
   const handleDeleteRecord = async (profileCode: string) => {
+    setRegistryErrorMsg(null);
+    setDeletingCode(profileCode);
     try {
-      const res = await fetch(`/api/natal/v1/profiles/${encodeURIComponent(profileCode)}`, {
-        method: 'DELETE'
-      });
-      if (res.ok) {
-        if (result?.profileCode === profileCode) {
-          setResult(null);
-        }
-        await loadSavedProfiles();
-        // === [ADDON: NATAL_V1_START] ===
-        window.dispatchEvent(new CustomEvent('astro-persons-updated'));
-        // === [ADDON: NATAL_V1_END] ===
+      const res = await deletePersonProfile(profileCode);
+      if (!res.success) {
+        setRegistryErrorMsg(res.error || `Failed to delete profile ${profileCode}.`);
+        return;
       }
-    } catch {}
+      if (result?.profileCode === profileCode) {
+        setResult(null);
+      }
+      if (editingLabelCode === profileCode || editingLabelCode === `header:${profileCode}`) {
+        setEditingLabelCode(null);
+      }
+      setConfirmDeleteCode(null);
+      await loadSavedProfiles();
+    } catch (err: any) {
+      setRegistryErrorMsg(err?.message || `Failed to delete profile ${profileCode}.`);
+    } finally {
+      setDeletingCode(null);
+    }
   };
 
   const endpointPath = result ? `/api/natal/v1/dump/${result.profileCode}` : '/api/natal/v1/dump';
@@ -425,6 +450,11 @@ export default function NatalV1Studio() {
             </div>
 
             <div className="p-5">
+              {registryErrorMsg && (
+                <div className="mb-3 p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-200">
+                  {registryErrorMsg}
+                </div>
+              )}
               {savedProfiles.length === 0 ? (
                 <p className="text-xs text-slate-600 dark:text-slate-400 py-2">
                   No Natal v1 profiles generated yet. Submit birth details above to store an LLM-ready file.
@@ -434,6 +464,8 @@ export default function NatalV1Studio() {
                   {savedProfiles.map(rec => {
                     const hasCustomLabel = Boolean(rec.referenceLabel && rec.referenceLabel !== rec.profileCode);
                     const isEditingThis = editingLabelCode === rec.profileCode;
+                    const isConfirmingDeleteThis = confirmDeleteCode === rec.profileCode;
+                    const isDeletingThis = deletingCode === rec.profileCode;
                     return (
                       <div key={rec.profileCode} className="py-2.5 space-y-2">
                         <div className="flex items-center justify-between gap-2">
@@ -458,6 +490,7 @@ export default function NatalV1Studio() {
                             <button
                               type="button"
                               onClick={() => {
+                                setConfirmDeleteCode(null);
                                 if (isEditingThis) {
                                   setEditingLabelCode(null);
                                 } else {
@@ -472,14 +505,48 @@ export default function NatalV1Studio() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteRecord(rec.profileCode)}
-                              title="Delete saved dump and link"
-                              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-200/70 dark:hover:bg-white/10 transition cursor-pointer"
+                              disabled={isDeletingThis}
+                              onClick={() => {
+                                setEditingLabelCode(null);
+                                setRegistryErrorMsg(null);
+                                setConfirmDeleteCode(isConfirmingDeleteThis ? null : rec.profileCode);
+                              }}
+                              title="Delete saved profile, dump, and link"
+                              className={`p-1.5 rounded-lg transition cursor-pointer disabled:opacity-50 ${
+                                isConfirmingDeleteThis
+                                  ? 'text-red-700 dark:text-red-300 bg-red-500/15'
+                                  : 'text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                              }`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
+                        {isConfirmingDeleteThis && (
+                          <div className="flex items-center justify-between gap-2 rounded-lg bg-red-500/10 border border-red-500/30 px-2.5 py-1.5 text-[11px]">
+                            <span className="text-red-800 dark:text-red-200 font-medium truncate">
+                              Delete {rec.profileCode}{hasCustomLabel ? ` (${rec.referenceLabel})` : ''}?
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isDeletingThis}
+                                onClick={() => handleDeleteRecord(rec.profileCode)}
+                                className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {isDeletingThis ? 'Deleting...' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeletingThis}
+                                onClick={() => setConfirmDeleteCode(null)}
+                                className="px-2 py-0.5 rounded glass-control text-slate-700 dark:text-slate-300 font-medium cursor-pointer whitespace-nowrap"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
                         {isEditingThis && (
                           <div className="flex items-center gap-1.5">
                             <input
@@ -637,6 +704,45 @@ export default function NatalV1Studio() {
                     {copiedKey === 'url' ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />}
                     <span>{copiedKey === 'url' ? 'Copied URL' : 'Copy Endpoint'}</span>
                   </button>
+
+                  {confirmDeleteCode === `header:${result.profileCode}` ? (
+                    <div className="flex items-center gap-1.5 rounded-lg bg-red-500/10 border border-red-500/35 px-2.5 py-1 shrink-0">
+                      <span className="text-[11px] font-semibold text-red-700 dark:text-red-200 whitespace-nowrap">
+                        Delete {result.profileCode}?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={deletingCode === result.profileCode}
+                        onClick={() => handleDeleteRecord(result.profileCode)}
+                        className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {deletingCode === result.profileCode ? 'Deleting...' : 'Confirm'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingCode === result.profileCode}
+                        onClick={() => setConfirmDeleteCode(null)}
+                        className="px-2 py-0.5 rounded glass-control text-slate-700 dark:text-slate-300 text-[11px] font-medium cursor-pointer whitespace-nowrap"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletingCode === result.profileCode}
+                      onClick={() => {
+                        setEditingLabelCode(null);
+                        setRegistryErrorMsg(null);
+                        setConfirmDeleteCode(`header:${result.profileCode}`);
+                      }}
+                      className="glass-control flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-500/15 transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                      title="Delete this Natal v1 profile and all associated artifacts"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Profile</span>
+                    </button>
+                  )}
                 </div>
               </div>
 

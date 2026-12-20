@@ -89,25 +89,51 @@ export function listNatalV1PrivateLinks(rootDir: string): NatalV1PrivateLinkReco
   return Object.values(reg).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
+export function cleanupPersonReportArtifacts(rootDir: string, personId: string): void {
+  const code = sanitizeProfileCode(personId);
+  const dirs = [
+    path.resolve(rootDir, 'data', 'life_histories'),
+    path.resolve(rootDir, 'data', 'romance_compatibility'),
+    path.resolve(rootDir, 'data', 'career_intelligence')
+  ];
+  for (const baseDir of dirs) {
+    const targetPath = path.resolve(baseDir, `${code}.json`);
+    if (targetPath.startsWith(baseDir + path.sep) && fs.existsSync(targetPath)) {
+      try {
+        fs.unlinkSync(targetPath);
+      } catch {}
+    }
+  }
+}
+
 export function deleteNatalV1Record(rootDir: string, profileCode: string): boolean {
   const code = sanitizeProfileCode(profileCode);
-  const absPath = path.resolve(getDumpsDir(rootDir), `${code}.txt`);
-  if (fs.existsSync(absPath)) {
+  let deletedAnything = false;
+
+  const dumpsDir = getDumpsDir(rootDir);
+  const absPath = path.resolve(dumpsDir, `${code}.txt`);
+  if (absPath.startsWith(dumpsDir + path.sep) && fs.existsSync(absPath)) {
     fs.unlinkSync(absPath);
+    deletedAnything = true;
   }
+
   const labels = readLabelsFile(rootDir);
   if (labels[code]) {
     delete labels[code];
     writeLabelsFile(rootDir, labels);
+    deletedAnything = true;
   }
+
   const reg = readPrivateLinkRegistry(rootDir);
   if (reg[code]) {
     delete reg[code];
     ensureStorageDirs(rootDir);
     fs.writeFileSync(getRegistryPath(rootDir), JSON.stringify(reg, null, 2), 'utf-8');
-    return true;
+    deletedAnything = true;
   }
-  return false;
+
+  cleanupPersonReportArtifacts(rootDir, code);
+  return deletedAnything;
 }
 
 function readLabelsFile(rootDir: string): Record<string, string> {

@@ -85,3 +85,17 @@ export async function saveSymbolicLabel(
   }
   return nextLocal;
 }
+
+export function removeCachedSymbolicLabel(personId: string): Record<string, string> {
+  const cleanId = String(personId || '').trim();
+  const nextLocal = readLocalCache();
+  if (cleanId) {
+    delete nextLocal[cleanId];
+    delete nextLocal[cleanId.toUpperCase()];
+    writeLocalCache(nextLocal);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('astro-labels-updated', { detail: nextLocal }));
+    }
+  }
+  return nextLocal;
+}

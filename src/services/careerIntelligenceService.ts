@@ -195,7 +195,11 @@ function writeCachedCareerEntry(personId: string, reports: CareerReportsByProvid
   try {
     if (typeof window === 'undefined') return;
     const all = loadCachedCareerReportsMap();
-    all[personId] = reports;
+    if (Object.keys(reports).length === 0) {
+      delete all[personId];
+    } else {
+      all[personId] = reports;
+    }
     localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(all));
   } catch {
     // Ignore storage quota errors
@@ -221,33 +225,6 @@ export async function loadProfileCareerReports(personId: string): Promise<Career
     // Graceful local cache fallback
   }
   return cached;
-}
-
-export async function deleteProfileCareerReport(
-  personId: string,
-  slotId: CareerStorageSlotId
-): Promise<CareerReportsByProvider> {
-  const cached = loadCachedCareerReportsMap()[personId] || {};
-  const optimistic: CareerReportsByProvider = { ...cached };
-  delete optimistic[slotId];
-  writeCachedCareerEntry(personId, optimistic);
-
-  try {
-    const res = await fetch(
-      `/api/career-intelligence?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
-      { method: 'DELETE' }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.reports && typeof data.reports === 'object') {
-        writeCachedCareerEntry(personId, data.reports);
-        return data.reports;
-      }
-    }
-  } catch {
-    // Local cache remains updated
-  }
-  return optimistic;
 }
 
 export async function saveProfileCareerReport(
@@ -289,6 +266,34 @@ export async function saveProfileCareerReport(
     // Keep browser cache intact
   }
   return optimistic;
+}
+
+export async function deleteProfileCareerReport(
+  personId: string,
+  slotId: CareerStorageSlotId
+): Promise<CareerReportsByProvider> {
+  const cached = { ...(loadCachedCareerReportsMap()[personId] || {}) };
+  delete cached[slotId];
+  writeCachedCareerEntry(personId, cached);
+
+  try {
+    const res = await fetch(
+      `/api/career-intelligence?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        const synced = { ...data.reports };
+        delete synced[slotId];
+        writeCachedCareerEntry(personId, synced);
+        return synced;
+      }
+    }
+  } catch {
+    // Keep browser cache removal intact
+  }
+  return cached;
 }
 
 export async function saveProfileCareerFollowUp(

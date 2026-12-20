@@ -14,6 +14,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  MessageSquare,
   Plus,
   RefreshCw,
   Search,
@@ -50,10 +51,12 @@ import {
   saveProfileGeneralQuestion,
   Stage1BlueprintWindow,
   unlockProtectedGeneralQuestion,
-  unprotectGeneralQuestion
+  unprotectGeneralQuestion,
+  VerdictChatTurn
 } from '../services/generalQuestionMeshService';
 import { downloadGeneralQuestionPdf } from '../services/assetAndGeneralPdfExport';
 import { renderEditorialMarkdown } from './ChartLifeHistorySection';
+import { QuestionVerdictChat } from './QuestionVerdictChat';
 
 interface GeneralQuestionPageProps {
   personId: string;
@@ -250,8 +253,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const cancelAllRef = useRef<boolean>(false);
   const auditPanelRef = useRef<HTMLDivElement | null>(null);
   const reportAreaRef = useRef<HTMLDivElement | null>(null);
+  const chatSectionRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const unlockedTokenRef = useRef<string>('');
+  const [chatFocusSignal, setChatFocusSignal] = useState<number>(0);
 
   useEffect(() => {
     unlockedTokenRef.current = unlockedState?.token || '';
@@ -943,6 +948,42 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const handleCancelAny = () => {
     cancelAllRef.current = true;
     abortRef.current?.abort();
+  };
+
+  const chatTurnCount = Math.floor((activeSlotData?.chatThread?.length || 0) / 2);
+
+  const scrollToVerdictChat = () => {
+    setChatFocusSignal(prev => prev + 1);
+    window.setTimeout(() => {
+      chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
+
+  const handleSaveChatThread = async (nextThread: VerdictChatTurn[]) => {
+    if (!activeQuestionItem || !activeSlotData?.success) return;
+    const updatedItem: SavedGeneralQuestionItem = {
+      ...activeQuestionItem,
+      updatedAt: new Date().toISOString(),
+      slots: {
+        ...activeQuestionItem.slots,
+        [activeSlotId]: {
+          ...activeSlotData,
+          chatThread: nextThread
+        }
+      }
+    };
+    const saveRes = await saveProfileGeneralQuestion(personId, updatedItem, {
+      protect: Boolean(updatedItem.isProtected),
+      unlockToken: unlockedState?.questionId === updatedItem.id ? unlockedState.token : undefined
+    });
+    if (saveRes.error) {
+      setActionError(saveRes.error);
+      throw new Error(saveRes.error);
+    }
+    onReplaceQuestions(saveRes.questions);
+    if (updatedItem.isProtected && unlockedState?.questionId === updatedItem.id) {
+      setUnlockedState({ ...unlockedState, item: updatedItem });
+    }
   };
 
   const stage1CopyText = () => {
@@ -1898,14 +1939,26 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
                         {contextualSummary.summaryLine && (
                           <div
-                            className={`rounded-xl border px-4 py-3.5 space-y-1 ${
+                            className={`rounded-xl border px-4 py-3.5 space-y-2 ${
                               contextualSummary.decision === 'YES'
                                 ? 'border-emerald-500/35 bg-emerald-50/70 dark:bg-emerald-950/30'
                                 : 'border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/30'
                             }`}
                           >
-                            <div className="text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
-                              2-Year Contextual Bottom Line ({contextualSummary.askedDate} → {contextualSummary.horizonEndDate})
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
+                                2-Year Contextual Bottom Line ({contextualSummary.askedDate} → {contextualSummary.horizonEndDate})
+                              </div>
+                              <button
+                                type="button"
+                                onClick={scrollToVerdictChat}
+                                className="px-2.5 py-1 rounded-lg border border-sky-500/35 bg-white/85 dark:bg-slate-900/70 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <MessageSquare className="w-3 h-3" />
+                                <span>
+                                  {chatTurnCount > 0 ? `Continue in Chat (${chatTurnCount})` : 'Continue in Chat'}
+                                </span>
+                              </button>
                             </div>
                             <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100">
                               {contextualSummary.summaryLine}
@@ -1921,9 +1974,21 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                             extractFinalVerdict(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown);
                           if (!verdictText) return null;
                           return (
-                            <div className="rounded-xl border border-sky-500/30 bg-sky-50/75 dark:bg-sky-950/35 px-4 py-3.5 space-y-1.5">
-                              <div className="text-[11px] font-bold tracking-wide text-sky-800 dark:text-sky-300">
-                                Final Verdict
+                            <div className="rounded-xl border border-sky-500/30 bg-sky-50/75 dark:bg-sky-950/35 px-4 py-3.5 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="text-[11px] font-bold tracking-wide text-sky-800 dark:text-sky-300">
+                                  Final Verdict
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={scrollToVerdictChat}
+                                  className="px-2.5 py-1 rounded-lg border border-sky-500/35 bg-white/85 dark:bg-slate-900/70 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>
+                                    {chatTurnCount > 0 ? `Continue in Chat (${chatTurnCount})` : 'Continue in Chat'}
+                                  </span>
+                                </button>
                               </div>
                               <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100 whitespace-pre-line line-clamp-5">
                                 {verdictText}
@@ -2418,6 +2483,28 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                           {selectedProvider === 'claude_fable' ? 'Fable' : 'Gemini'}
                         </span>
                       </button>
+                    </div>
+                  )}
+
+                  {/* Interactive Continuing Verdict Chat (applies to both Contextual & General questions) */}
+                  {activeQuestionItem && activeSlotData?.success && runningStage1Slot !== activeSlotId && (
+                    <div ref={chatSectionRef} className="scroll-mt-20 pt-6 border-t border-slate-200/80 dark:border-white/10">
+                      <QuestionVerdictChat
+                        personId={personId}
+                        profile={profile}
+                        placements={placements}
+                        apiIntervals={loadedIntervals}
+                        enrichment={loadedEnrichment || enrichment}
+                        ensureLifelineBundle={ensureLifelineBundle}
+                        systemId={activeSystem}
+                        providerId={selectedProvider}
+                        questionItem={activeQuestionItem}
+                        slotData={activeSlotData}
+                        compactReportClass={COMPACT_REPORT_CLASS}
+                        disabled={isBusy}
+                        onThreadUpdated={handleSaveChatThread}
+                        focusSignal={chatFocusSignal}
+                      />
                     </div>
                   )}
                 </div>

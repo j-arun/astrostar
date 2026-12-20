@@ -39,6 +39,7 @@ import {
 import {
   DashaEvaluationRecord,
   DashaIntervalItem,
+  deletePersonProfile,
   fetchDashaEvaluations,
   // === [ADDON: NATAL_V1_START] ===
   ingestedPersonsRegistry
@@ -462,29 +463,14 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     setConfirmDeleteKey(null);
   };
 
-  const handleDeleteLifetimeReport = (pid: string, slotKey: string) => {
-    setLifetimeReportsByPerson(prev => {
-      const personReports = { ...(prev[pid] || {}) };
-      delete personReports[slotKey];
-      return { ...prev, [pid]: personReports };
-    });
-    setLifetimeFollowUpsByPerson(prev => {
-      const personFus = { ...(prev[pid] || {}) };
-      delete personFus[slotKey];
-      return { ...prev, [pid]: personFus };
-    });
-    setLifetimeExpandedPromptByProvider(prev => {
-      const next = { ...prev };
-      delete next[slotKey];
-      return next;
-    });
-    setConfirmDeleteKey(null);
-  };
-
   // === [ADDON: NATAL_V1_START] ===
   const [symbolicLabels, setSymbolicLabels] = useState<Record<string, string>>(() => getCachedSymbolicLabels());
   const [isEditingPersonLabel, setIsEditingPersonLabel] = useState<boolean>(false);
   const [personLabelDraft, setPersonLabelDraft] = useState<string>('');
+  const [confirmDeletePersonId, setConfirmDeletePersonId] = useState<string | null>(null);
+  const [isDeletingPerson, setIsDeletingPerson] = useState<boolean>(false);
+  const [confirmDeleteLevelKey, setConfirmDeleteLevelKey] = useState<string | null>(null);
+  const [confirmDeleteLifetimeKey, setConfirmDeleteLifetimeKey] = useState<string | null>(null);
 
   // 1. Fetch all available Person IDs from live REST API & stay synced with NatalV1Studio changes
   useEffect(() => {
@@ -537,6 +523,8 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     setExtraProviderResult(null);
     setFocusedPdIndex(null);
     setInspectedPrompt(null);
+    setConfirmDeleteLevelKey(null);
+    setConfirmDeleteLifetimeKey(null);
     // Wipe ephemeral PD personal incidents & overlay states on person switch (zero persistence)
     Object.values(pdOverlayControllersRef.current).forEach(ctrl => {
       try {
@@ -645,9 +633,70 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   }, [selectedPersonId]);
 
   const handlePersonDropdownChange = (newPid: string) => {
+    setConfirmDeletePersonId(null);
     setSelectedPersonId(newPid);
     if (onSelectPerson) {
       onSelectPerson(newPid);
+    }
+  };
+
+  const handleConfirmDeletePerson = async (targetId: string) => {
+    setIsDeletingPerson(true);
+    setPersonLoadError(null);
+    try {
+      const res = await deletePersonProfile(targetId);
+      if (!res.success) {
+        setPersonLoadError(res.error || `Failed to delete profile ${targetId}.`);
+        setConfirmDeletePersonId(null);
+        return;
+      }
+
+      // Clean up per-person React state caches
+      setReportsBySlot(prev => {
+        const next: typeof prev = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(`${targetId}|`)) next[k] = v;
+        }
+        return next;
+      });
+      setFollowUpsBySlot(prev => {
+        const next: typeof prev = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(`${targetId}|`)) next[k] = v;
+        }
+        return next;
+      });
+      setLifetimeReportsByPerson(prev => {
+        if (!prev[targetId]) return prev;
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
+      setLifetimeFollowUpsByPerson(prev => {
+        if (!prev[targetId]) return prev;
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
+      setSymbolicLabels(prev => {
+        if (!prev[targetId]) return prev;
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
+
+      const remaining = personsList.filter(p => (p.id || p.person_id) !== targetId);
+      setPersonsList(remaining);
+      setConfirmDeletePersonId(null);
+      setIsEditingPersonLabel(false);
+
+      const nextFallback = remaining[0]?.id || remaining[0]?.person_id || '001ME';
+      handlePersonDropdownChange(nextFallback);
+    } catch (err: any) {
+      setPersonLoadError(err?.message || `Failed to delete profile ${targetId}.`);
+      setConfirmDeletePersonId(null);
+    } finally {
+      setIsDeletingPerson(false);
     }
   };
 
@@ -1178,6 +1227,61 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
     setTimeout(() => setCopiedKey(null), 1800);
   };
 
+  const handleDeleteDashaLevelReport = (targetSlotKey: string, providerId: DualProviderId) => {
+    setReportsBySlot(prev => {
+      const slotReports = { ...(prev[targetSlotKey] || {}) };
+      delete slotReports[providerId];
+      const next = { ...prev };
+      if (Object.keys(slotReports).length === 0) {
+        delete next[targetSlotKey];
+      } else {
+        next[targetSlotKey] = slotReports;
+      }
+      return next;
+    });
+    setFollowUpsBySlot(prev => {
+      const slotFus = { ...(prev[targetSlotKey] || {}) };
+      delete slotFus[providerId];
+      const next = { ...prev };
+      if (Object.keys(slotFus).length === 0) {
+        delete next[targetSlotKey];
+      } else {
+        next[targetSlotKey] = slotFus;
+      }
+      return next;
+    });
+    setExpandedPromptByProvider(prev => ({ ...prev, [providerId]: false }));
+    setConfirmDeleteLevelKey(null);
+  };
+
+  const handleDeleteLifetimeReport = (pid: string, ltSlotKey: string) => {
+    setLifetimeReportsByPerson(prev => {
+      const personReports = { ...(prev[pid] || {}) };
+      delete personReports[ltSlotKey];
+      const next = { ...prev };
+      if (Object.keys(personReports).length === 0) {
+        delete next[pid];
+      } else {
+        next[pid] = personReports;
+      }
+      return next;
+    });
+    setLifetimeFollowUpsByPerson(prev => {
+      const personFus = { ...(prev[pid] || {}) };
+      delete personFus[ltSlotKey];
+      const next = { ...prev };
+      if (Object.keys(personFus).length === 0) {
+        delete next[pid];
+      } else {
+        next[pid] = personFus;
+      }
+      return next;
+    });
+    setLifetimeExpandedPromptByProvider(prev => ({ ...prev, [ltSlotKey]: false }));
+    setLifetimeCompareMode(false);
+    setConfirmDeleteLifetimeKey(null);
+  };
+
   const handleDownloadAllReportsMarkdown = () => {
     const levels: Array<{ key: ReportLevelKey; title: string }> = [
       {
@@ -1679,16 +1783,17 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
           {/* Person ID Dropdown */}
           {/* === [ADDON: NATAL_V1_START] === */}
           <div className="glass-subpanel rounded-xl p-3 space-y-2">
-            <label className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-              <span className="flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Person ID (Live REST Query)</span>
+            <label className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="truncate">Person ID (Live REST Query)</span>
               </span>
-              <span className="flex items-center gap-2">
+              <span className="flex items-center gap-2 shrink-0">
                 {isLoadingPerson && <span className="text-amber-700 dark:text-amber-400 font-mono animate-pulse">Fetching...</span>}
                 <button
                   type="button"
                   onClick={() => {
+                    setConfirmDeletePersonId(null);
                     if (isEditingPersonLabel) {
                       setIsEditingPersonLabel(false);
                     } else {
@@ -1701,6 +1806,29 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 >
                   <Tag className="w-3 h-3" />
                   <span>{symbolicLabels[selectedPersonId] ? 'Edit Label' : 'Add Label'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedPersonId === '001ME' || isDeletingPerson}
+                  onClick={() => {
+                    setIsEditingPersonLabel(false);
+                    setConfirmDeletePersonId(
+                      confirmDeletePersonId === selectedPersonId ? null : selectedPersonId
+                    );
+                  }}
+                  className={`inline-flex items-center gap-1 text-[10px] font-sans normal-case font-semibold transition ${
+                    selectedPersonId === '001ME'
+                      ? 'text-slate-400 dark:text-slate-600 cursor-not-allowed'
+                      : 'text-red-700 dark:text-red-300 hover:underline cursor-pointer'
+                  }`}
+                  title={
+                    selectedPersonId === '001ME'
+                      ? 'Baseline profile 001ME is built-in and cannot be deleted'
+                      : `Delete profile ${selectedPersonId} and its saved reports`
+                  }
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Delete</span>
                 </button>
               </span>
             </label>
@@ -1728,6 +1856,32 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                 );
               })}
             </select>
+            {confirmDeletePersonId === selectedPersonId && selectedPersonId !== '001ME' && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-red-500/10 border border-red-500/35 px-2.5 py-2 text-xs">
+                <span className="text-red-800 dark:text-red-200 font-medium">
+                  Delete <strong className="font-mono">{selectedPersonId}</strong>
+                  {symbolicLabels[selectedPersonId] ? ` (${symbolicLabels[selectedPersonId]})` : ''}? Removes chart &amp; saved reports.
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isDeletingPerson}
+                    onClick={() => handleConfirmDeletePerson(selectedPersonId)}
+                    className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isDeletingPerson ? 'Deleting...' : 'Confirm Delete'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isDeletingPerson}
+                    onClick={() => setConfirmDeletePersonId(null)}
+                    className="px-2.5 py-1 rounded glass-control text-slate-700 dark:text-slate-300 text-[11px] font-medium cursor-pointer whitespace-nowrap"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
             {isEditingPersonLabel && (
               <div className="flex items-center gap-1.5 pt-0.5">
                 <input
@@ -3400,6 +3554,37 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                           )}
                         </>
                       )}
+                      {report && !isLoading && (
+                        confirmDeleteLevelKey === `${slotKey}-${providerId}` ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDashaLevelReport(slotKey, providerId)}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Confirm Delete</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteLevelKey(null)}
+                              className="px-2 py-1.5 rounded-lg glass-control text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteLevelKey(`${slotKey}-${providerId}`)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            title="Delete this generated report"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )
+                      )}
                       {isLoading && (
                         <button
                           type="button"
@@ -4559,6 +4744,37 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
                         </button>
                       )}
                     </>
+                  )}
+                  {report && !isLoading && (
+                    confirmDeleteLifetimeKey === `${pid}|${slotKey}` ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLifetimeReport(pid, slotKey)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Confirm Delete</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteLifetimeKey(null)}
+                          className="px-2 py-1.5 rounded-lg glass-control text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteLifetimeKey(`${pid}|${slotKey}`)}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        title="Delete this generated lifetime report"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )
                   )}
                   <button
                     onClick={() => handleAskLifetimeGeneral()}

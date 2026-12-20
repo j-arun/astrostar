@@ -1331,33 +1331,89 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     const deleteMatch = pathname.match(/^\/api\/persons\/([A-Za-z0-9_\-]+)$/);
     if ((deleteMatch && req.method === 'DELETE') || (pathname === '/api/persons/delete' && req.method === 'POST')) {
       try {
-        let pid = deleteMatch ? deleteMatch[1] : '';
-        if (!pid) {
+        let rawPid = deleteMatch ? deleteMatch[1] : '';
+        if (!rawPid) {
           const body = await readRequestBody(req);
           const p = JSON.parse(body || '{}');
-          pid = p.person_id || p.id || '';
+          rawPid = p.person_id || p.id || '';
         }
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Access-Control-Allow-Origin', '*');
 
-        let deletedFromJson = false;
-        const db = readStoredPersonsJson(rootDir);
-        if (db[pid]) {
-          delete db[pid];
-          writeStoredPersonsJson(rootDir, db);
-          deletedFromJson = true;
+        const pid = String(rawPid || '').trim();
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid person ID format.' }));
+          return;
         }
-        await withPgClient(rootDir, async client => {
+        if (pid.toUpperCase() === '001ME') {
+          res.statusCode = 400;
+          res.end(JSON.stringify({
+            success: false,
+            protected: true,
+            error: 'Baseline profile 001ME is built-in and cannot be deleted.'
+          }));
+          return;
+        }
+
+        let deletedAny = false;
+
+        // 1. Delete from Natal v1 registry, dumps, symbolic labels & report JSON artifacts
+        try {
+          const storeMod = await loadModule('/src/natal_v1/storageStore.ts');
+          if (storeMod?.deleteNatalV1Record) {
+            const deletedNv1 = storeMod.deleteNatalV1Record(rootDir, pid);
+            if (deletedNv1) deletedAny = true;
+          }
+        } catch {}
+
+        // 2. Delete from stored_persons.json if present
+        const db = readStoredPersonsJson(rootDir);
+        const matchingStoredKey = Object.keys(db).find(k => k.toUpperCase() === pid.toUpperCase());
+        if (matchingStoredKey && matchingStoredKey.toUpperCase() !== '001ME') {
+          delete db[matchingStoredKey];
+          writeStoredPersonsJson(rootDir, db);
+          deletedAny = true;
+        }
+
+        // 3. Delete per-person dasha_notes.json entries if present
+        const notesPath = path.resolve(rootDir, 'src/data/dasha_notes.json');
+        if (fs.existsSync(notesPath)) {
+          try {
+            const notesDb = JSON.parse(fs.readFileSync(notesPath, 'utf-8') || '{}');
+            const matchingNotesKey = Object.keys(notesDb).find(k => k.toUpperCase() === pid.toUpperCase());
+            if (matchingNotesKey) {
+              delete notesDb[matchingNotesKey];
+              fs.writeFileSync(notesPath, JSON.stringify(notesDb, null, 2), 'utf-8');
+              deletedAny = true;
+            }
+          } catch {}
+        }
+
+        // 4. Delete from PostgreSQL person_master (cascades to placements & dasha detail)
+        const pgDeleteRes = await withPgClient(rootDir, async client => {
           await ensurePgTables(client);
-          await client.query(`DELETE FROM person_master WHERE person_id = $1`, [pid]);
+          const q = await client.query(`DELETE FROM person_master WHERE person_id = $1`, [pid]);
+          return q.rowCount || 0;
         }, 1000);
+        if (pgDeleteRes.ok && (pgDeleteRes.value || 0) > 0) {
+          deletedAny = true;
+        }
+
+        if (!deletedAny) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({
+            success: false,
+            error: `Profile ${pid} was not found or already deleted.`
+          }));
+          return;
+        }
 
         res.statusCode = 200;
         res.end(JSON.stringify({
           success: true,
-          message: deletedFromJson
-            ? `Deleted person ${pid} from database tables.`
-            : `Person ${pid} was not found or already deleted.`
+          personId: pid,
+          message: `Deleted profile ${pid} and associated saved artifacts.`
         }));
       } catch (err: any) {
         res.statusCode = 400;
@@ -4464,22 +4520,30 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
 
     const reqUrl = new URL(req.url || '/', 'http://localhost');
     const dirPath = path.resolve(rootDir, 'data', 'life_histories');
+    const allowedProviders = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
 
     const sanitizePersonCode = (raw: unknown): string =>
       String(raw || '')
         .replace(/[^a-zA-Z0-9_-]/g, '')
         .toUpperCase();
 
+    const resolveSafePersonFile = (code: string): string | null => {
+      if (!code) return null;
+      const resolved = path.resolve(dirPath, `${code}.json`);
+      if (!resolved.startsWith(dirPath + path.sep)) return null;
+      return resolved;
+    };
+
     if (req.method === 'GET') {
       try {
         const rawPersonId = reqUrl.searchParams.get('person_id') || '';
         const code = sanitizePersonCode(rawPersonId);
-        if (!code) {
+        const filePath = resolveSafePersonFile(code);
+        if (!code || !filePath) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
           return;
         }
-        const filePath = path.resolve(dirPath, `${code}.json`);
         const relPath = `data/life_histories/${code}.json`;
         if (!fs.existsSync(filePath)) {
           res.statusCode = 200;
@@ -4501,6 +4565,74 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
       } catch (err: any) {
         res.statusCode = 500;
         res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to read life history from filesystem.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      try {
+        let rawPersonId = reqUrl.searchParams.get('person_id') || '';
+        let rawProviderId = reqUrl.searchParams.get('provider_id') || '';
+        if (!rawPersonId || !rawProviderId) {
+          const bodyText = await readRequestBody(req);
+          if (bodyText && bodyText.trim()) {
+            try {
+              const payload = JSON.parse(bodyText);
+              if (!rawPersonId && payload?.person_id) rawPersonId = String(payload.person_id);
+              if (!rawProviderId && payload?.provider_id) rawProviderId = String(payload.provider_id);
+            } catch {
+              // Ignore malformed optional body if query params were intended
+            }
+          }
+        }
+        const code = sanitizePersonCode(rawPersonId);
+        const providerId = String(rawProviderId || '');
+        const filePath = resolveSafePersonFile(code);
+        if (!code || !filePath) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!allowedProviders.has(providerId)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.' }));
+          return;
+        }
+        const relPath = `data/life_histories/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: {}, deletedFile: false, filePath: relPath }));
+          return;
+        }
+        let existing: any = { personId: code, reports: {} };
+        try {
+          const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+          if (parsed && typeof parsed === 'object') {
+            existing = {
+              personId: code,
+              reports: parsed.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {}
+            };
+          }
+        } catch {
+          existing = { personId: code, reports: {} };
+        }
+        delete existing.reports[providerId];
+        const nowIso = new Date().toISOString();
+        if (Object.keys(existing.reports).length === 0) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch {}
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: {}, deletedFile: true, updatedAt: nowIso, filePath: relPath }));
+          return;
+        }
+        existing.updatedAt = nowIso;
+        fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: existing.reports, deletedFile: false, updatedAt: nowIso, filePath: relPath }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete life history report.' }));
       }
       return;
     }
@@ -4534,7 +4666,12 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           fs.mkdirSync(dirPath, { recursive: true });
         }
 
-        const filePath = path.resolve(dirPath, `${code}.json`);
+        const filePath = resolveSafePersonFile(code);
+        if (!filePath) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid person_id path.' }));
+          return;
+        }
         const relPath = `data/life_histories/${code}.json`;
 
         let existing: any = { personId: code, reports: {} };
@@ -4724,22 +4861,30 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
 
     const reqUrl = new URL(req.url || '/', 'http://localhost');
     const dirPath = path.resolve(rootDir, 'data', 'romance_compatibility');
+    const allowedProviders = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
 
     const sanitizePersonCode = (raw: unknown): string =>
       String(raw || '')
         .replace(/[^a-zA-Z0-9_-]/g, '')
         .toUpperCase();
 
+    const resolveSafePersonFile = (code: string): string | null => {
+      if (!code) return null;
+      const resolved = path.resolve(dirPath, `${code}.json`);
+      if (!resolved.startsWith(dirPath + path.sep)) return null;
+      return resolved;
+    };
+
     if (req.method === 'GET') {
       try {
         const rawPersonId = reqUrl.searchParams.get('person_id') || '';
         const code = sanitizePersonCode(rawPersonId);
-        if (!code) {
+        const filePath = resolveSafePersonFile(code);
+        if (!code || !filePath) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
           return;
         }
-        const filePath = path.resolve(dirPath, `${code}.json`);
         const relPath = `data/romance_compatibility/${code}.json`;
         if (!fs.existsSync(filePath)) {
           res.statusCode = 200;
@@ -4762,6 +4907,81 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         res.statusCode = 500;
         res.end(
           JSON.stringify({ success: false, error: err?.message || 'Failed to read romance compatibility report.' })
+        );
+      }
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      try {
+        let rawPersonId = reqUrl.searchParams.get('person_id') || '';
+        let rawProviderId = reqUrl.searchParams.get('provider_id') || '';
+        if (!rawPersonId || !rawProviderId) {
+          const bodyText = await readRequestBody(req);
+          if (bodyText && bodyText.trim()) {
+            try {
+              const payload = JSON.parse(bodyText);
+              if (!rawPersonId && payload?.person_id) rawPersonId = String(payload.person_id);
+              if (!rawProviderId && payload?.provider_id) rawProviderId = String(payload.provider_id);
+            } catch {
+              // Ignore malformed optional body
+            }
+          }
+        }
+        const code = sanitizePersonCode(rawPersonId);
+        const providerId = String(rawProviderId || '');
+        const filePath = resolveSafePersonFile(code);
+        if (!code || !filePath) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!allowedProviders.has(providerId)) {
+          res.statusCode = 400;
+          res.end(
+            JSON.stringify({
+              success: false,
+              error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.'
+            })
+          );
+          return;
+        }
+        const relPath = `data/romance_compatibility/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: {}, deletedFile: false, filePath: relPath }));
+          return;
+        }
+        let existing: any = { personId: code, reports: {} };
+        try {
+          const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+          if (parsed && typeof parsed === 'object') {
+            existing = {
+              personId: code,
+              reports: parsed.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {}
+            };
+          }
+        } catch {
+          existing = { personId: code, reports: {} };
+        }
+        delete existing.reports[providerId];
+        const nowIso = new Date().toISOString();
+        if (Object.keys(existing.reports).length === 0) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch {}
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: {}, deletedFile: true, updatedAt: nowIso, filePath: relPath }));
+          return;
+        }
+        existing.updatedAt = nowIso;
+        fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: existing.reports, deletedFile: false, updatedAt: nowIso, filePath: relPath }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(
+          JSON.stringify({ success: false, error: err?.message || 'Failed to delete romance compatibility report.' })
         );
       }
       return;
@@ -4798,7 +5018,12 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           fs.mkdirSync(dirPath, { recursive: true });
         }
 
-        const filePath = path.resolve(dirPath, `${code}.json`);
+        const filePath = resolveSafePersonFile(code);
+        if (!filePath) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid person_id path.' }));
+          return;
+        }
         const relPath = `data/romance_compatibility/${code}.json`;
 
         let existing: any = { personId: code, reports: {} };
@@ -4984,22 +5209,30 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
 
     const reqUrl = new URL(req.url || '/', 'http://localhost');
     const dirPath = path.resolve(rootDir, 'data', 'career_intelligence');
+    const allowedCareerProviders = new Set(['gemini_pro', 'claude_fable', 'kp_gemini_pro', 'kp_claude_fable']);
 
     const sanitizePersonCode = (raw: unknown): string =>
       String(raw || '')
         .replace(/[^a-zA-Z0-9_-]/g, '')
         .toUpperCase();
 
+    const resolveSafePersonFile = (code: string): string | null => {
+      if (!code) return null;
+      const resolved = path.resolve(dirPath, `${code}.json`);
+      if (!resolved.startsWith(dirPath + path.sep)) return null;
+      return resolved;
+    };
+
     if (req.method === 'GET') {
       try {
         const rawPersonId = reqUrl.searchParams.get('person_id') || '';
         const code = sanitizePersonCode(rawPersonId);
-        if (!code) {
+        const filePath = resolveSafePersonFile(code);
+        if (!code || !filePath) {
           res.statusCode = 400;
           res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
           return;
         }
-        const filePath = path.resolve(dirPath, `${code}.json`);
         const relPath = `data/career_intelligence/${code}.json`;
         if (!fs.existsSync(filePath)) {
           res.statusCode = 200;
@@ -5022,6 +5255,81 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
         res.statusCode = 500;
         res.end(
           JSON.stringify({ success: false, error: err?.message || 'Failed to read career intelligence report.' })
+        );
+      }
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      try {
+        let rawPersonId = reqUrl.searchParams.get('person_id') || '';
+        let rawProviderId = reqUrl.searchParams.get('provider_id') || '';
+        if (!rawPersonId || !rawProviderId) {
+          const bodyText = await readRequestBody(req);
+          if (bodyText && bodyText.trim()) {
+            try {
+              const payload = JSON.parse(bodyText);
+              if (!rawPersonId && payload?.person_id) rawPersonId = String(payload.person_id);
+              if (!rawProviderId && payload?.provider_id) rawProviderId = String(payload.provider_id);
+            } catch {
+              // Ignore malformed optional body
+            }
+          }
+        }
+        const code = sanitizePersonCode(rawPersonId);
+        const providerId = String(rawProviderId || '');
+        const filePath = resolveSafePersonFile(code);
+        if (!code || !filePath) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id.' }));
+          return;
+        }
+        if (!allowedCareerProviders.has(providerId)) {
+          res.statusCode = 400;
+          res.end(
+            JSON.stringify({
+              success: false,
+              error: 'Invalid provider_id. Expected gemini_pro, claude_fable, kp_gemini_pro, or kp_claude_fable.'
+            })
+          );
+          return;
+        }
+        const relPath = `data/career_intelligence/${code}.json`;
+        if (!fs.existsSync(filePath)) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: {}, deletedFile: false, filePath: relPath }));
+          return;
+        }
+        let existing: any = { personId: code, reports: {} };
+        try {
+          const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+          if (parsed && typeof parsed === 'object') {
+            existing = {
+              personId: code,
+              reports: parsed.reports && typeof parsed.reports === 'object' ? { ...parsed.reports } : {}
+            };
+          }
+        } catch {
+          existing = { personId: code, reports: {} };
+        }
+        delete existing.reports[providerId];
+        const nowIso = new Date().toISOString();
+        if (Object.keys(existing.reports).length === 0) {
+          try {
+            fs.unlinkSync(filePath);
+          } catch {}
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: {}, deletedFile: true, updatedAt: nowIso, filePath: relPath }));
+          return;
+        }
+        existing.updatedAt = nowIso;
+        fs.writeFileSync(filePath, JSON.stringify(existing, null, 2), 'utf-8');
+        res.statusCode = 200;
+        res.end(JSON.stringify({ success: true, personId: code, deletedSlotId: providerId, reports: existing.reports, deletedFile: false, updatedAt: nowIso, filePath: relPath }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(
+          JSON.stringify({ success: false, error: err?.message || 'Failed to delete career intelligence report.' })
         );
       }
       return;
@@ -5058,7 +5366,12 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
           fs.mkdirSync(dirPath, { recursive: true });
         }
 
-        const filePath = path.resolve(dirPath, `${code}.json`);
+        const filePath = resolveSafePersonFile(code);
+        if (!filePath) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Invalid person_id path.' }));
+          return;
+        }
         const relPath = `data/career_intelligence/${code}.json`;
 
         let existing: any = { personId: code, reports: {} };

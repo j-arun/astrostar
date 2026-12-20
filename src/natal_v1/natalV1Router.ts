@@ -277,10 +277,23 @@ export async function handleNatalV1Request(
   if (pathname.startsWith('/api/natal/v1/profiles/') && req.method === 'DELETE') {
     try {
       const rawCode = pathname.slice('/api/natal/v1/profiles/'.length);
-      const deleted = deleteNatalV1Record(ctx.rootDir, rawCode);
+      const code = sanitizeProfileCode(rawCode);
+      if (code === '001ME') {
+        res.statusCode = 400;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ success: false, protected: true, error: 'Baseline profile 001ME is built-in and cannot be deleted.' }));
+        return;
+      }
+      const deleted = deleteNatalV1Record(ctx.rootDir, code);
       res.statusCode = deleted ? 200 : 404;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ success: deleted, profileCode: rawCode }));
+      res.end(
+        JSON.stringify({
+          success: deleted,
+          profileCode: code,
+          error: deleted ? undefined : `Natal v1 profile ${code} not found.`
+        })
+      );
     } catch (err: any) {
       res.statusCode = 400;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');

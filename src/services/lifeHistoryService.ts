@@ -119,7 +119,11 @@ function writeCachedLifeHistoryEntry(personId: string, reports: LifeHistoryRepor
   try {
     if (typeof window === 'undefined') return;
     const all = loadCachedLifeHistoriesMap();
-    all[personId] = reports;
+    if (Object.keys(reports).length === 0) {
+      delete all[personId];
+    } else {
+      all[personId] = reports;
+    }
     localStorage.setItem(LIFE_HISTORY_STORAGE_KEY, JSON.stringify(all));
   } catch {
     // Ignore storage quota errors
@@ -211,6 +215,34 @@ export async function saveProfileLifeHistory(
     // Local cache remains intact
   }
   return optimistic;
+}
+
+export async function deleteProfileLifeHistoryReport(
+  personId: string,
+  slotId: LifeHistoryStorageSlotId
+): Promise<LifeHistoryReportsByProvider> {
+  const cached = { ...(loadCachedLifeHistoriesMap()[personId] || {}) };
+  delete cached[slotId];
+  writeCachedLifeHistoryEntry(personId, cached);
+
+  try {
+    const res = await fetch(
+      `/api/life-history?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        const synced = { ...data.reports };
+        delete synced[slotId];
+        writeCachedLifeHistoryEntry(personId, synced);
+        return synced;
+      }
+    }
+  } catch {
+    // Local cache deletion remains intact
+  }
+  return cached;
 }
 
 export async function saveProfileLifeHistoryFollowUp(

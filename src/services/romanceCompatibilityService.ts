@@ -182,7 +182,11 @@ function writeCachedRomanceEntry(personId: string, reports: RomanceReportsByProv
   try {
     if (typeof window === 'undefined') return;
     const all = loadCachedRomanceReportsMap();
-    all[personId] = reports;
+    if (Object.keys(reports).length === 0) {
+      delete all[personId];
+    } else {
+      all[personId] = reports;
+    }
     localStorage.setItem(ROMANCE_STORAGE_KEY, JSON.stringify(all));
   } catch {
     // Ignore storage quota errors
@@ -208,33 +212,6 @@ export async function loadProfileRomanceReports(personId: string): Promise<Roman
     // Graceful local cache fallback
   }
   return cached;
-}
-
-export async function deleteProfileRomanceReport(
-  personId: string,
-  slotId: RomanceStorageSlotId
-): Promise<RomanceReportsByProvider> {
-  const cached = loadCachedRomanceReportsMap()[personId] || {};
-  const optimistic: RomanceReportsByProvider = { ...cached };
-  delete optimistic[slotId];
-  writeCachedRomanceEntry(personId, optimistic);
-
-  try {
-    const res = await fetch(
-      `/api/romance-compatibility?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
-      { method: 'DELETE' }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.reports && typeof data.reports === 'object') {
-        writeCachedRomanceEntry(personId, data.reports);
-        return data.reports;
-      }
-    }
-  } catch {
-    // Local cache remains updated
-  }
-  return optimistic;
 }
 
 export async function saveProfileRomanceReport(
@@ -274,6 +251,34 @@ export async function saveProfileRomanceReport(
     // Keep browser cache intact
   }
   return optimistic;
+}
+
+export async function deleteProfileRomanceReport(
+  personId: string,
+  slotId: RomanceStorageSlotId
+): Promise<RomanceReportsByProvider> {
+  const cached = { ...(loadCachedRomanceReportsMap()[personId] || {}) };
+  delete cached[slotId];
+  writeCachedRomanceEntry(personId, cached);
+
+  try {
+    const res = await fetch(
+      `/api/romance-compatibility?person_id=${encodeURIComponent(personId)}&provider_id=${encodeURIComponent(slotId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.reports && typeof data.reports === 'object') {
+        const synced = { ...data.reports };
+        delete synced[slotId];
+        writeCachedRomanceEntry(personId, synced);
+        return synced;
+      }
+    }
+  } catch {
+    // Keep browser cache removal intact
+  }
+  return cached;
 }
 
 export async function saveProfileRomanceFollowUp(

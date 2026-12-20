@@ -3,6 +3,7 @@ import { generateClientTransitTimeline, TransitEphemerisPayload } from './transi
 import { getFullVimshottariTimeline, calculateVimshottariTimelineForProfile } from './dashaCalculator';
 import storedPersonsData from './stored_persons.json';
 import { buildAdNarrativePrompt, PdFeedItem } from '../utils/dashaNarrativeStyler';
+import { removeCachedSymbolicLabel } from '../natal_v1/symbolicLabelsClient';
 
 export interface DashaIntervalItem {
   sequence_index: number;
@@ -621,6 +622,107 @@ export async function syncPersonsFromBackend(): Promise<string[]> {
     }
   } catch {}
   return Object.keys(ingestedPersonsRegistry);
+}
+
+export async function deletePersonProfile(
+  personId: string
+): Promise<{ success: boolean; error?: string; protected?: boolean }> {
+  const cleanId = String(personId || '').trim();
+  if (!cleanId) {
+    return { success: false, error: 'Missing profile ID.' };
+  }
+  if (cleanId.toUpperCase() === '001ME') {
+    return {
+      success: false,
+      protected: true,
+      error: 'Baseline profile 001ME is built-in and cannot be deleted.'
+    };
+  }
+
+  try {
+    const res = await fetch(`/api/persons/${encodeURIComponent(cleanId)}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      return {
+        success: false,
+        protected: Boolean(data?.protected),
+        error: data?.error || `Failed to delete profile ${cleanId}.`
+      };
+    }
+
+    delete ingestedPersonsRegistry[cleanId];
+    delete ingestedPersonsRegistry[cleanId.toUpperCase()];
+
+    if (typeof window !== 'undefined') {
+      try {
+        const cleanUpper = cleanId.toUpperCase();
+        const rawDb = localStorage.getItem('astro_persons_db');
+        if (rawDb) {
+          const parsedDb = JSON.parse(rawDb);
+          if (parsedDb && typeof parsedDb === 'object') {
+            delete parsedDb[cleanId];
+            delete parsedDb[cleanUpper];
+            localStorage.setItem('astro_persons_db', JSON.stringify(parsedDb));
+          }
+        }
+        const reportCacheKeys = [
+          'astro_life_history_reports_v1',
+          'astro_romance_compatibility_reports_v1',
+          'astro_career_intelligence_reports_v1'
+        ];
+        for (const key of reportCacheKeys) {
+          const rawCache = localStorage.getItem(key);
+          if (rawCache) {
+            const parsed = JSON.parse(rawCache);
+            if (parsed && typeof parsed === 'object') {
+              delete parsed[cleanId];
+              delete parsed[cleanUpper];
+              localStorage.setItem(key, JSON.stringify(parsed));
+            }
+          }
+        }
+        const rawEval = localStorage.getItem(LOCAL_PD_EVALUATIONS_STORAGE_KEY);
+        if (rawEval) {
+          const parsedEval = JSON.parse(rawEval);
+          if (parsedEval && typeof parsedEval === 'object') {
+            let changed = false;
+            for (const k of Object.keys(parsedEval)) {
+              if (k.startsWith(`${cleanId}:`) || k.startsWith(`${cleanUpper}:`)) {
+                delete parsedEval[k];
+                changed = true;
+              }
+            }
+            if (changed) {
+              localStorage.setItem(LOCAL_PD_EVALUATIONS_STORAGE_KEY, JSON.stringify(parsedEval));
+            }
+          }
+        }
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const lsKey = localStorage.key(i);
+          if (
+            lsKey &&
+            (lsKey.includes(`_profile_${cleanId}`) ||
+              lsKey.includes(`_prompts_${cleanId}_`) ||
+              lsKey.includes(`_feedbacks_${cleanId}_`))
+          ) {
+            localStorage.removeItem(lsKey);
+          }
+        }
+      } catch {}
+
+      removeCachedSymbolicLabel(cleanId);
+      window.dispatchEvent(new CustomEvent('astro-persons-updated', { detail: { deletedPersonId: cleanId } }));
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || `Network error deleting profile ${cleanId}.`
+    };
+  }
 }
 // === [ADDON: NATAL_V1_END] ===
 

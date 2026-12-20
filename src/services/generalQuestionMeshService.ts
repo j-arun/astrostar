@@ -104,6 +104,28 @@ export interface Stage2WindowValidation {
   };
 }
 
+export type VerdictChatIntent = 'more_info' | 'what_if' | 'clarify';
+export type VerdictShiftStatus = 'STAYS' | 'REFINED' | 'SHIFTED';
+
+export interface VerdictChatTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  intentTag?: VerdictChatIntent;
+  createdAt: string;
+  modelUsed?: string;
+  executionTimeMs?: number;
+  verdictShift?: VerdictShiftStatus | null;
+  updatedPct?: number | null;
+  promptUsed?: string;
+  systemInstructionUsed?: string;
+  tokenTelemetry?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+}
+
 export interface GeneralQuestionSlotResult extends NatalDashaAiSynthesisResult {
   savedAt?: string;
   promptUsed?: string;
@@ -115,6 +137,7 @@ export interface GeneralQuestionSlotResult extends NatalDashaAiSynthesisResult {
   validationsByWindowId: Record<string, Stage2WindowValidation>;
   contextualSummary?: ContextualVerdictSummary;
   contextualSkySummary?: string;
+  chatThread?: VerdictChatTurn[];
 }
 
 export interface SavedGeneralQuestionItem {
@@ -1450,4 +1473,305 @@ export async function runContextualQuestionAnalysis(params: {
     contextualSkySummary: params.context.realSkyTwoYearSummary
   };
 }
+
+// =============================================================================
+// INTERACTIVE VERDICT CHAT (CONTINUING THREAD FOR BOTH GENERAL & CONTEXTUAL)
+// =============================================================================
+
+function parseVerdictChatResponse(rawMarkdown: string): {
+  displayMarkdown: string;
+  verdictShift: VerdictShiftStatus | null;
+  updatedPct: number | null;
+} {
+  let clean = (rawMarkdown || '').trim();
+  let verdictShift: VerdictShiftStatus | null = null;
+  let updatedPct: number | null = null;
+
+  const blockRegex = /```(?:json|chat_verdict_json)\s*\n([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null = null;
+  let foundBlock = '';
+  let foundJson = '';
+
+  while ((match = blockRegex.exec(clean)) !== null) {
+    const body = (match[1] || '').trim();
+    if (body.includes('"verdictShift"') || body.includes('"updatedPct"')) {
+      foundBlock = match[0];
+      foundJson = body;
+    }
+  }
+
+  if (foundJson) {
+    try {
+      const obj = JSON.parse(foundJson);
+      const rawShift = String(obj.verdictShift || '').toUpperCase().trim();
+      if (rawShift === 'STAYS' || rawShift === 'REFINED' || rawShift === 'SHIFTED') {
+        verdictShift = rawShift;
+      }
+      if (typeof obj.updatedPct === 'number' && Number.isFinite(obj.updatedPct)) {
+        updatedPct = Math.min(100, Math.max(0, Math.round(obj.updatedPct)));
+      }
+      if (foundBlock) {
+        clean = clean.replace(foundBlock, '').trim();
+      }
+    } catch {}
+  }
+
+  return { displayMarkdown: clean, verdictShift, updatedPct };
+}
+
+function condenseText(raw: string, maxChars: number): string {
+  const clean = String(raw || '').trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, maxChars)}\n\n[...report condensed for chat context...]`;
+}
+
+function formatIntentHint(intent?: VerdictChatIntent): string {
+  if (intent === 'more_info') return 'Providing Additional Background / Real-World Context (check if the verdict still holds)';
+  if (intent === 'what_if') return 'Testing a "What-If" Scenario / Alternative Action (weigh how outcomes or odds shift)';
+  if (intent === 'clarify') return 'Seeking Clarity on the Verdict & Astrological Reasoning';
+  return 'General Continuing Follow-Up (background context, clarity, or what-if)';
+}
+
+export function buildVerdictChatPrompt(params: {
+  personId: string;
+  systemId: GeneralQuestionSystemId;
+  questionItem: SavedGeneralQuestionItem;
+  slotData: GeneralQuestionSlotResult;
+  chatHistory: VerdictChatTurn[];
+  userMessage: string;
+  intentTag?: VerdictChatIntent;
+  profile: Partial<PersonMaster> & { person_id: string };
+  placements: NatalPlacement[];
+  apiIntervals?: DashaIntervalItem[];
+  enrichment?: NatalV1EnrichmentInput;
+}): {
+  systemInstruction: string;
+  prompt: string;
+  approxTokens: number;
+} {
+  const {
+    personId,
+    systemId,
+    questionItem,
+    slotData,
+    chatHistory,
+    userMessage,
+    intentTag,
+    profile,
+    placements,
+    apiIntervals,
+    enrichment
+  } = params;
+
+  const isContextual = questionItem.questionMode === 'contextual';
+  const systemLabel = systemId === 'kp_system' ? 'Krishnamurti Paddhati (KP)' : 'Classical Parashara & Jaimini';
+
+  const { evaluation } = evaluateNatalDashaPromise({
+    personId,
+    profile: profile as NatalPersonProfileInput,
+    placements: placements as NatalPlacementRow[],
+    apiIntervals,
+    enrichment
+  });
+
+  const d1Lines = Object.values(evaluation.planetsD1).map(p => {
+    const flags: string[] = [];
+    if (p.isRetro) flags.push('R');
+    if (p.dignity) flags.push(p.dignity);
+    if (p.hasNeechaBhanga) flags.push('NB');
+    if (p.isCombust) flags.push('Comb');
+    return `${p.planet} | ${p.signName} | L${p.hLagna}/M${p.hMoon} | ${p.degStr} | ${p.nakshatra} P${p.pada}${flags.length ? ` | ${flags.join(',')}` : ''}`;
+  });
+
+  let systemContextBlock = '';
+  if (systemId === 'kp_system') {
+    const kpModel = buildKpChartModel(evaluation, placements as NatalPlacementRow[], {
+      kpSnapshot: enrichment?.kpSnapshot,
+      profile: profile as any
+    });
+    systemContextBlock = [
+      `KP Lagna: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL:${kpModel.lagnaInfo.starLord} / SubL:${kpModel.lagnaInfo.subLord}) | Basis: ${kpModel.hasExactPlacidus ? 'Exact Placidus Cusps' : 'Equal-House Fallback'}`,
+      formatKpModelBlocks(kpModel)
+    ].join('\n');
+  } else {
+    const vargaSummaries = ['D2', 'D4', 'D7', 'D9', 'D10', 'D11', 'D12', 'D30']
+      .map(k => {
+        const v = evaluation.vargas[k];
+        if (!v) return null;
+        const occ = (v.houses || [])
+          .filter(h => Array.isArray(h.planets) && h.planets.length > 0)
+          .map(h => `H${h.house}(${h.sign}):${h.planets.join(',')}`)
+          .join(' | ');
+        return `${k} (Lagna ${v.lagnaSign}): ${occ || 'Empty'}`;
+      })
+      .filter(Boolean) as string[];
+    systemContextBlock = [
+      `Lagna: ${evaluation.lagnaSign} (L1) | Janma Rashi: ${evaluation.moonSign} (M1) | Janma Star: ${evaluation.janmaStar}`,
+      `[D1 PLACEMENTS]\n${d1Lines.join('\n')}`,
+      `[KEY VARGAS]\n${vargaSummaries.join('\n')}`
+    ].join('\n\n');
+  }
+
+  let verdictAnchorBlock = '';
+  if (isContextual && slotData.contextualSummary) {
+    const cs = slotData.contextualSummary;
+    const factorLines = (cs.factors || []).map(
+      f => `- ${f.label} (${f.category}): ${f.earnedWeight}/${f.maxWeight} [${f.satisfied ? 'MET' : 'BELOW HALF'}] — ${f.note}`
+    );
+    verdictAnchorBlock = [
+      `[RELEASED 2-YEAR CONTEXTUAL VERDICT]`,
+      `Decision: ${cs.decision} | Probability: ${cs.probabilityPct}% | Weightage: ${cs.earnedWeightage}/${cs.totalWeightageMax} (${cs.weightageStatusLabel})`,
+      `Horizon: ${cs.askedDate} to ${cs.horizonEndDate} | Active Dasha-Bhukti: ${cs.currentDashaLabel}${cs.peakTriggerWindow ? ` | Peak Window: ${cs.peakTriggerWindow}` : ''}`,
+      cs.summaryLine ? `Bottom Line: ${cs.summaryLine}` : '',
+      factorLines.length ? `Pillars:\n${factorLines.join('\n')}` : '',
+      slotData.contextualSkySummary ? `\n[2-YEAR 8-GRAHA TRANSIT STACK (NO MOON)]\n${condenseText(slotData.contextualSkySummary, 4500)}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
+  } else {
+    const windowLines = (slotData.parsedWindows || []).map(w => {
+      const val = slotData.validationsByWindowId?.[w.id];
+      const auditTxt = val
+        ? ` | STAGE 2 REAL-SKY AUDIT: ${val.adjustedPct ?? '?'}% (${val.verdict})${val.peakSubWindow ? `, Peak ${val.peakSubWindow}` : ''}`
+        : ' | Stage 2: Not audited yet';
+      return `- W${w.rank}: ${w.mdLord} MD > ${w.adLord} AD (${w.startDate}..${w.endDate}) | Promise: ${w.idealPct}%${auditTxt}\n  Mesh: ${w.requiredSlowPlanets || w.recipeSummary}`;
+    });
+    verdictAnchorBlock = [
+      `[RELEASED GENERAL LIFETIME VERDICT]`,
+      slotData.finalVerdict ? `Final Verdict:\n${slotData.finalVerdict}` : '',
+      windowLines.length ? `Candidate Windows:\n${windowLines.join('\n')}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  const recentHistory = chatHistory.slice(-14);
+  const transcriptText =
+    recentHistory.length === 0
+      ? '(This is the first message in this continuing chat thread.)'
+      : recentHistory
+          .map((turn, idx) => {
+            const roleLabel = turn.role === 'user' ? 'USER' : 'ASTROLOGER';
+            const tag = turn.role === 'user' && turn.intentTag ? ` [${turn.intentTag}]` : '';
+            const shift =
+              turn.role === 'assistant' && turn.verdictShift
+                ? ` [Verdict: ${turn.verdictShift}${turn.updatedPct != null ? ` ${turn.updatedPct}%` : ''}]`
+                : '';
+            return `Turn ${idx + 1} — ${roleLabel}${tag}${shift}:\n${condenseText(turn.content, 2400)}`;
+          })
+          .join('\n\n---\n\n');
+
+  const systemInstruction = [
+    `You are a seasoned, perceptive ${systemLabel} astrologer continuing a live interactive consultation after releasing a verdict on the user's ${isContextual ? '2-year Contextual (Yes/No + Weightage, 8 Grahas without Moon)' : 'General Lifetime (Natal Promise & Delivery Capability)'} question.`,
+    `Tone & Style: Respond conversationally and thoughtfully — think aloud naturally about how the user's new background information, clarifying question, or "what-if" scenario interacts with the chart, Dasha-Bhukti, and released verdict. Stay grounded in actual astrological mechanics; never invent placements or flatter the user.`,
+    `Continuity & Verdict Integrity: Remember everything said earlier in this continuing chat thread. Explicitly tell the user whether the original verdict **STAYS** (holds firm), is **REFINED** (timing/nuance/strategy adjusts), or **SHIFTS** (materially changes based on new real-world facts or a different what-if path).`,
+    isContextual
+      ? `For this Contextual 2-Year question, keep the >50% = YES / <=50% = NO rule intact. If a what-if path or new fact genuinely alters the 100-point weightage, state the honest updated % clearly (still keeping Moon excluded).`
+      : `For this General Lifetime question, keep clear distinction between Natal Promise (Stage 1) and Real-Sky Delivery (Stage 2). If the user supplies real-world facts or tests a what-if action, evaluate which candidate window or outcome path becomes more or less likely.`,
+    `At the very end of your reply, append ONE tiny fenced JSON status tag so the UI can mark your reply cleanly:`,
+    '```json',
+    '{"verdictShift":"STAYS","updatedPct":null}',
+    '```',
+    'Use "STAYS", "REFINED", or "SHIFTED" for `verdictShift`. Put an integer 0-100 in `updatedPct` ONLY when your percentage judgment actually changes or is explicitly discussed; otherwise use `null`.'
+  ].join('\n');
+
+  const prompt = [
+    `[ORIGINAL ${isContextual ? 'CONTEXTUAL (2-YEAR)' : 'GENERAL (LIFETIME)'} QUESTION]`,
+    questionItem.question,
+    `[ASTROLOGICAL CHART BASIS — ${systemLabel.toUpperCase()}]\n${systemContextBlock}`,
+    verdictAnchorBlock,
+    `[RELEASED REPORT EXCERPT]\n${condenseText(slotData.displayMarkdown || slotData.answerMarkdown, 8500)}`,
+    `[CONTINUING CHAT HISTORY SO FAR]\n${transcriptText}`,
+    `[USER'S NEW MESSAGE]\nIntent Focus: ${formatIntentHint(intentTag)}\nMessage:\n${userMessage.trim()}`,
+    `Respond directly to the user's message as the next turn in this ongoing conversation. Explain your reasoning out loud clearly, address every background detail or "what-if" subclass they raised, state whether the verdict STAYS, is REFINED, or SHIFTS, and end with the tiny JSON tag.`
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return {
+    systemInstruction,
+    prompt,
+    approxTokens: Math.round(prompt.length / 4)
+  };
+}
+
+export async function runVerdictChatTurn(params: {
+  providerId: GeneralQuestionProviderId;
+  personId: string;
+  systemId: GeneralQuestionSystemId;
+  questionItem: SavedGeneralQuestionItem;
+  slotData: GeneralQuestionSlotResult;
+  chatHistory: VerdictChatTurn[];
+  userMessage: string;
+  intentTag?: VerdictChatIntent;
+  profile: Partial<PersonMaster> & { person_id: string };
+  placements: NatalPlacement[];
+  apiIntervals?: DashaIntervalItem[];
+  enrichment?: NatalV1EnrichmentInput;
+  abortSignal?: AbortSignal;
+}): Promise<{
+  userTurn?: VerdictChatTurn;
+  assistantTurn?: VerdictChatTurn;
+  cancelled?: boolean;
+  error?: string;
+}> {
+  const cleanMsg = params.userMessage.trim();
+  if (!cleanMsg) {
+    return { error: 'Please enter a message before sending.' };
+  }
+
+  const built = buildVerdictChatPrompt({
+    personId: params.personId,
+    systemId: params.systemId,
+    questionItem: params.questionItem,
+    slotData: params.slotData,
+    chatHistory: params.chatHistory,
+    userMessage: cleanMsg,
+    intentTag: params.intentTag,
+    profile: params.profile,
+    placements: params.placements,
+    apiIntervals: params.apiIntervals,
+    enrichment: params.enrichment
+  });
+
+  const userTurn: VerdictChatTurn = {
+    id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    role: 'user',
+    content: cleanMsg,
+    intentTag: params.intentTag,
+    createdAt: new Date().toISOString()
+  };
+
+  const res = await runNatalDashaAISynthesis({
+    providerId: params.providerId,
+    prompt: built.prompt,
+    systemInstruction: built.systemInstruction,
+    abortSignal: params.abortSignal
+  });
+
+  if (!res.success) {
+    return {
+      cancelled: res.cancelled,
+      error: res.error || 'Could not generate chat response.'
+    };
+  }
+
+  const parsed = parseVerdictChatResponse(res.answerMarkdown);
+  const assistantTurn: VerdictChatTurn = {
+    id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    role: 'assistant',
+    content: parsed.displayMarkdown || res.answerMarkdown,
+    createdAt: new Date().toISOString(),
+    modelUsed: res.modelUsed,
+    executionTimeMs: res.executionTimeMs,
+    verdictShift: parsed.verdictShift,
+    updatedPct: parsed.updatedPct,
+    promptUsed: built.prompt,
+    systemInstructionUsed: built.systemInstruction,
+    tokenTelemetry: res.tokenTelemetry
+  };
+
+  return { userTurn, assistantTurn };
+}
+
 

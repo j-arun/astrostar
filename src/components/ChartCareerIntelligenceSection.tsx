@@ -56,6 +56,7 @@ interface ChartCareerIntelligenceSectionProps {
   defaultProvider?: CareerProviderId;
   runTriggerCounter?: number;
   runEnabled?: boolean;
+  hasSavedReport?: boolean;
   onConsumeRunGate?: () => Promise<void> | void;
   onReportGenerated: (
     slotId: CareerStorageSlotId,
@@ -81,6 +82,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
   defaultProvider = 'gemini_pro',
   runTriggerCounter = 0,
   runEnabled = false,
+  hasSavedReport = false,
   onConsumeRunGate,
   onReportGenerated,
   onFollowUpGenerated,
@@ -192,6 +194,8 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
   const isParasharaReadyForProv = Boolean(parasharaReport?.success);
   const isKpReadyForProv = Boolean(kpReport?.success);
   const bothSystemsReady = isParasharaReadyForProv && isKpReadyForProv;
+  const anySavedCareerReport = hasSavedReport || Object.values(reports).some(r => r?.success === true);
+  const effectiveRunEnabled = runEnabled && !anySavedCareerReport;
 
   useEffect(() => {
     if (!bothSystemsReady && compareMode) {
@@ -224,7 +228,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
     const providerId = overrideProvider || selectedProvider;
     const systemToRun = overrideSystem || activeSystem;
     const targetSlot = resolveCareerStorageSlot(systemToRun, providerId);
-    if (!runEnabled || runningSlot !== null || runningFollowUpSlot !== null) return;
+    if (!effectiveRunEnabled || runningSlot !== null || runningFollowUpSlot !== null) return;
 
     userPickedProviderRef.current = true;
     setSelectedProvider(providerId);
@@ -286,10 +290,10 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
   useEffect(() => {
     if (runTriggerCounter > lastHandledTriggerRef.current) {
       lastHandledTriggerRef.current = runTriggerCounter;
-      if (!runEnabled) return;
+      if (!effectiveRunEnabled) return;
       void handleRunSelectedProvider(selectedProvider, activeSystem);
     }
-  }, [runTriggerCounter, runEnabled]);
+  }, [runTriggerCounter, effectiveRunEnabled]);
 
   const handleCancelRun = () => {
     abortRef.current?.abort();
@@ -780,22 +784,24 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                 {/* Primary Run / Re-run Action */}
                 <button
                   type="button"
-                  disabled={!runEnabled || runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports}
+                  disabled={!effectiveRunEnabled || runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports}
                   onClick={() => handleRunSelectedProvider(selectedProvider, activeSystem)}
                   title={
-                    !runEnabled
+                    anySavedCareerReport
+                      ? 'One report per section per profile — delete the saved Career report first to re-enable in Natal v1 Studio'
+                      : !effectiveRunEnabled
                       ? 'Generation disabled for cost control — enable Career in Natal v1 Studio to allow 1 run'
-                      : 'Runs once and automatically returns to disabled mode'
+                      : 'Runs once and automatically locks until the report is deleted'
                   }
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                    !runEnabled || runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports
+                    !effectiveRunEnabled || runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports
                       ? 'glass-control text-slate-400 dark:text-slate-500 cursor-not-allowed'
                       : 'glass-btn-primary text-slate-950 cursor-pointer'
                   }`}
                 >
                   {runningSlot === activeSlot ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : !runEnabled ? (
+                  ) : !effectiveRunEnabled ? (
                     <Lock className="w-3.5 h-3.5" />
                   ) : activeReport?.success ? (
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -805,7 +811,9 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                   <span>
                     {runningSlot === activeSlot
                       ? `Running ${activeSystem === 'kp_system' ? 'KP' : 'Parashara'} (${selectedProvider === 'gemini_pro' ? 'Gemini' : 'Fable'})...`
-                      : !runEnabled
+                      : anySavedCareerReport
+                      ? 'Locked — Report Saved'
+                      : !effectiveRunEnabled
                       ? 'Locked — Enable in Studio'
                       : activeReport?.success
                       ? hasUnsentCustomQuestion
@@ -939,7 +947,7 @@ export const ChartCareerIntelligenceSection: React.FC<ChartCareerIntelligenceSec
                   value={customCareerQuestion}
                   onChange={e => setCustomCareerQuestion(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter' && runEnabled && customCareerQuestion.trim() && runningSlot === null) {
+                    if (e.key === 'Enter' && effectiveRunEnabled && customCareerQuestion.trim() && runningSlot === null) {
                       e.preventDefault();
                       void handleRunSelectedProvider(selectedProvider, activeSystem);
                     }

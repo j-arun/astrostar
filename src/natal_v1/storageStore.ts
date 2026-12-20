@@ -98,7 +98,8 @@ export function cleanupPersonReportArtifacts(rootDir: string, personId: string):
   const dirs = [
     path.resolve(rootDir, 'data', 'life_histories'),
     path.resolve(rootDir, 'data', 'romance_compatibility'),
-    path.resolve(rootDir, 'data', 'career_intelligence')
+    path.resolve(rootDir, 'data', 'career_intelligence'),
+    path.resolve(rootDir, 'data', 'asset_capability')
   ];
   for (const baseDir of dirs) {
     const targetPath = path.resolve(baseDir, `${code}.json`);
@@ -270,25 +271,142 @@ export function readAllSectionRunGates(rootDir: string): Record<string, SectionR
   }
 }
 
+export interface SectionReportLockState {
+  love: boolean;
+  career: boolean;
+  asset: boolean;
+}
+
+const REPORT_DIR_BY_SECTION: Record<GatedSectionKey, string> = {
+  love: 'romance_compatibility',
+  career: 'career_intelligence',
+  asset: 'asset_capability'
+};
+
+function fileHasSuccessfulSavedReport(filePath: string): boolean {
+  if (!fs.existsSync(filePath)) return false;
+  try {
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw || '{}');
+    const reports = parsed?.reports;
+    if (!reports || typeof reports !== 'object') return false;
+    return Object.values(reports).some(
+      entry => Boolean(entry && typeof entry === 'object' && (entry as any).success === true)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function readSectionReportLocksForPerson(
+  rootDir: string,
+  personId: string
+): SectionReportLockState {
+  const code = sanitizeProfileCode(personId);
+  const locks: SectionReportLockState = { love: false, career: false, asset: false };
+  (['love', 'career', 'asset'] as GatedSectionKey[]).forEach(section => {
+    const baseDir = path.resolve(rootDir, 'data', REPORT_DIR_BY_SECTION[section]);
+    const filePath = path.resolve(baseDir, `${code}.json`);
+    if (filePath.startsWith(baseDir + path.sep) && fileHasSuccessfulSavedReport(filePath)) {
+      locks[section] = true;
+    }
+  });
+  return locks;
+}
+
+export function readAllSectionReportLocks(rootDir: string): Record<string, SectionReportLockState> {
+  const result: Record<string, SectionReportLockState> = {};
+  (['love', 'career', 'asset'] as GatedSectionKey[]).forEach(section => {
+    const baseDir = path.resolve(rootDir, 'data', REPORT_DIR_BY_SECTION[section]);
+    if (!fs.existsSync(baseDir)) return;
+    let files: string[] = [];
+    try {
+      files = fs.readdirSync(baseDir);
+    } catch {
+      return;
+    }
+    for (const file of files) {
+      if (!file.toLowerCase().endsWith('.json')) continue;
+      const code = file.slice(0, -5).replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+      if (!code) continue;
+      const filePath = path.resolve(baseDir, file);
+      if (filePath.startsWith(baseDir + path.sep) && fileHasSuccessfulSavedReport(filePath)) {
+        if (!result[code]) {
+          result[code] = { love: false, career: false, asset: false };
+        }
+        result[code][section] = true;
+      }
+    }
+  });
+  return result;
+}
+
+export function readEffectiveSectionRunGates(rootDir: string): {
+  gates: Record<string, SectionRunGateState>;
+  locks: Record<string, SectionReportLockState>;
+} {
+  const rawGates = readAllSectionRunGates(rootDir);
+  const locks = readAllSectionReportLocks(rootDir);
+  const gates: Record<string, SectionRunGateState> = {};
+  for (const [code, entry] of Object.entries(rawGates)) {
+    const lock = locks[code];
+    gates[code] = {
+      love: lock?.love ? false : entry.love === true,
+      career: lock?.career ? false : entry.career === true,
+      asset: lock?.asset ? false : entry.asset === true,
+      updatedAt: entry.updatedAt
+    };
+  }
+  return { gates, locks };
+}
+
+export class SectionReportLockedError extends Error {
+  public readonly statusCode = 409;
+  public readonly section: GatedSectionKey;
+  public readonly personId: string;
+
+  constructor(personId: string, section: GatedSectionKey) {
+    const label = section === 'love' ? 'Love' : section === 'career' ? 'Career' : 'Asset';
+    super(`A saved ${label} report already exists for ${personId}. Delete the saved report first to re-enable generation.`);
+    this.name = 'SectionReportLockedError';
+    this.personId = personId;
+    this.section = section;
+  }
+}
+
 export function setSectionRunGate(
   rootDir: string,
   personId: string,
   patch: Partial<Pick<SectionRunGateState, GatedSectionKey>>
-): { personId: string; gate: SectionRunGateState; gates: Record<string, SectionRunGateState> } {
+): {
+  personId: string;
+  gate: SectionRunGateState;
+  gates: Record<string, SectionRunGateState>;
+  locks: Record<string, SectionReportLockState>;
+} {
   const code = sanitizeProfileCode(personId);
+  const personLocks = readSectionReportLocksForPerson(rootDir, code);
+  for (const section of ['love', 'career', 'asset'] as GatedSectionKey[]) {
+    if (patch[section] === true && personLocks[section]) {
+      throw new SectionReportLockedError(code, section);
+    }
+  }
+
   const gates = readAllSectionRunGates(rootDir);
   const prev = gates[code] || createDefaultRunGateState();
   const next: SectionRunGateState = {
-    love: typeof patch.love === 'boolean' ? patch.love : prev.love,
-    career: typeof patch.career === 'boolean' ? patch.career : prev.career,
-    asset: typeof patch.asset === 'boolean' ? patch.asset : prev.asset,
+    love: personLocks.love ? false : typeof patch.love === 'boolean' ? patch.love : prev.love,
+    career: personLocks.career ? false : typeof patch.career === 'boolean' ? patch.career : prev.career,
+    asset: personLocks.asset ? false : typeof patch.asset === 'boolean' ? patch.asset : prev.asset,
     updatedAt: new Date().toISOString()
   };
   gates[code] = next;
   writeRunGatesFile(rootDir, gates);
+  const effective = readEffectiveSectionRunGates(rootDir);
   return {
     personId: code,
-    gate: next,
-    gates
+    gate: effective.gates[code] || next,
+    gates: effective.gates,
+    locks: effective.locks
   };
 }

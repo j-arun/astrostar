@@ -32,13 +32,16 @@ import {
   saveSymbolicLabel
 } from '../natal_v1/symbolicLabelsClient';
 import {
-  fetchSectionRunGates,
+  fetchSectionRunGateSnapshot,
   type GatedSectionKey,
+  getReportLockForPerson,
   getRunGateForPerson,
+  RUN_GATE_LOCKS_UPDATED_EVENT,
   RUN_GATES_UPDATED_EVENT,
+  type SectionReportLockState,
   type SectionRunGateState,
   setAllSectionRunGates,
-  setSectionRunGate
+  updateSectionRunGate
 } from '../natal_v1/sectionRunGatesClient';
 import { deletePersonProfile } from '../data/apiService';
 
@@ -86,6 +89,7 @@ export default function NatalV1Studio() {
   const [registryErrorMsg, setRegistryErrorMsg] = useState<string | null>(null);
   const [symbolicLabels, setSymbolicLabels] = useState<Record<string, string>>(() => getCachedSymbolicLabels());
   const [runGates, setRunGates] = useState<Record<string, SectionRunGateState>>({});
+  const [reportLocks, setReportLocks] = useState<Record<string, SectionReportLockState>>({});
   const [updatingGateKey, setUpdatingGateKey] = useState<string | null>(null);
   const [lockingAll, setLockingAll] = useState<boolean>(false);
 
@@ -101,8 +105,9 @@ export default function NatalV1Studio() {
   };
 
   const loadRunGates = async () => {
-    const gates = await fetchSectionRunGates();
-    setRunGates(gates);
+    const snap = await fetchSectionRunGateSnapshot();
+    setRunGates(snap.gates);
+    setReportLocks(snap.locks);
   };
 
   useEffect(() => {
@@ -129,6 +134,14 @@ export default function NatalV1Studio() {
         loadRunGates();
       }
     };
+    const onLocksUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, SectionReportLockState>>)?.detail;
+      if (detail && typeof detail === 'object') {
+        setReportLocks(detail);
+      } else {
+        loadRunGates();
+      }
+    };
     const onLabelsUpdated = (e: Event) => {
       const detail = (e as CustomEvent<Record<string, string>>)?.detail;
       if (detail && typeof detail === 'object') {
@@ -138,28 +151,39 @@ export default function NatalV1Studio() {
 
     window.addEventListener('astro-persons-updated', onPersonsUpdated);
     window.addEventListener(RUN_GATES_UPDATED_EVENT, onGatesUpdated);
+    window.addEventListener(RUN_GATE_LOCKS_UPDATED_EVENT, onLocksUpdated);
     window.addEventListener('astro-labels-updated', onLabelsUpdated);
     return () => {
       window.removeEventListener('astro-persons-updated', onPersonsUpdated);
       window.removeEventListener(RUN_GATES_UPDATED_EVENT, onGatesUpdated);
+      window.removeEventListener(RUN_GATE_LOCKS_UPDATED_EVENT, onLocksUpdated);
       window.removeEventListener('astro-labels-updated', onLabelsUpdated);
     };
   }, []);
 
   const handleToggleRunGate = async (profileCode: string, section: GatedSectionKey) => {
     const busyKey = `${profileCode}:${section}`;
-    if (updatingGateKey === busyKey) return;
+    const lock = getReportLockForPerson(reportLocks, profileCode);
+    if (updatingGateKey === busyKey || lock[section]) return;
+    setRegistryErrorMsg(null);
     setUpdatingGateKey(busyKey);
     try {
       const current = getRunGateForPerson(runGates, profileCode);
-      const updated = await setSectionRunGate(profileCode, section, !current[section]);
-      setRunGates(updated);
+      const res = await updateSectionRunGate(profileCode, section, !current[section]);
+      setRunGates(res.gates);
+      setReportLocks(res.locks);
+      if (!res.ok && res.error) {
+        setRegistryErrorMsg(res.error);
+      }
     } finally {
       setUpdatingGateKey(null);
     }
   };
 
-  const hasAnyEnabledGate = Object.values(runGates).some(g => g.love || g.career || g.asset);
+  const hasAnyEnabledGate = Object.entries(runGates).some(([id, g]) => {
+    const l = getReportLockForPerson(reportLocks, id);
+    return (g.love && !l.love) || (g.career && !l.career) || (g.asset && !l.asset);
+  });
 
   const handleLockAllGates = async () => {
     if (lockingAll) return;
@@ -168,14 +192,18 @@ export default function NatalV1Studio() {
       const ids = Array.from(
         new Set(['001ME', ...savedProfiles.map(p => p.profileCode), ...Object.keys(runGates)])
       );
-      let latest = runGates;
+      let latestGates = runGates;
+      let latestLocks = reportLocks;
       for (const id of ids) {
-        const g = getRunGateForPerson(latest, id);
+        const g = getRunGateForPerson(latestGates, id);
         if (g.love || g.career || g.asset) {
-          latest = await setAllSectionRunGates(id, false);
+          const snap = await setAllSectionRunGates(id, false);
+          latestGates = snap.gates;
+          latestLocks = snap.locks;
         }
       }
-      setRunGates(latest);
+      setRunGates(latestGates);
+      setReportLocks(latestLocks);
     } finally {
       setLockingAll(false);
     }
@@ -183,6 +211,7 @@ export default function NatalV1Studio() {
 
   const renderGateControls = (profileCode: string, compact = false) => {
     const gate = getRunGateForPerson(runGates, profileCode);
+    const lock = getReportLockForPerson(reportLocks, profileCode);
     const items: {
       key: GatedSectionKey;
       label: string;
@@ -212,26 +241,31 @@ export default function NatalV1Studio() {
     return (
       <div className="flex flex-wrap items-center gap-1.5">
         {items.map(item => {
-          const isEnabled = gate[item.key];
+          const isLockedByReport = lock[item.key] === true;
+          const isEnabled = !isLockedByReport && gate[item.key] === true;
           const isBusy = updatingGateKey === `${profileCode}:${item.key}`;
           return (
             <button
               key={item.key}
               type="button"
-              disabled={isBusy}
+              disabled={isBusy || isLockedByReport}
               onClick={() => void handleToggleRunGate(profileCode, item.key)}
               title={
-                isEnabled
-                  ? `${item.label} generation enabled for 1 run on ${profileCode} (auto-disables after running). Click to lock now.`
-                  : `${item.label} generation disabled on ${profileCode}. Click to enable 1 run.`
+                isLockedByReport
+                  ? `${item.label} report already saved for ${profileCode}. Delete the saved report first to re-enable generation.`
+                  : isEnabled
+                  ? `${item.label} generation enabled for 1 run on ${profileCode} (icon visible in Chart Selector). Click to lock now.`
+                  : `${item.label} generation disabled on ${profileCode}. Click to enable 1 run and show its Chart Selector icon.`
               }
               aria-pressed={isEnabled}
-              className={`inline-flex items-center gap-1 rounded-lg border transition cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 rounded-lg border transition whitespace-nowrap ${
                 compact ? 'px-2 py-1 text-[10px] font-semibold' : 'px-2.5 py-1 text-[11px] font-semibold'
               } ${
-                isEnabled
-                  ? item.activeClass
-                  : 'glass-control border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 hover:text-slate-900 dark:hover:text-white'
+                isLockedByReport
+                  ? 'glass-control border-slate-300/60 dark:border-white/10 text-slate-400 dark:text-slate-500 opacity-65 cursor-not-allowed'
+                  : isEnabled
+                  ? `${item.activeClass} cursor-pointer disabled:opacity-60`
+                  : 'glass-control border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 hover:text-slate-900 dark:hover:text-white cursor-pointer disabled:opacity-60'
               }`}
             >
               {isEnabled ? (
@@ -242,7 +276,7 @@ export default function NatalV1Studio() {
               {item.icon}
               <span>{item.label}</span>
               <span className={isEnabled ? 'opacity-95 font-bold' : 'opacity-70'}>
-                {isEnabled ? '1 Run' : 'Off'}
+                {isLockedByReport ? 'Saved' : isEnabled ? '1 Run' : 'Off'}
               </span>
             </button>
           );
@@ -624,7 +658,7 @@ export default function NatalV1Studio() {
               <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300 flex items-start gap-2">
                 <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <span>
-                  Love, Career &amp; Asset generate buttons stay <strong>Off</strong> by default. Turn a switch on to allow <strong>1 run</strong> — it auto-locks after running.
+                  Love, Career &amp; Asset icons stay <strong>hidden &amp; Off</strong> by default. Turn a switch on to show its icon and allow <strong>1 run</strong>. Once a report is saved, the switch stays locked (<strong>Saved</strong>) until you delete that report.
                 </span>
               </div>
               {registryErrorMsg && (

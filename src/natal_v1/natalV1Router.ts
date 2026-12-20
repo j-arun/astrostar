@@ -3,12 +3,13 @@ import { runNatalV1LocalCpuPipeline } from './natalV1Pipeline';
 import {
   deleteNatalV1Record,
   listNatalV1PrivateLinks,
-  readAllSectionRunGates,
   readAllSymbolicLabels,
+  readEffectiveSectionRunGates,
   readNatalV1DumpFile,
   readPrivateLinkRegistry,
   sanitizeProfileCode,
   saveNatalV1Artifacts,
+  SectionReportLockedError,
   setSectionRunGate,
   setSymbolicLabel,
   type GatedSectionKey
@@ -251,12 +252,12 @@ export async function handleNatalV1Request(
     return;
   }
 
-  // 3c-ii. GET /api/natal/v1/run-gates (Per-profile one-shot cost-control gates; default disabled)
+  // 3c-ii. GET /api/natal/v1/run-gates (Per-profile one-shot cost-control gates + saved-report locks; default disabled)
   if (pathname === '/api/natal/v1/run-gates' && req.method === 'GET') {
-    const gates = readAllSectionRunGates(ctx.rootDir);
+    const { gates, locks } = readEffectiveSectionRunGates(ctx.rootDir);
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(JSON.stringify({ success: true, gates }));
+    res.end(JSON.stringify({ success: true, gates, locks }));
     return;
   }
 
@@ -295,9 +296,16 @@ export async function handleNatalV1Request(
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.end(JSON.stringify({ success: true, ...updated }));
     } catch (err: any) {
-      res.statusCode = 400;
+      const isLockedConflict = err instanceof SectionReportLockedError || err?.statusCode === 409;
+      res.statusCode = isLockedConflict ? 409 : 400;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to update run gate.' }));
+      res.end(
+        JSON.stringify({
+          success: false,
+          lockedByReport: isLockedConflict,
+          error: err?.message || 'Failed to update run gate.'
+        })
+      );
     }
     return;
   }

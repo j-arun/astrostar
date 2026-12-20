@@ -790,6 +790,103 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
     }
   };
 
+  const handleRevisitContextualScore = async () => {
+    if (!activeQuestionItem || activeQuestionItem.questionMode !== 'contextual' || !activeSlotData?.success || isBusy) {
+      return;
+    }
+    const prevSummary = activeSlotData.contextualSummary;
+    const prevThread = activeSlotData.chatThread;
+    setRunningStage1Slot(activeSlotId);
+    setActionError(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const { intervals, enrich, prof, plac } = await ensureLifelineBundle();
+      const askedDate =
+        prevSummary?.askedDate ||
+        activeQuestionItem.askedDate ||
+        activeQuestionItem.createdAt?.slice(0, 10) ||
+        new Date().toISOString().slice(0, 10);
+
+      const newSlot = await runContextualQuestionAnalysis({
+        providerId: selectedProvider,
+        context: buildContextualTwoYearContext({
+          personId,
+          systemId: activeSystem,
+          question: activeQuestionItem.question,
+          askedDate,
+          profile: prof,
+          placements: plac,
+          apiIntervals: intervals,
+          enrichment: enrich
+        }),
+        abortSignal: controller.signal
+      });
+      if (newSlot.cancelled) return;
+      if (!newSlot.success || !newSlot.contextualSummary) {
+        setActionError(newSlot.error || 'Failed to revisit score for this contextual question.');
+        return;
+      }
+
+      const revisitedAt = new Date().toISOString();
+      const prevPct = prevSummary?.probabilityPct;
+      const prevDecision = prevSummary?.decision;
+      const prevHistory = prevSummary?.revisitHistory || [];
+      const nextHistory =
+        prevPct !== undefined && prevDecision !== undefined
+          ? [
+              ...prevHistory,
+              {
+                revisitedAt,
+                previousPct: prevPct,
+                previousDecision: prevDecision,
+                newPct: newSlot.contextualSummary.probabilityPct,
+                newDecision: newSlot.contextualSummary.decision,
+                modelVersion: prevSummary?.modelVersion || 'v1_flat'
+              }
+            ]
+          : prevHistory;
+
+      const mergedSlot = {
+        ...newSlot,
+        chatThread: prevThread,
+        contextualSummary: {
+          ...newSlot.contextualSummary,
+          revisitedAt,
+          ...(prevPct !== undefined ? { revisitedFromPct: prevPct } : {}),
+          ...(prevDecision !== undefined ? { revisitedFromDecision: prevDecision } : {}),
+          ...(nextHistory.length > 0 ? { revisitHistory: nextHistory } : {})
+        }
+      };
+
+      const updatedItem: SavedGeneralQuestionItem = {
+        ...activeQuestionItem,
+        updatedAt: revisitedAt,
+        slots: {
+          ...activeQuestionItem.slots,
+          [activeSlotId]: mergedSlot
+        }
+      };
+
+      const saveRes = await saveProfileGeneralQuestion(personId, updatedItem, {
+        protect: Boolean(updatedItem.isProtected),
+        unlockToken: unlockedState?.questionId === updatedItem.id ? unlockedState.token : undefined
+      });
+      if (saveRes.error) {
+        setActionError(saveRes.error);
+        return;
+      }
+      onReplaceQuestions(saveRes.questions);
+      if (updatedItem.isProtected && unlockedState?.questionId === updatedItem.id) {
+        setUnlockedState({ ...unlockedState, item: updatedItem });
+      }
+    } finally {
+      abortRef.current = null;
+      setRunningStage1Slot(null);
+    }
+  };
+
   const openAuditPanel = (winId: string) => {
     setExpandedValidationId(winId);
     if (readingView === 'promise') setReadingView('all');
@@ -1875,67 +1972,243 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
                     {isContextualActive && activeSlotData?.success && contextualSummary ? (
                       <div className="space-y-5">
-                        {/* Primary Contextual Decision, Percentage & Weightage Strip */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">
-                          <div className="sm:pr-6 space-y-1">
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                              Contextual Decision (&gt; 50% Rule)
-                            </div>
-                            <div className="flex items-center gap-2.5">
-                              {contextualSummary.decision === 'YES' ? (
-                                <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                              ) : (
-                                <XCircle className="w-6 h-6 text-rose-600 dark:text-rose-400 shrink-0" />
-                              )}
-                              <span
-                                className={`text-2xl font-bold tracking-tight ${
-                                  contextualSummary.decision === 'YES'
-                                    ? 'text-emerald-700 dark:text-emerald-300'
-                                    : 'text-rose-700 dark:text-rose-300'
-                                }`}
-                              >
-                                {contextualSummary.decision}
+                        {/* Action Bar with Revisit Score & Version Status */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                            {contextualSummary.modelVersion === 'v2_two_stage' ? (
+                              <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                Two-Stage Gate + Drishti Model (v2)
                               </span>
-                              <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
-                                {contextualSummary.probabilityPct}%
+                            ) : (
+                              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                Legacy v1 Flat Score · Revisit to apply Two-Stage Gate &amp; Drishti
                               </span>
-                            </div>
-                          </div>
-
-                          <div className="sm:px-6 space-y-1">
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                              Weightage Satisfied
-                            </div>
-                            <div className="flex items-baseline gap-2 flex-wrap">
-                              <span
-                                className={`text-2xl font-bold font-mono tabular-nums ${
-                                  contextualSummary.satisfiedHalfWeightage
-                                    ? 'text-emerald-700 dark:text-emerald-300'
-                                    : 'text-rose-700 dark:text-rose-300'
-                                }`}
-                              >
-                                {contextualSummary.earnedWeightage} / {contextualSummary.totalWeightageMax}
-                              </span>
-                              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                                {contextualSummary.weightageStatusLabel}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="sm:pl-6 space-y-1">
-                            <div className="text-xs text-slate-500 dark:text-slate-400">
-                              Running Dasha-Bhukti
-                            </div>
-                            <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                              {contextualSummary.currentDashaLabel}
-                            </div>
-                            {contextualSummary.peakTriggerWindow && (
-                              <div className="text-xs text-amber-700 dark:text-amber-300 font-mono tabular-nums">
-                                Peak 2-Yr Window: {contextualSummary.peakTriggerWindow}
-                              </div>
+                            )}
+                            {contextualSummary.revisitedFromPct !== undefined && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono tabular-nums text-sky-700 dark:text-sky-300">
+                                  Revisited: {contextualSummary.revisitedFromPct}% ({contextualSummary.revisitedFromDecision}) → {contextualSummary.probabilityPct}% ({contextualSummary.decision})
+                                </span>
+                              </>
                             )}
                           </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleRevisitContextualScore}
+                              disabled={isBusy}
+                              className="px-3 py-1.5 rounded-lg border border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/35 text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-amber-900/45 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              {runningStage1Slot === activeSlotId ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {runningStage1Slot === activeSlotId ? 'Revisiting...' : 'Revisit Score'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={scrollToVerdictChat}
+                              className="px-2.5 py-1.5 rounded-lg border border-sky-500/35 bg-white/85 dark:bg-slate-900/70 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>
+                                {chatTurnCount > 0 ? `Chat (${chatTurnCount})` : 'Continue in Chat'}
+                              </span>
+                            </button>
+                          </div>
                         </div>
+
+                        {contextualSummary.stage1 && contextualSummary.stage2 ? (
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-1">
+                            {/* Final Verdict */}
+                            <div className="sm:pr-6 space-y-1.5">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Final Verdict (≥ 50% Rule)
+                              </div>
+                              <div className="flex items-center gap-2.5">
+                                {contextualSummary.decision === 'YES' ? (
+                                  <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <XCircle className="w-6 h-6 text-rose-600 dark:text-rose-400 shrink-0" />
+                                )}
+                                <span
+                                  className={`text-2xl font-bold tracking-tight ${
+                                    contextualSummary.decision === 'YES'
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {contextualSummary.decision}
+                                </span>
+                                <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                                  {contextualSummary.probabilityPct}%
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                {contextualSummary.currentDashaLabel}
+                              </div>
+                              {contextualSummary.peakTriggerWindow && (
+                                <div className="text-[11px] text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                                  Peak Window: {contextualSummary.peakTriggerWindow}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Stage 1 Core Possibility Gate */}
+                            <div className="sm:px-6 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                <span>Stage 1 · Core Gate (≥50% each)</span>
+                                <span
+                                  className={`font-bold ${
+                                    contextualSummary.stage1.gatePassed
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {contextualSummary.stage1.gatePassed ? 'PASS' : 'FAIL'}
+                                </span>
+                              </div>
+                              <div className="flex flex-col gap-1 text-xs font-mono tabular-nums">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-sans text-slate-700 dark:text-slate-200">Natal Promise</span>
+                                  <span className={contextualSummary.stage1.natalPassed ? 'font-bold text-emerald-700 dark:text-emerald-300' : 'font-bold text-rose-700 dark:text-rose-300'}>
+                                    {contextualSummary.stage1.natalPromisePct}% · {contextualSummary.stage1.natalPassed ? 'PASS' : 'FAIL'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-sans text-slate-700 dark:text-slate-200">Dasha-Bhukti (AD 50%)</span>
+                                  <span className={contextualSummary.stage1.dashaPassed ? 'font-bold text-emerald-700 dark:text-emerald-300' : 'font-bold text-rose-700 dark:text-rose-300'}>
+                                    {contextualSummary.stage1.dashaBhuktiPct}% · {contextualSummary.stage1.dashaPassed ? 'PASS' : 'FAIL'}
+                                  </span>
+                                </div>
+                              </div>
+                              {(contextualSummary.stage1.aspectedByJupiterOnActive || contextualSummary.stage1.aspectedByLagnaLordOnActive) && (
+                                <div className="text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                                  {[
+                                    contextualSummary.stage1.aspectedByJupiterOnActive ? 'Guru-Drishti/Link' : '',
+                                    contextualSummary.stage1.aspectedByLagnaLordOnActive ? 'Lagna Lord Link' : ''
+                                  ].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Stage 2 Transit Delivery Weather */}
+                            <div className="sm:pl-6 space-y-1.5">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Stage 2 · Transit Delivery Weather
+                              </div>
+                              <div className="flex items-baseline gap-2 flex-wrap">
+                                <span
+                                  className={`text-2xl font-bold font-mono tabular-nums ${
+                                    contextualSummary.stage2.deliveryBand === 'CLEAR'
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : contextualSummary.stage2.deliveryBand === 'FLUCTUATING'
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : 'text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {contextualSummary.stage2.transitDeliveryPct}%
+                                </span>
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    contextualSummary.stage2.deliveryBand === 'CLEAR'
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : contextualSummary.stage2.deliveryBand === 'FLUCTUATING'
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : 'text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {contextualSummary.stage2.deliveryLabel}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                                Slow (65%): {contextualSummary.stage2.slowGrahasPct}% · Inner (35%): {contextualSummary.stage2.innerGrahasPct}%
+                              </div>
+                              {contextualSummary.stage2.doubleLockActive && (
+                                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  +{contextualSummary.stage2.doubleLockBonusPts} Jupiter Double-Lock Bonus
+                                </div>
+                              )}
+                              {!contextualSummary.stage2.doubleLockActive && contextualSummary.stage2.jupiterGocharaScorePct !== undefined && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  Jupiter Gochara: {contextualSummary.stage2.jupiterGocharaScorePct}%
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          /* Legacy v1 Decision, Percentage & Weightage Strip */
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-0 sm:divide-x divide-slate-200/80 dark:divide-white/10 pt-2">
+                            <div className="sm:pr-6 space-y-1">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Legacy Decision (v1)
+                              </div>
+                              <div className="flex items-center gap-2.5">
+                                {contextualSummary.decision === 'YES' ? (
+                                  <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : (
+                                  <XCircle className="w-6 h-6 text-rose-600 dark:text-rose-400 shrink-0" />
+                                )}
+                                <span
+                                  className={`text-2xl font-bold tracking-tight ${
+                                    contextualSummary.decision === 'YES'
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {contextualSummary.decision}
+                                </span>
+                                <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                                  {contextualSummary.probabilityPct}%
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="sm:px-6 space-y-1">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Weightage Satisfied
+                              </div>
+                              <div className="flex items-baseline gap-2 flex-wrap">
+                                <span
+                                  className={`text-2xl font-bold font-mono tabular-nums ${
+                                    contextualSummary.satisfiedHalfWeightage
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-rose-700 dark:text-rose-300'
+                                  }`}
+                                >
+                                  {contextualSummary.earnedWeightage} / {contextualSummary.totalWeightageMax}
+                                </span>
+                                <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                                  {contextualSummary.weightageStatusLabel}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="sm:pl-6 space-y-1">
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Running Dasha-Bhukti
+                              </div>
+                              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                                {contextualSummary.currentDashaLabel}
+                              </div>
+                              {contextualSummary.peakTriggerWindow && (
+                                <div className="text-xs text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                                  Peak 2-Yr Window: {contextualSummary.peakTriggerWindow}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {contextualSummary.stage1?.failedReason && (
+                          <div className="rounded-lg border border-rose-500/30 bg-rose-50/60 dark:bg-rose-950/25 px-3.5 py-2 text-xs text-rose-800 dark:text-rose-200">
+                            <span className="font-semibold">Stage 1 Gate Failed:</span> {contextualSummary.stage1.failedReason}
+                          </div>
+                        )}
 
                         {contextualSummary.summaryLine && (
                           <div
@@ -1945,20 +2218,8 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                 : 'border-rose-500/35 bg-rose-50/70 dark:bg-rose-950/30'
                             }`}
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
-                                2-Year Contextual Bottom Line ({contextualSummary.askedDate} → {contextualSummary.horizonEndDate})
-                              </div>
-                              <button
-                                type="button"
-                                onClick={scrollToVerdictChat}
-                                className="px-2.5 py-1 rounded-lg border border-sky-500/35 bg-white/85 dark:bg-slate-900/70 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <MessageSquare className="w-3 h-3" />
-                                <span>
-                                  {chatTurnCount > 0 ? `Continue in Chat (${chatTurnCount})` : 'Continue in Chat'}
-                                </span>
-                              </button>
+                            <div className="text-[11px] font-bold tracking-wide text-slate-700 dark:text-slate-200">
+                              2-Year Contextual Bottom Line ({contextualSummary.askedDate} → {contextualSummary.horizonEndDate})
                             </div>
                             <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100">
                               {contextualSummary.summaryLine}
@@ -2101,20 +2362,28 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                         <div className="space-y-3">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <h4 className="font-serif text-xl font-semibold text-slate-900 dark:text-white">
-                              Weightage Breakdown
+                              {contextualSummary.modelVersion === 'v2_two_stage'
+                                ? 'Two-Stage Gate & Delivery Breakdown'
+                                : 'Weightage Breakdown (Legacy v1)'}
                             </h4>
                             <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                              Total Earned: {contextualSummary.earnedWeightage} / {contextualSummary.totalWeightageMax} ({contextualSummary.probabilityPct}%)
+                              {contextualSummary.stage1 && contextualSummary.stage2
+                                ? `Stage 1: ${contextualSummary.stage1.gatePassed ? 'PASS' : 'FAIL'} · Transit Delivery: ${contextualSummary.stage2.transitDeliveryPct}% (${contextualSummary.stage2.deliveryLabel})`
+                                : `Total Earned: ${contextualSummary.earnedWeightage} / ${contextualSummary.totalWeightageMax} (${contextualSummary.probabilityPct}%)`}
                             </span>
                           </div>
                           <div className="overflow-x-auto rounded-xl border border-slate-200/85 dark:border-white/10">
                             <table className="w-full text-left border-collapse min-w-[680px]">
                               <thead>
                                 <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                                  <th className="py-2.5 pl-4 pr-3">Weightage Pillar</th>
-                                  <th className="py-2.5 px-3 whitespace-nowrap">Scope</th>
-                                  <th className="py-2.5 px-3 whitespace-nowrap">Weightage Score</th>
-                                  <th className="py-2.5 px-3 whitespace-nowrap">Criteria Met</th>
+                                  <th className="py-2.5 pl-4 pr-3">Pillar</th>
+                                  <th className="py-2.5 px-3 whitespace-nowrap">
+                                    {contextualSummary.modelVersion === 'v2_two_stage' ? 'Stage / Weight' : 'Scope'}
+                                  </th>
+                                  <th className="py-2.5 px-3 whitespace-nowrap">
+                                    {contextualSummary.modelVersion === 'v2_two_stage' ? 'Score' : 'Weightage Score'}
+                                  </th>
+                                  <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
                                   <th className="py-2.5 pl-3 pr-4">Astrological Basis</th>
                                 </tr>
                               </thead>

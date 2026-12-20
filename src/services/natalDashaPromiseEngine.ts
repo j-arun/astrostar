@@ -243,6 +243,10 @@ export interface PlanetD1Summary {
   isVargottama: boolean;
   shadbalaRatio: number | null;
   shadbalaStatus: string | null;
+  drishtiDelta?: number;
+  aspectedByJupiter?: boolean;
+  aspectedByLagnaLord?: boolean;
+  drishtiSummary?: string;
 }
 
 export interface NatalBaselineAspectEval {
@@ -324,7 +328,7 @@ const SIGN_NAMES_EN = [
   'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'
 ];
 
-const SIGN_LORD_EN: Record<number, string> = {
+export const SIGN_LORD_EN: Record<number, string> = {
   1: 'Mars', 2: 'Venus', 3: 'Mercury', 4: 'Moon',
   5: 'Sun', 6: 'Mercury', 7: 'Venus', 8: 'Mars',
   9: 'Jupiter', 10: 'Saturn', 11: 'Saturn', 12: 'Jupiter'
@@ -458,7 +462,7 @@ function getAspectOffsets(planet: string): number[] {
   return [7];
 }
 
-function getSignDignity(planet: string, signIdx: number, isRetro?: boolean): string {
+export function getSignDignity(planet: string, signIdx: number, isRetro?: boolean): string {
   if (!signIdx || planet === 'Lagna' || planet === 'Mandi') return '';
   if (EXALT_SIGN[planet] === signIdx) return 'Exalted';
   if (DEBIL_SIGN[planet] === signIdx) return isRetro ? 'Debil-Vakra' : 'Debilitated';
@@ -998,7 +1002,98 @@ function getMutualSambandha(
   };
 }
 
-function scorePlanetGeneralStrength(p: PlanetD1Summary): number {
+export function computeIncomingDrishtiAudit(
+  target: PlanetD1Summary,
+  rawPlanets: Record<string, PlanetD1Summary>,
+  lagnaLordName: string
+): {
+  delta: number;
+  aspectedByJupiter: boolean;
+  aspectedByLagnaLord: boolean;
+  summary: string;
+} {
+  const aspectors = new Set<string>(target.incomingAspectors || []);
+  const conjuncts = new Set<string>(target.conjunctWith || []);
+  const sources = new Set<string>([...aspectors, ...conjuncts]);
+  sources.delete(target.planet);
+
+  if (sources.size === 0) {
+    return {
+      delta: 0,
+      aspectedByJupiter: false,
+      aspectedByLagnaLord: false,
+      summary: 'No major incoming Drishti or conjunction'
+    };
+  }
+
+  let rawDelta = 0;
+  let aspectedByJupiter = false;
+  let aspectedByLagnaLord = false;
+  const parts: string[] = [];
+
+  for (const srcName of sources) {
+    const src = rawPlanets[srcName];
+    if (!src) continue;
+    const rel = conjuncts.has(srcName) ? 'conj' : 'asp';
+    const isJup = srcName === 'Jupiter';
+    const isLL = srcName === lagnaLordName;
+    const tags: string[] = [];
+    let pts = 0;
+
+    if (isJup && isLL) {
+      pts = 11;
+      aspectedByJupiter = true;
+      aspectedByLagnaLord = true;
+      tags.push('Guru+Lagnesha');
+    } else if (isJup) {
+      pts = src.functionalNature === 'Functional Malefic' ? 5 : 8;
+      aspectedByJupiter = true;
+      tags.push('Guru-Drishti');
+    } else if (isLL) {
+      pts = 6;
+      aspectedByLagnaLord = true;
+      tags.push('Lagna Lord');
+    } else if (src.functionalNature === 'Yogakaraka') {
+      pts = 5;
+      tags.push('Yogakaraka');
+    } else if (src.functionalNature === 'Functional Benefic') {
+      pts = 4;
+      tags.push('Func. Benefic');
+    } else if (src.functionalNature === 'Functional Malefic') {
+      const ownsDusthana = src.ownedHousesL.some(h => h === 6 || h === 8 || h === 12);
+      pts = ownsDusthana ? -6 : -5;
+      tags.push(ownsDusthana ? 'Func. Malefic/Dusthana' : 'Func. Malefic');
+    } else if (src.functionalNature === 'Maraka') {
+      pts = -3;
+      tags.push('Maraka');
+    } else if (srcName === 'Rahu' || srcName === 'Ketu') {
+      pts = -3;
+      tags.push('Node');
+    } else if (NATURAL_BENEFICS.has(srcName)) {
+      pts = 2;
+      tags.push('Nat. Benefic');
+    } else if (NATURAL_MALEFICS.has(srcName)) {
+      pts = -2;
+      tags.push('Nat. Malefic');
+    }
+
+    if (pts !== 0) {
+      rawDelta += pts;
+      const sign = pts > 0 ? `+${pts}` : `${pts}`;
+      parts.push(`${srcName} ${rel} (${sign}${tags.length ? `, ${tags[0]}` : ''})`);
+    }
+  }
+
+  const delta = Math.max(-16, Math.min(18, rawDelta));
+  return {
+    delta,
+    aspectedByJupiter,
+    aspectedByLagnaLord,
+    summary: parts.length > 0 ? parts.join('; ') : 'Neutral Drishti balance'
+  };
+}
+
+export function scorePlanetGeneralStrength(p: PlanetD1Summary): number {
   let s = 56;
   if (p.dignity === 'Exalted') s += 18;
   else if (p.dignity === 'Own') s += 14;
@@ -1021,6 +1116,10 @@ function scorePlanetGeneralStrength(p: PlanetD1Summary): number {
   if (p.functionalNature === 'Yogakaraka') s += 10;
   else if (p.functionalNature === 'Functional Benefic') s += 5;
   else if (p.functionalNature === 'Functional Malefic') s -= 4;
+
+  if (typeof p.drishtiDelta === 'number' && Number.isFinite(p.drishtiDelta)) {
+    s += p.drishtiDelta;
+  }
 
   return Math.max(15, Math.min(96, s));
 }
@@ -1406,12 +1505,20 @@ export function evaluateNatalDashaPromise(params: {
     };
   }
 
-  // Populate incoming aspectors
+  // Populate incoming aspectors and deterministic Drishti strength audit
+  const lagnaLordName = SIGN_LORD_EN[lagnaIdx] || '';
   for (const targetG of nineGrahas) {
     const tH = rawPlanets[targetG].hLagna;
     rawPlanets[targetG].incomingAspectors = nineGrahas.filter(
       srcG => srcG !== targetG && rawPlanets[srcG].aspectTargetsL.includes(tH)
     );
+  }
+  for (const targetG of nineGrahas) {
+    const audit = computeIncomingDrishtiAudit(rawPlanets[targetG], rawPlanets, lagnaLordName);
+    rawPlanets[targetG].drishtiDelta = audit.delta;
+    rawPlanets[targetG].aspectedByJupiter = audit.aspectedByJupiter;
+    rawPlanets[targetG].aspectedByLagnaLord = audit.aspectedByLagnaLord;
+    rawPlanets[targetG].drishtiSummary = audit.summary;
   }
 
   // Jaimini 7-Karaka + Karakamsa + Arudhas

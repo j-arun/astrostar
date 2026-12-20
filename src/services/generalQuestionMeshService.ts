@@ -5,12 +5,15 @@ import { CALIBRATED_ASHTAKAVARGA_001ME, SHADBALA_STRENGTHS_001ME, isChartSignatu
 import {
   evaluateLifetimeNatalWindows,
   evaluateNatalDashaPromise,
+  getSignDignity,
   LifetimeNatalEvaluation,
   NatalDashaPromiseEvaluation,
   NatalMdOption,
   NatalPersonProfileInput,
   NatalPlacementRow,
-  NatalV1EnrichmentInput
+  NatalV1EnrichmentInput,
+  scorePlanetGeneralStrength,
+  SIGN_LORD_EN
 } from './natalDashaPromiseEngine';
 import {
   NatalDashaAiSynthesisResult,
@@ -38,6 +41,54 @@ export interface ContextualWeightageFactor {
   note: string;
 }
 
+export type ContextualDeliveryBand = 'CLEAR' | 'FLUCTUATING' | 'NO_GUARANTEE';
+
+export interface ContextualRevisitEntry {
+  revisitedAt: string;
+  previousPct: number;
+  previousDecision: 'YES' | 'NO';
+  newPct: number;
+  newDecision: 'YES' | 'NO';
+  modelVersion?: string;
+}
+
+export interface ContextualStage1Summary {
+  natalPromisePct: number;
+  natalPassed: boolean;
+  dashaBhuktiPct: number;
+  dashaPassed: boolean;
+  gatePassed: boolean;
+  failedReason?: string;
+  activeMdLord?: string;
+  activeAdLord?: string;
+  activePdLord?: string;
+  mdStrengthPct?: number;
+  adStrengthPct?: number;
+  pdStrengthPct?: number;
+  weightedLordPct?: number;
+  mdDrishtiSummary?: string;
+  adDrishtiSummary?: string;
+  pdDrishtiSummary?: string;
+  drishtiAuditSummary?: string;
+  aspectedByJupiterOnActive?: boolean;
+  aspectedByLagnaLordOnActive?: boolean;
+}
+
+export interface ContextualStage2Summary {
+  slowGrahasPct: number;
+  innerGrahasPct: number;
+  baseTransitPct: number;
+  doubleLockActive: boolean;
+  doubleLockBonusPts: number;
+  doubleLockReason?: string;
+  transitDeliveryPct: number;
+  deliveryBand: ContextualDeliveryBand;
+  deliveryLabel: string;
+  jupiterGocharaScorePct?: number;
+  jupiterGocharaStrong?: boolean;
+  jupiterGocharaSummary?: string;
+}
+
 export interface ContextualVerdictSummary {
   askedDate: string;
   horizonEndDate: string;
@@ -51,6 +102,13 @@ export interface ContextualVerdictSummary {
   peakTriggerWindow?: string;
   summaryLine?: string;
   factors: ContextualWeightageFactor[];
+  modelVersion?: 'v2_two_stage';
+  stage1?: ContextualStage1Summary;
+  stage2?: ContextualStage2Summary;
+  revisitedAt?: string;
+  revisitedFromPct?: number;
+  revisitedFromDecision?: 'YES' | 'NO';
+  revisitHistory?: ContextualRevisitEntry[];
 }
 
 export function resolveGeneralQuestionSlot(
@@ -975,6 +1033,32 @@ export async function runStage2ValidateWindow(params: {
 // CONTEXTUAL QUESTIONING ENGINE (TODAY + 2 YEARS · ACTIVE DASHA + 8 GRAHAS, NO MOON)
 // =============================================================================
 
+export interface JupiterGocharaEvaluation {
+  isStrong: boolean;
+  scorePct: number;
+  summary: string;
+}
+
+export interface ActiveDashaDrishtiAudit {
+  activeMdLord: string;
+  activeAdLord: string;
+  activePdLord: string;
+  mdStrengthPct: number;
+  adStrengthPct: number;
+  pdStrengthPct: number;
+  weightedLordPct: number;
+  mdDrishtiSummary: string;
+  adDrishtiSummary: string;
+  pdDrishtiSummary: string;
+  aspectedByJupiterOnActive: boolean;
+  aspectedByLagnaLordOnActive: boolean;
+  doubleLockActive: boolean;
+  doubleLockBonusPts: number;
+  doubleLockReason: string;
+  summary: string;
+  promptBlock: string;
+}
+
 export interface ContextualComputedContext {
   personId: string;
   systemId: GeneralQuestionSystemId;
@@ -989,6 +1073,8 @@ export interface ContextualComputedContext {
   lifetimeEval: LifetimeNatalEvaluation;
   kpModel: KpChartModel;
   realSkyTwoYearSummary: string;
+  jupiterGochara: JupiterGocharaEvaluation;
+  drishtiAudit: ActiveDashaDrishtiAudit;
   prompt: string;
   systemInstruction: string;
   approxTokens: number;
@@ -1131,6 +1217,196 @@ function buildTwoYearDashaStack(params: {
   return { currentDashaLabel, adLines, pdLines };
 }
 
+export function evaluateJupiterGocharaStrength(params: {
+  startDate: string;
+  endDate: string;
+  natalLagnaIdx: number;
+  natalRashiIdx: number;
+  savMap?: Record<number, number>;
+}): JupiterGocharaEvaluation {
+  const { startDate, endDate, natalLagnaIdx, natalRashiIdx, savMap } = params;
+  const startMs = Date.parse(`${startDate}T12:00:00Z`);
+  const endMs = Date.parse(`${endDate}T12:00:00Z`);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+    return { isStrong: false, scorePct: 50, summary: 'Jupiter Gochara window unavailable' };
+  }
+
+  const totalDays = Math.max(1, Math.round((endMs - startMs) / 86400000));
+  const stepDays = 14;
+  let scoreSum = 0;
+  let count = 0;
+  let bestScore = -1;
+  let bestDesc = '';
+  const signCounts = new Map<string, number>();
+
+  for (let d = 0; d <= totalDays; d += stepDays) {
+    const dt = new Date(startMs + Math.min(d, totalDays) * 86400000);
+    const pos = getGrahaTransitPosition('Jupiter', dt, natalLagnaIdx, natalRashiIdx);
+    const sIdx = pos.transit_rashi_index;
+    const signName = pos.transit_rashi_name.split(' ')[0];
+    const hL = pos.relative_to_natal_lagna.house_number;
+    const hM = pos.relative_to_natal_rashi.house_number;
+    const isRetro = Boolean(pos.is_retrograde);
+    const dignity = getSignDignity('Jupiter', sIdx, isRetro);
+    const sav = savMap?.[sIdx] ?? 28;
+
+    let sample = 50;
+    if (dignity === 'Exalted') sample += 24;
+    else if (dignity === 'Own') sample += 20;
+    else if (dignity === 'Friend') sample += 10;
+    else if (dignity === 'Enemy') sample -= 10;
+    else if (dignity === 'Debil-Vakra') sample -= 8;
+    else if (dignity === 'Debilitated') sample -= 20;
+
+    if ([2, 5, 7, 9, 11].includes(hM)) sample += 16;
+    else if ([1, 4, 10].includes(hM)) sample += 4;
+    else if ([6, 8, 12].includes(hM)) sample -= 14;
+    else sample -= 6;
+
+    if ([1, 2, 4, 5, 7, 9, 10, 11].includes(hL)) sample += 8;
+    else if ([6, 8, 12].includes(hL)) sample -= 8;
+
+    if (sav >= 30) sample += 8;
+    else if (sav >= 26) sample += 2;
+    else if (sav < 25) sample -= 8;
+
+    if (pos.motion_type === 'Adisara') sample += 0;
+    else if (isRetro) sample -= 3;
+    else sample += 4;
+
+    const clamped = Math.max(5, Math.min(98, sample));
+    scoreSum += clamped;
+    count += 1;
+    signCounts.set(signName, (signCounts.get(signName) || 0) + 1);
+
+    if (clamped > bestScore) {
+      bestScore = clamped;
+      bestDesc = `${signName} (L${hL}/M${hM}, ${dignity || 'Neutral'}, SAV ${sav}${isRetro ? ', R' : ''})`;
+    }
+  }
+
+  const scorePct = count > 0 ? Math.round(scoreSum / count) : 50;
+  const isStrong = scorePct >= 62;
+  const visitedSigns = Array.from(signCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([s]) => s)
+    .join(' → ');
+
+  return {
+    isStrong,
+    scorePct,
+    summary: `Jupiter Gochara ${scorePct}% (${isStrong ? 'STRONG' : scorePct >= 48 ? 'Moderate' : 'Subdued'}) across ${visitedSigns}; peak ${bestDesc}`
+  };
+}
+
+function buildActiveDashaDrishtiAudit(params: {
+  evaluation: NatalDashaPromiseEvaluation;
+  dashaTree: NatalMdOption[];
+  askedDate: string;
+  lagnaIdx: number;
+  jupiterGochara: JupiterGocharaEvaluation;
+}): ActiveDashaDrishtiAudit {
+  const { evaluation, dashaTree, askedDate, lagnaIdx, jupiterGochara } = params;
+  const lagnaLordName = SIGN_LORD_EN[lagnaIdx] || '';
+
+  let activeMdLord = '';
+  let activeAdLord = '';
+  let activePdLord = '';
+
+  for (const md of dashaTree) {
+    if (md.startDate <= askedDate && md.endDate >= askedDate) {
+      activeMdLord = md.cleanMdLord;
+      for (const ad of md.antardashas || []) {
+        if (ad.startDate <= askedDate && ad.endDate >= askedDate) {
+          activeAdLord = ad.cleanAdLord;
+          for (const pd of ad.pds || []) {
+            if (pd.startDate <= askedDate && pd.endDate >= askedDate) {
+              activePdLord = pd.cleanPdLord;
+              break;
+            }
+          }
+          break;
+        }
+      }
+      break;
+    }
+  }
+
+  const mdP = activeMdLord ? evaluation.planetsD1[activeMdLord] : undefined;
+  const adP = activeAdLord ? evaluation.planetsD1[activeAdLord] : undefined;
+  const pdP = activePdLord ? evaluation.planetsD1[activePdLord] : undefined;
+
+  const mdStrengthPct = mdP ? scorePlanetGeneralStrength(mdP) : 50;
+  const adStrengthPct = adP ? scorePlanetGeneralStrength(adP) : 50;
+  const pdStrengthPct = pdP ? scorePlanetGeneralStrength(pdP) : adStrengthPct;
+
+  // Bhukti (AD) lord is the primary executor: 50% AD / 35% MD / 15% PD
+  const weightedLordPct = mdP && adP
+    ? Math.round(adStrengthPct * 0.5 + mdStrengthPct * 0.35 + pdStrengthPct * 0.15)
+    : 50;
+
+  const mdIsJup = activeMdLord === 'Jupiter';
+  const adIsJup = activeAdLord === 'Jupiter';
+  const mdAspJup = Boolean(mdP?.aspectedByJupiter) || mdIsJup;
+  const adAspJup = Boolean(adP?.aspectedByJupiter) || adIsJup;
+  const aspectedByJupiterOnActive = mdAspJup || adAspJup;
+
+  const mdIsLL = activeMdLord === lagnaLordName;
+  const adIsLL = activeAdLord === lagnaLordName;
+  const aspectedByLagnaLordOnActive = Boolean(mdP?.aspectedByLagnaLord) || Boolean(adP?.aspectedByLagnaLord) || mdIsLL || adIsLL;
+
+  const doubleLockActive = aspectedByJupiterOnActive && jupiterGochara.isStrong;
+  const doubleLockBonusPts = doubleLockActive ? 8 : 0;
+  const doubleLockReason = doubleLockActive
+    ? `Active ${mdAspJup ? `${activeMdLord} MD` : ''}${mdAspJup && adAspJup ? ' & ' : ''}${adAspJup ? `${activeAdLord} AD` : ''} has natal Jupiter link/aspect AND Jupiter Gochara is strong (${jupiterGochara.scorePct}%) → +8 Transit Delivery bonus.`
+    : aspectedByJupiterOnActive
+    ? `Natal Jupiter protects active ${mdAspJup ? `${activeMdLord} MD` : `${activeAdLord} AD`}, but Jupiter Gochara is ${jupiterGochara.scorePct}% (< 62% strong threshold), so no double-lock bonus yet.`
+    : `No natal Jupiter aspect/link on active ${activeMdLord || 'MD'} / ${activeAdLord || 'AD'} lord (Jupiter Gochara ${jupiterGochara.scorePct}%).`;
+
+  const mdDrishtiSummary = mdP?.drishtiSummary || 'No major Drishti';
+  const adDrishtiSummary = adP?.drishtiSummary || 'No major Drishti';
+  const pdDrishtiSummary = pdP?.drishtiSummary || 'No major Drishti';
+
+  const summaryBits: string[] = [];
+  if (activeAdLord) summaryBits.push(`AD ${activeAdLord} (${adStrengthPct}%, 50% wt): ${adDrishtiSummary}`);
+  if (activeMdLord) summaryBits.push(`MD ${activeMdLord} (${mdStrengthPct}%, 35% wt): ${mdDrishtiSummary}`);
+  if (activePdLord) summaryBits.push(`PD ${activePdLord} (${pdStrengthPct}%, 15% wt): ${pdDrishtiSummary}`);
+  if (aspectedByJupiterOnActive) summaryBits.push('Guru-Drishti/Link active');
+  if (aspectedByLagnaLordOnActive) summaryBits.push(`Lagnesha (${lagnaLordName}) link active`);
+
+  const promptBlock = [
+    `Active MD: ${activeMdLord || 'N/A'} | Strength ${mdStrengthPct}/100 (weight 35%) | Drishti Delta: ${mdP?.drishtiDelta ?? 0} | ${mdDrishtiSummary}`,
+    `Active AD (Bhukti — Primary Executor): ${activeAdLord || 'N/A'} | Strength ${adStrengthPct}/100 (weight 50%) | Drishti Delta: ${adP?.drishtiDelta ?? 0} | ${adDrishtiSummary}`,
+    `Active PD: ${activePdLord || 'N/A'} | Strength ${pdStrengthPct}/100 (weight 15%) | Drishti Delta: ${pdP?.drishtiDelta ?? 0} | ${pdDrishtiSummary}`,
+    `Deterministic Weighted Lord Deliverable Score (50% AD / 35% MD / 15% PD): ${weightedLordPct}%`,
+    `Lagna Lord (${lagnaLordName}) Aspect/Link on Active MD/AD: ${aspectedByLagnaLordOnActive ? 'YES' : 'NO'}`,
+    `Jupiter Aspect/Link on Active MD/AD: ${aspectedByJupiterOnActive ? 'YES' : 'NO'}`,
+    `Jupiter Gochara Evaluation (2-Yr Window): ${jupiterGochara.summary}`,
+    `Jupiter Double-Lock Transit Bonus: ${doubleLockActive ? '+8 pts ACTIVE' : '0 pts'} — ${doubleLockReason}`
+  ].join('\n');
+
+  return {
+    activeMdLord,
+    activeAdLord,
+    activePdLord,
+    mdStrengthPct,
+    adStrengthPct,
+    pdStrengthPct,
+    weightedLordPct,
+    mdDrishtiSummary,
+    adDrishtiSummary,
+    pdDrishtiSummary,
+    aspectedByJupiterOnActive,
+    aspectedByLagnaLordOnActive,
+    doubleLockActive,
+    doubleLockBonusPts,
+    doubleLockReason,
+    summary: summaryBits.join(' | '),
+    promptBlock
+  };
+}
+
 export function buildContextualTwoYearContext(params: {
   personId: string;
   systemId: GeneralQuestionSystemId;
@@ -1172,6 +1448,24 @@ export function buildContextualTwoYearContext(params: {
     horizonEndDate
   });
 
+  const savMap = is001 ? CALIBRATED_ASHTAKAVARGA_001ME?.savTotalPoints : evaluation.ashtakavarga?.savTotalPoints;
+
+  const jupiterGochara = evaluateJupiterGocharaStrength({
+    startDate: askedDate,
+    endDate: horizonEndDate,
+    natalLagnaIdx: lagnaIdx,
+    natalRashiIdx: moonIdx,
+    savMap
+  });
+
+  const drishtiAudit = buildActiveDashaDrishtiAudit({
+    evaluation,
+    dashaTree,
+    askedDate,
+    lagnaIdx,
+    jupiterGochara
+  });
+
   const realSkyTwoYearSummary = buildRealSkyTwoYearContextualStack({
     startDate: askedDate,
     endDate: horizonEndDate,
@@ -1185,7 +1479,9 @@ export function buildContextualTwoYearContext(params: {
     if (p.dignity) flags.push(p.dignity);
     if (p.hasNeechaBhanga) flags.push('NB');
     if (p.isCombust) flags.push('Comb');
-    return `${p.planet} | ${p.signName} | L${p.hLagna}/M${p.hMoon} | ${p.degStr} | ${p.nakshatra} P${p.pada}${flags.length ? ` | ${flags.join(',')}` : ''}`;
+    const dDelta = typeof p.drishtiDelta === 'number' ? ` | Drishti:${p.drishtiDelta >= 0 ? '+' : ''}${p.drishtiDelta}` : '';
+    const dNote = p.drishtiSummary ? ` (${p.drishtiSummary})` : '';
+    return `${p.planet} | ${p.signName} | L${p.hLagna}/M${p.hMoon} | ${p.degStr} | ${p.nakshatra} P${p.pada}${flags.length ? ` | ${flags.join(',')}` : ''}${dDelta}${dNote}`;
   });
 
   const vargaSummaries = ['D2', 'D4', 'D7', 'D9', 'D10', 'D11', 'D12', 'D30']
@@ -1200,7 +1496,6 @@ export function buildContextualTwoYearContext(params: {
     })
     .filter(Boolean) as string[];
 
-  const savMap = is001 ? CALIBRATED_ASHTAKAVARGA_001ME?.savTotalPoints : evaluation.ashtakavarga?.savTotalPoints;
   const savLine = savMap
     ? Object.entries(savMap)
         .map(([idx, pts]) => `S${idx}:${pts}`)
@@ -1212,24 +1507,35 @@ export function buildContextualTwoYearContext(params: {
     : (evaluation.shadbalaEntries || []).map(s => `${s.planet}:${s.total} (${s.ratio},${s.status})`);
 
   const contextualLaw = [
-    `CONTEXTUAL 2-YEAR EVALUATION LAW (FROM ${askedDate} TO ${horizonEndDate}):`,
-    `You are evaluating the immediate probability of the user's question materializing RIGHT NOW in the active Dasha-Bhukti (${currentDashaLabel}) and across the ENTIRE 2-YEAR STACK from ${askedDate} through ${horizonEndDate}.`,
-    'STRICT GRAHA SCOPE: Evaluate BOTH the Slow/Nodal Grahas (Saturn, Jupiter, Rahu, Ketu) AND the Main Inner Grahas (Mars, Mercury, Venus, Sun) supplied below. Do NOT rely on Moon transits.',
-    'STRICT 100-POINT WEIGHTAGE & YES/NO RULE:',
-    'Score the 4 mandatory weightage pillars honestly so `earnedWeightage` equals `probabilityPct` (0 to 100):',
-    '  1. Natal Promise & Structural Strength (maxWeight: 20)',
-    '  2. Current Active MD > AD & 2-Year PD Stack (maxWeight: 30)',
-    '  3. Slow Grahas 2-Year Stack: Saturn, Jupiter, Rahu, Ketu (maxWeight: 30)',
-    '  4. Main Inner Grahas 2-Year Stack: Mars, Mercury, Venus, Sun (maxWeight: 20)',
-    '- DECISION RULE: Strictly `YES` if `probabilityPct > 50`, and `NO` if `probabilityPct <= 50`.',
-    '- LOW WEIGHTAGE HONESTY: If fewer than half of the total weightage criteria (< 50 / 100) are satisfied, you MUST declare **NO**, show the exact low weightage score (e.g., 32 / 100), and explain clearly which pillars failed without inflating the percentage.',
+    `TWO-STAGE CONTEXTUAL EVALUATION LAW (FROM ${askedDate} TO ${horizonEndDate}):`,
+    `You are evaluating the immediate probability of the user's question materializing in the active Dasha-Bhukti (${currentDashaLabel}) and across the 2-YEAR STACK from ${askedDate} through ${horizonEndDate}.`,
+    'STRICT GRAHA SCOPE: Evaluate BOTH Slow/Nodal Grahas (Saturn, Jupiter, Rahu, Ketu) AND Main Inner Grahas (Mars, Mercury, Venus, Sun). Do NOT use Moon transits.',
+    '',
+    'STAGE 1 — CORE POSSIBILITY GATE (BOTH MUST BE >= 50% TO PASS; 50 EXACT = PASS):',
+    '  1. `natalPromisePct` (0–100): Natal Promise & Structural Strength for this specific question.',
+    '  2. `dashaBhuktiPct` (0–100): Active Dasha-Bhukti & 2-Year PD Stack Deliverable Capability.',
+    '     - Treat **Bhukti (AD) Lord as primary executor (~50%)**, **Mahadasha (MD) Lord (~35%)**, **Pratyantardasha (PD) (~15%)**.',
+    '     - Explicitly incorporate **incoming Drishti / conjunctions** from the Deterministic Drishti Audit below: boost for **Jupiter (Guru-Drishti)**, **Lagna Lord (Lagnesha-Drishti)**, Yogakaraka, and functional benefics; penalize for unafflicted functional malefics / 6-8-12 lords / marakas.',
+    '     - Include MD–AD axis (5/9, 1/7, 3/11 supportive vs 6/8, 2/12 friction).',
+    '  - If EITHER `natalPromisePct < 50` OR `dashaBhuktiPct < 50`, Stage 1 is **FAIL** — state clearly why the window cannot pass even if transits look pleasant.',
+    '',
+    'STAGE 2 — TRANSIT DELIVERY WEATHER (HOW IT HAPPENS · 8 GRAHAS, NO MOON):',
+    '  3. `slowGrahasPct` (0–100, **65% weight** — dominates delivery): Saturn, Jupiter, Rahu, Ketu.',
+    '  4. `innerGrahasPct` (0–100, **35% weight** — short-term triggers): Mars, Mercury, Venus, Sun.',
+    `  - **Jupiter Double-Lock Bonus (computed deterministically by app, DO NOT manually double-add):** ${drishtiAudit.doubleLockActive ? '+8 pts WILL BE ADDED automatically on top of weighted transit score because natal Jupiter links/aspects active MD/AD lord AND Jupiter Gochara is strong.' : 'Not active (0 bonus pts).'}`,
+    '  - **Delivery Weather Bands (50+ = Clear / Visible Results, 40–49 = Fluctuating / Moderate, <40 = No Guarantee / Unlikely):**',
+    '    - `>= 50%`: Clear / Visible Results (PASS — fluent delivery)',
+    '    - `40%–49%`: Fluctuating / Moderate (friction / mixed weather, not a clean pass)',
+    '    - `< 40%`: No Guarantee / Unlikely (possibilities exist, no guarantee)',
+    '  - **Headline YES/NO Rule:** `YES` ONLY if Stage 1 Gate PASSED (`natalPromisePct >= 50` AND `dashaBhuktiPct >= 50`) AND Stage 2 Transit Delivery `>= 50%`. Otherwise `NO`.',
+    '',
     'OUTPUT STRUCTURE:',
-    '1. Start with `## Contextual Verdict (2-Year Window)` — state **YES** or **NO**, **XX% Possibility**, **Earned Weightage XX / 100** (noting clearly whether half weightage >= 50 is met or not), active Dasha-Bhukti today, and peak 2-year trigger window in 4–5 crisp lines.',
-    '2. Render the **Weightage Breakdown Table** (`| Weightage Pillar | Category | Earned / Max | Met? | Astrological Basis |`).',
-    '3. Render the **Current Dasha-Bhukti & 2-Year Graha Stack Audit** covering active MD/AD/PD, Saturn/Jupiter/Rahu/Ketu (direct vs retrograde/adisara & nakshatra/star-lord), and Mars/Mercury/Venus/Sun alignment.',
-    '4. Append ONE clean fenced `json` block at the very end:',
+    '1. Start with `## Two-Stage Contextual Verdict (2-Year Window)` — state Stage 1 Gate (`PASS`/`FAIL`: Natal % & Dasha-Bhukti % with Drishti highlights), Stage 2 Transit Weather (`Clear` / `Fluctuating` / `No Guarantee`: Slow % & Inner % + Double-Lock note if active), final YES/NO, active Dasha-Bhukti, and peak 2-year trigger window.',
+    '2. Render the **Two-Stage Weightage Breakdown Table** (`| Pillar | Stage / Weight | Score % | Status | Astrological Basis |`).',
+    '3. Render the **Active MD/AD/PD Drishti Audit** (explicitly mentioning Guru-Drishti, Lagna Lord aspect, and malefic/benefic Drishti) followed by the **2-Year Slow & Inner Graha Transit Weather** (direct vs retrograde/adisara & star-lord).',
+    '4. Append ONE clean fenced `json` block at the very end using EXACTLY these numeric 0–100 percentages (the app computes final totals, bands, and double-lock bonus deterministically):',
     '```json',
-    '{"decision":"YES","probabilityPct":68,"totalWeightageMax":100,"earnedWeightage":68,"peakTriggerWindow":"YYYY-MM to YYYY-MM","summaryLine":"Concise 1-2 line verdict.","factors":[{"label":"Natal Promise & Structural Strength","category":"Natal Base","maxWeight":20,"earnedWeight":16,"satisfied":true,"note":"Reason"},{"label":"Active Dasha-Bhukti & 2-Yr PD Stack","category":"Dasha-Bhukti","maxWeight":30,"earnedWeight":22,"satisfied":true,"note":"Reason"},{"label":"Slow Grahas: Saturn, Jupiter, Rahu, Ketu","category":"Slow Grahas","maxWeight":30,"earnedWeight":18,"satisfied":true,"note":"Reason"},{"label":"Main Inner Grahas: Mars, Mercury, Venus, Sun","category":"Main Grahas","maxWeight":20,"earnedWeight":12,"satisfied":true,"note":"Reason"}]}',
+    '{"natalPromisePct":72,"dashaBhuktiPct":64,"slowGrahasPct":58,"innerGrahasPct":62,"peakTriggerWindow":"YYYY-MM to YYYY-MM","summaryLine":"Concise 1-2 line verdict.","factors":[{"label":"Natal Promise & Structural Strength","category":"Stage 1 · Gate >=50%","maxWeight":100,"earnedWeight":72,"satisfied":true,"note":"Reason"},{"label":"Active Dasha-Bhukti & Drishti (AD 50% / MD 35% / PD 15%)","category":"Stage 1 · Gate >=50%","maxWeight":100,"earnedWeight":64,"satisfied":true,"note":"Reason incl. Guru/Lagnesha/malefic aspects"},{"label":"Slow Grahas: Saturn, Jupiter, Rahu, Ketu","category":"Stage 2 · 65% Wt","maxWeight":100,"earnedWeight":58,"satisfied":true,"note":"Reason"},{"label":"Main Inner Grahas: Mars, Mercury, Venus, Sun","category":"Stage 2 · 35% Wt","maxWeight":100,"earnedWeight":62,"satisfied":true,"note":"Reason"}]}',
     '```'
   ].join('\n');
 
@@ -1245,15 +1551,16 @@ export function buildContextualTwoYearContext(params: {
       nearTermMonths: 24
     });
     systemInstruction =
-      'You are an Expert Krishnamurti Paddhati (KP) Master Astrologer executing a Contextual 2-Year Yes/No & Weightage Audit. Evaluate strictly from KP 12 Placidus Cusps, Cuspal Sub-Lords, 4-Step ABCD Significators, the running MD > AD > PD stack over the exact next 2 years, and the real 8-graha transit stack (Saturn, Jupiter, Rahu, Ketu, Mars, Mercury, Venus, Sun — excluding Moon). Strictly apply >50% = YES and <=50% = NO with full 100-point weightage accounting.';
+      'You are an Expert Krishnamurti Paddhati (KP) Master Astrologer executing a Two-Stage Contextual 2-Year Audit. Stage 1 evaluates Natal Promise (>=50% PASS) AND Active Dasha-Bhukti deliverable capability (>=50% PASS, weighing Bhukti/AD lord highest and factoring incoming Jupiter/Lagna Lord/benefic vs malefic Drishti). Stage 2 evaluates Transit Delivery Weather (65% Slow Grahas Saturn/Jupiter/Rahu/Ketu + 35% Inner Grahas Mars/Mercury/Venus/Sun — excluding Moon), using >=50 Clear, 40-49 Fluctuating, <40 No Guarantee.';
 
     prompt = [
-      `[CONTEXTUAL QUESTIONING (KP SYSTEM) · 2-YEAR STACK FROM ${askedDate} TO ${horizonEndDate}]`,
+      `[CONTEXTUAL QUESTIONING (KP SYSTEM) · TWO-STAGE 2-YEAR AUDIT (${askedDate} TO ${horizonEndDate})]`,
       `Question Date Anchor: ${askedDate} | 2-Year Horizon End: ${horizonEndDate} | Running Today: ${currentDashaLabel}`,
       `KP Lagna: ${kpModel.lagnaInfo.signName} ${kpModel.lagnaInfo.degInSignStr} (StarL:${kpModel.lagnaInfo.starLord} / SubL:${kpModel.lagnaInfo.subLord}) | Janma Rashi: ${evaluation.moonSign} | Janma Star: ${evaluation.janmaStar}`,
       `Ayanamsa: ${kpModel.ayanamsaLabel} | Basis: ${kpModel.hasExactPlacidus ? 'Exact Placidus Cusps' : 'Equal-House Fallback'}`,
       `[KP CONFIDENCE & GUARDRAIL]\n${getKpConfidenceAndMissingRulesBlock(kpModel)}`,
       `[KP CUSPS & 4-STEP ABCD SIGNIFICATORS]\n${formatKpModelBlocks(kpModel)}`,
+      `[DETERMINISTIC ACTIVE MD/AD/PD DRISHTI & JUPITER GOCHARA AUDIT]\n${drishtiAudit.promptBlock}`,
       `[2-YEAR ACTIVE & UPCOMING DASHA-BHUKTI-PRATYANTARDASHA STACK (${askedDate}..${horizonEndDate})]\n${kpChrono.activeAndNearTermPdLines.join('\n') || pdLines.join('\n')}`,
       `[2-YEAR REAL EPHEMERIS TRANSIT STACK (8 GRAHAS · NO MOON)]\n${realSkyTwoYearSummary}`,
       `[OUTPUT INSTRUCTIONS]\n${contextualLaw}`,
@@ -1261,13 +1568,14 @@ export function buildContextualTwoYearContext(params: {
     ].join('\n\n');
   } else {
     systemInstruction =
-      'You are a Master Classical Parashara & Jaimini Vedic Astrologer executing a Contextual 2-Year Yes/No & Weightage Audit. Evaluate strictly from Natal D1/Vargas/SAV/Shadbala/Yogas/Jaimini Karakas, the running MD > AD > PD stack over the exact next 2 years, and the real 8-graha transit stack (Saturn, Jupiter, Rahu, Ketu, Mars, Mercury, Venus, Sun — excluding Moon). Strictly apply >50% = YES and <=50% = NO with honest 100-point weightage accounting.';
+      'You are a Master Classical Parashara & Jaimini Vedic Astrologer executing a Two-Stage Contextual 2-Year Audit. Stage 1 evaluates Natal Promise (>=50% PASS) AND Active Dasha-Bhukti deliverable capability (>=50% PASS, weighing Bhukti/AD lord highest as executor and factoring incoming Drishti from Jupiter, Lagna Lord, benefics vs malefics). Stage 2 evaluates Transit Delivery Weather (65% Slow Grahas Saturn/Jupiter/Rahu/Ketu + 35% Inner Grahas Mars/Mercury/Venus/Sun — excluding Moon), using >=50 Clear, 40-49 Fluctuating, <40 No Guarantee.';
 
     prompt = [
-      `[CONTEXTUAL QUESTIONING (PARASHARA & JAIMINI) · 2-YEAR STACK FROM ${askedDate} TO ${horizonEndDate}]`,
+      `[CONTEXTUAL QUESTIONING (PARASHARA & JAIMINI) · TWO-STAGE 2-YEAR AUDIT (${askedDate} TO ${horizonEndDate})]`,
       `Question Date Anchor: ${askedDate} | 2-Year Horizon End: ${horizonEndDate} | Running Today: ${currentDashaLabel}`,
       `Lagna: ${evaluation.lagnaSign} (L1) | Janma Rashi: ${evaluation.moonSign} (M1) | Janma Star: ${evaluation.janmaStar}`,
-      `[D1 PLACEMENTS]\n${d1Lines.join('\n')}`,
+      `[D1 PLACEMENTS & INCOMING DRISHTI]\n${d1Lines.join('\n')}`,
+      `[DETERMINISTIC ACTIVE MD/AD/PD DRISHTI & JUPITER GOCHARA AUDIT]\n${drishtiAudit.promptBlock}`,
       `[DIVISIONAL CHARTS (D2..D30)]\n${vargaSummaries.join('\n')}`,
       savLine ? `[SARVASHTAKAVARGA (SAV)]\n${savLine}` : '',
       shadbalaRows.length ? `[SHADBALA]\n${shadbalaRows.join(' | ')}` : '',
@@ -1297,10 +1605,26 @@ export function buildContextualTwoYearContext(params: {
     lifetimeEval,
     kpModel,
     realSkyTwoYearSummary,
+    jupiterGochara,
+    drishtiAudit,
     prompt,
     systemInstruction,
     approxTokens: Math.round(prompt.length / 4)
   };
+}
+
+function clampPct(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+export function getTransitDeliveryBand(pct: number): {
+  band: ContextualDeliveryBand;
+  label: string;
+} {
+  if (pct >= 50) return { band: 'CLEAR', label: 'Clear / Visible Results' };
+  if (pct >= 40) return { band: 'FLUCTUATING', label: 'Fluctuating / Moderate' };
+  return { band: 'NO_GUARANTEE', label: 'No Guarantee / Unlikely' };
 }
 
 export function parseContextualSummaryFromMarkdown(
@@ -1309,6 +1633,8 @@ export function parseContextualSummaryFromMarkdown(
     askedDate: string;
     horizonEndDate: string;
     currentDashaLabel: string;
+    drishtiAudit?: ActiveDashaDrishtiAudit;
+    jupiterGochara?: JupiterGocharaEvaluation;
   }
 ): {
   displayMarkdown: string;
@@ -1323,30 +1649,44 @@ export function parseContextualSummaryFromMarkdown(
 
   while ((match = blockRegex.exec(clean)) !== null) {
     const body = (match[1] || '').trim();
-    if (body.includes('"probabilityPct"') || body.includes('"decision"') || body.includes('"factors"')) {
+    if (
+      body.includes('"natalPromisePct"') ||
+      body.includes('"dashaBhuktiPct"') ||
+      body.includes('"probabilityPct"') ||
+      body.includes('"decision"') ||
+      body.includes('"factors"')
+    ) {
       foundBlock = match[0];
       foundJson = body;
     }
   }
 
+  let natalPromisePct: number | null = null;
+  let dashaBhuktiPct: number | null = null;
+  let slowGrahasPct: number | null = null;
+  let innerGrahasPct: number | null = null;
   let parsedPct: number | null = null;
-  let totalWeightageMax = 100;
-  let earnedWeightage: number | null = null;
   let peakTriggerWindow = '';
   let summaryLine = '';
-  let factors: ContextualWeightageFactor[] = [];
+  let rawFactors: ContextualWeightageFactor[] = [];
 
   if (foundJson) {
     try {
       const obj = JSON.parse(foundJson);
+      if (typeof obj.natalPromisePct === 'number' && Number.isFinite(obj.natalPromisePct)) {
+        natalPromisePct = clampPct(obj.natalPromisePct);
+      }
+      if (typeof obj.dashaBhuktiPct === 'number' && Number.isFinite(obj.dashaBhuktiPct)) {
+        dashaBhuktiPct = clampPct(obj.dashaBhuktiPct);
+      }
+      if (typeof obj.slowGrahasPct === 'number' && Number.isFinite(obj.slowGrahasPct)) {
+        slowGrahasPct = clampPct(obj.slowGrahasPct);
+      }
+      if (typeof obj.innerGrahasPct === 'number' && Number.isFinite(obj.innerGrahasPct)) {
+        innerGrahasPct = clampPct(obj.innerGrahasPct);
+      }
       if (typeof obj.probabilityPct === 'number' && Number.isFinite(obj.probabilityPct)) {
-        parsedPct = Math.min(100, Math.max(0, Math.round(obj.probabilityPct)));
-      }
-      if (typeof obj.totalWeightageMax === 'number' && obj.totalWeightageMax > 0) {
-        totalWeightageMax = Math.round(obj.totalWeightageMax);
-      }
-      if (typeof obj.earnedWeightage === 'number' && Number.isFinite(obj.earnedWeightage)) {
-        earnedWeightage = Math.min(totalWeightageMax, Math.max(0, Math.round(obj.earnedWeightage)));
+        parsedPct = clampPct(obj.probabilityPct);
       }
       if (typeof obj.peakTriggerWindow === 'string') {
         peakTriggerWindow = obj.peakTriggerWindow.trim();
@@ -1355,8 +1695,8 @@ export function parseContextualSummaryFromMarkdown(
         summaryLine = obj.summaryLine.trim();
       }
       if (Array.isArray(obj.factors)) {
-        factors = obj.factors.map((f: any) => {
-          const maxW = Math.max(1, Math.round(Number(f.maxWeight) || 25));
+        rawFactors = obj.factors.map((f: any) => {
+          const maxW = Math.max(1, Math.round(Number(f.maxWeight) || 100));
           const earnedW = Math.min(maxW, Math.max(0, Math.round(Number(f.earnedWeight) || 0)));
           const satisfied = typeof f.satisfied === 'boolean' ? f.satisfied : earnedW >= maxW * 0.5;
           return {
@@ -1375,41 +1715,169 @@ export function parseContextualSummaryFromMarkdown(
     } catch {}
   }
 
-  if (factors.length > 0) {
-    const sumMax = factors.reduce((s, f) => s + f.maxWeight, 0);
-    const sumEarned = factors.reduce((s, f) => s + f.earnedWeight, 0);
-    if (sumMax > 0) {
-      totalWeightageMax = sumMax;
-      earnedWeightage = sumEarned;
-      if (parsedPct === null) {
-        parsedPct = Math.round((sumEarned / sumMax) * 100);
-      }
-    }
-  }
+  // Fallback extraction from factors if model emitted factor array without top-level pillar percentages
+  const factorPctByMatch = (rx: RegExp): { pct: number | null; note: string } => {
+    const f = rawFactors.find(item => rx.test(`${item.label} ${item.category}`));
+    if (!f || f.maxWeight <= 0) return { pct: null, note: '' };
+    return { pct: clampPct((f.earnedWeight / f.maxWeight) * 100), note: f.note };
+  };
+
+  const fNatal = factorPctByMatch(/natal|promise|structural/i);
+  const fDasha = factorPctByMatch(/dasha|bhukti|pratyantar|drishti/i);
+  const fSlow = factorPctByMatch(/slow|saturn|jupiter|rahu|ketu/i);
+  const fInner = factorPctByMatch(/inner|main graha|mars|mercury|venus|sun/i);
+
+  if (natalPromisePct === null) natalPromisePct = fNatal.pct;
+  if (dashaBhuktiPct === null) dashaBhuktiPct = fDasha.pct;
+  if (slowGrahasPct === null) slowGrahasPct = fSlow.pct;
+  if (innerGrahasPct === null) innerGrahasPct = fInner.pct;
 
   if (parsedPct === null) {
-    const pctMatch = clean.match(/(\d{1,3})\s*%\s*(?:Possibility|Probability|Chance)/i) || clean.match(/(?:Possibility|Probability)[:\s*]+(\d{1,3})\s*%/i);
+    const pctMatch =
+      clean.match(/(\d{1,3})\s*%\s*(?:Possibility|Probability|Chance)/i) ||
+      clean.match(/(?:Possibility|Probability)[:\s*]+(\d{1,3})\s*%/i);
     if (pctMatch) {
-      parsedPct = Math.min(100, Math.max(0, parseInt(pctMatch[1], 10)));
+      parsedPct = clampPct(parseInt(pctMatch[1], 10));
     }
   }
 
-  const finalPct = parsedPct ?? 0;
-  const finalEarned = earnedWeightage ?? Math.round((finalPct / 100) * totalWeightageMax);
-  const halfMark = totalWeightageMax / 2;
-  const decision: 'YES' | 'NO' = finalPct > 50 ? 'YES' : 'NO';
-  const satisfiedHalfWeightage = finalEarned > halfMark;
-  const weightageStatusLabel =
-    finalEarned > halfMark
-      ? `Above Half Weightage (${finalEarned} / ${totalWeightageMax})`
-      : finalEarned === halfMark
-      ? `At 50% Borderline (${finalEarned} / ${totalWeightageMax})`
-      : `Low Weightage · Below Half (${finalEarned} / ${totalWeightageMax})`;
+  const fallbackBaseline = parsedPct ?? 0;
+  const resolvedNatal = natalPromisePct ?? fallbackBaseline;
+  // Blend model's dasha-bhukti read softly with deterministic lord Drishti score only if model gave no number
+  const resolvedDasha = dashaBhuktiPct ?? meta.drishtiAudit?.weightedLordPct ?? fallbackBaseline;
+  const resolvedSlow = slowGrahasPct ?? fallbackBaseline;
+  const resolvedInner = innerGrahasPct ?? fallbackBaseline;
+
+  // Stage 1: Core Possibility Gate (>= 50 exact = PASS)
+  const natalPassed = resolvedNatal >= 50;
+  const dashaPassed = resolvedDasha >= 50;
+  const gatePassed = natalPassed && dashaPassed;
+  const failedReason = gatePassed
+    ? undefined
+    : !natalPassed && !dashaPassed
+    ? 'Both Natal Promise (<50%) and Active Dasha-Bhukti (<50%) failed the Stage 1 gate.'
+    : !natalPassed
+    ? 'Natal Promise is below 50% — structural blueprint does not clear Stage 1.'
+    : 'Active 2-year Dasha-Bhukti stack is below 50% — timing window does not clear Stage 1.';
+
+  // Stage 2: Transit Delivery Weather (65% Slow + 35% Inner + Jupiter Double-Lock Bonus)
+  const baseTransitPct = clampPct(resolvedSlow * 0.65 + resolvedInner * 0.35);
+  const doubleLockActive = Boolean(meta.drishtiAudit?.doubleLockActive);
+  const doubleLockBonusPts = doubleLockActive ? (meta.drishtiAudit?.doubleLockBonusPts ?? 8) : 0;
+  const transitDeliveryPct = clampPct(baseTransitPct + doubleLockBonusPts);
+  const { band: deliveryBand, label: deliveryLabel } = getTransitDeliveryBand(transitDeliveryPct);
+
+  // Authoritative YES/NO + composite percentage (strictly honoring >= 50 = PASS)
+  const decision: 'YES' | 'NO' = gatePassed && transitDeliveryPct >= 50 ? 'YES' : 'NO';
+  const probabilityPct = gatePassed
+    ? transitDeliveryPct >= 50
+      ? transitDeliveryPct
+      : Math.min(49, transitDeliveryPct)
+    : Math.min(49, clampPct(resolvedNatal * 0.4 + resolvedDasha * 0.6));
+
+  // Build crisp normalized breakdown rows
+  const factors: ContextualWeightageFactor[] = [
+    {
+      label: 'Natal Promise & Structural Strength',
+      category: 'Stage 1 · Gate ≥50%',
+      maxWeight: 100,
+      earnedWeight: resolvedNatal,
+      satisfied: natalPassed,
+      note: fNatal.note || (natalPassed ? 'Clears Stage 1 natal threshold.' : 'Below 50% Stage 1 natal gate.')
+    },
+    {
+      label: 'Active Dasha-Bhukti & Drishti (AD 50% / MD 35% / PD 15%)',
+      category: 'Stage 1 · Gate ≥50%',
+      maxWeight: 100,
+      earnedWeight: resolvedDasha,
+      satisfied: dashaPassed,
+      note:
+        fDasha.note ||
+        meta.drishtiAudit?.summary ||
+        (dashaPassed ? 'Active Dasha-Bhukti clears 50%.' : 'Below 50% Stage 1 timing gate.')
+    },
+    {
+      label: 'Slow Grahas: Saturn, Jupiter, Rahu, Ketu',
+      category: 'Stage 2 · 65% Wt',
+      maxWeight: 100,
+      earnedWeight: resolvedSlow,
+      satisfied: resolvedSlow >= 50,
+      note: fSlow.note || 'Primary slow-moving transit weather.'
+    },
+    {
+      label: 'Main Inner Grahas: Mars, Mercury, Venus, Sun',
+      category: 'Stage 2 · 35% Wt',
+      maxWeight: 100,
+      earnedWeight: resolvedInner,
+      satisfied: resolvedInner >= 50,
+      note: fInner.note || 'Secondary inner-graha trigger support (Moon excluded).'
+    }
+  ];
+
+  if (doubleLockActive && doubleLockBonusPts > 0) {
+    factors.push({
+      label: 'Jupiter Aspect + Strong Gochara Double-Lock',
+      category: 'Stage 2 · Bonus',
+      maxWeight: 8,
+      earnedWeight: doubleLockBonusPts,
+      satisfied: true,
+      note: meta.drishtiAudit?.doubleLockReason || 'Active Jupiter double-lock bonus applied.'
+    });
+  }
+
+  const weightageStatusLabel = gatePassed
+    ? `Gate PASS · ${deliveryLabel} (${transitDeliveryPct}%)`
+    : `Gate FAIL · ${failedReason ? (!natalPassed && !dashaPassed ? 'Natal & Dasha <50%' : !natalPassed ? 'Natal <50%' : 'Dasha <50%') : 'Below 50%'}`;
 
   const extractedVerdict =
     summaryLine ||
     extractFinalVerdict(clean) ||
-    `${decision} (${finalPct}% possibility · Weightage ${finalEarned}/${totalWeightageMax}) over ${meta.askedDate} to ${meta.horizonEndDate}.`;
+    `${decision} (${probabilityPct}% · Stage 1 ${gatePassed ? 'PASS' : 'FAIL'} [Natal ${resolvedNatal}%, Dasha ${resolvedDasha}%] · Transit ${transitDeliveryPct}% ${deliveryLabel}) over ${meta.askedDate} to ${meta.horizonEndDate}.`;
+
+  const stage1: ContextualStage1Summary = {
+    natalPromisePct: resolvedNatal,
+    natalPassed,
+    dashaBhuktiPct: resolvedDasha,
+    dashaPassed,
+    gatePassed,
+    ...(failedReason ? { failedReason } : {}),
+    ...(meta.drishtiAudit
+      ? {
+          activeMdLord: meta.drishtiAudit.activeMdLord,
+          activeAdLord: meta.drishtiAudit.activeAdLord,
+          activePdLord: meta.drishtiAudit.activePdLord,
+          mdStrengthPct: meta.drishtiAudit.mdStrengthPct,
+          adStrengthPct: meta.drishtiAudit.adStrengthPct,
+          pdStrengthPct: meta.drishtiAudit.pdStrengthPct,
+          weightedLordPct: meta.drishtiAudit.weightedLordPct,
+          mdDrishtiSummary: meta.drishtiAudit.mdDrishtiSummary,
+          adDrishtiSummary: meta.drishtiAudit.adDrishtiSummary,
+          pdDrishtiSummary: meta.drishtiAudit.pdDrishtiSummary,
+          drishtiAuditSummary: meta.drishtiAudit.summary,
+          aspectedByJupiterOnActive: meta.drishtiAudit.aspectedByJupiterOnActive,
+          aspectedByLagnaLordOnActive: meta.drishtiAudit.aspectedByLagnaLordOnActive
+        }
+      : {})
+  };
+
+  const stage2: ContextualStage2Summary = {
+    slowGrahasPct: resolvedSlow,
+    innerGrahasPct: resolvedInner,
+    baseTransitPct,
+    doubleLockActive,
+    doubleLockBonusPts,
+    ...(meta.drishtiAudit?.doubleLockReason ? { doubleLockReason: meta.drishtiAudit.doubleLockReason } : {}),
+    transitDeliveryPct,
+    deliveryBand,
+    deliveryLabel,
+    ...(meta.jupiterGochara
+      ? {
+          jupiterGocharaScorePct: meta.jupiterGochara.scorePct,
+          jupiterGocharaStrong: meta.jupiterGochara.isStrong,
+          jupiterGocharaSummary: meta.jupiterGochara.summary
+        }
+      : {})
+  };
 
   return {
     displayMarkdown: clean,
@@ -1419,14 +1887,17 @@ export function parseContextualSummaryFromMarkdown(
       horizonEndDate: meta.horizonEndDate,
       currentDashaLabel: meta.currentDashaLabel,
       decision,
-      probabilityPct: finalPct,
-      totalWeightageMax,
-      earnedWeightage: finalEarned,
-      satisfiedHalfWeightage,
+      probabilityPct,
+      totalWeightageMax: 100,
+      earnedWeightage: probabilityPct,
+      satisfiedHalfWeightage: decision === 'YES',
       weightageStatusLabel,
       ...(peakTriggerWindow ? { peakTriggerWindow } : {}),
       ...(summaryLine ? { summaryLine } : {}),
-      factors
+      factors,
+      modelVersion: 'v2_two_stage',
+      stage1,
+      stage2
     }
   };
 }
@@ -1456,7 +1927,9 @@ export async function runContextualQuestionAnalysis(params: {
   const parsed = parseContextualSummaryFromMarkdown(res.answerMarkdown, {
     askedDate: params.context.askedDate,
     horizonEndDate: params.context.horizonEndDate,
-    currentDashaLabel: params.context.currentDashaLabel
+    currentDashaLabel: params.context.currentDashaLabel,
+    drishtiAudit: params.context.drishtiAudit,
+    jupiterGochara: params.context.jupiterGochara
   });
 
   return {
@@ -1618,10 +2091,26 @@ export function buildVerdictChatPrompt(params: {
     const factorLines = (cs.factors || []).map(
       f => `- ${f.label} (${f.category}): ${f.earnedWeight}/${f.maxWeight} [${f.satisfied ? 'MET' : 'BELOW HALF'}] — ${f.note}`
     );
+    const stage1Lines = cs.stage1
+      ? [
+          `Stage 1 Core Gate: ${cs.stage1.gatePassed ? 'PASS' : 'FAIL'} (Natal ${cs.stage1.natalPromisePct}% ${cs.stage1.natalPassed ? 'PASS' : 'FAIL'} | Active Dasha-Bhukti ${cs.stage1.dashaBhuktiPct}% ${cs.stage1.dashaPassed ? 'PASS' : 'FAIL'})`,
+          cs.stage1.drishtiAuditSummary ? `Active Drishti Audit: ${cs.stage1.drishtiAuditSummary}` : '',
+          cs.stage1.failedReason ? `Stage 1 Failed Reason: ${cs.stage1.failedReason}` : ''
+        ].filter(Boolean)
+      : [];
+    const stage2Lines = cs.stage2
+      ? [
+          `Stage 2 Transit Delivery: ${cs.stage2.transitDeliveryPct}% [${cs.stage2.deliveryLabel}] (Slow 65%: ${cs.stage2.slowGrahasPct}%, Inner 35%: ${cs.stage2.innerGrahasPct}%, Base: ${cs.stage2.baseTransitPct}%, Double-Lock Bonus: +${cs.stage2.doubleLockBonusPts})`,
+          cs.stage2.jupiterGocharaSummary ? `Jupiter Gochara: ${cs.stage2.jupiterGocharaSummary}` : '',
+          cs.stage2.doubleLockReason ? `Double-Lock Status: ${cs.stage2.doubleLockReason}` : ''
+        ].filter(Boolean)
+      : [];
     verdictAnchorBlock = [
-      `[RELEASED 2-YEAR CONTEXTUAL VERDICT]`,
-      `Decision: ${cs.decision} | Probability: ${cs.probabilityPct}% | Weightage: ${cs.earnedWeightage}/${cs.totalWeightageMax} (${cs.weightageStatusLabel})`,
+      `[RELEASED 2-YEAR CONTEXTUAL VERDICT${cs.modelVersion === 'v2_two_stage' ? ' · TWO-STAGE v2' : ' · LEGACY v1'}]`,
+      `Decision: ${cs.decision} | Probability: ${cs.probabilityPct}% | Status: ${cs.weightageStatusLabel}`,
       `Horizon: ${cs.askedDate} to ${cs.horizonEndDate} | Active Dasha-Bhukti: ${cs.currentDashaLabel}${cs.peakTriggerWindow ? ` | Peak Window: ${cs.peakTriggerWindow}` : ''}`,
+      ...stage1Lines,
+      ...stage2Lines,
       cs.summaryLine ? `Bottom Line: ${cs.summaryLine}` : '',
       factorLines.length ? `Pillars:\n${factorLines.join('\n')}` : '',
       slotData.contextualSkySummary ? `\n[2-YEAR 8-GRAHA TRANSIT STACK (NO MOON)]\n${condenseText(slotData.contextualSkySummary, 4500)}` : ''
@@ -1662,11 +2151,11 @@ export function buildVerdictChatPrompt(params: {
           .join('\n\n---\n\n');
 
   const systemInstruction = [
-    `You are a seasoned, perceptive ${systemLabel} astrologer continuing a live interactive consultation after releasing a verdict on the user's ${isContextual ? '2-year Contextual (Yes/No + Weightage, 8 Grahas without Moon)' : 'General Lifetime (Natal Promise & Delivery Capability)'} question.`,
+    `You are a seasoned, perceptive ${systemLabel} astrologer continuing a live interactive consultation after releasing a verdict on the user's ${isContextual ? '2-year Contextual (Two-Stage Gate + Transit Weather, 8 Grahas without Moon)' : 'General Lifetime (Natal Promise & Delivery Capability)'} question.`,
     `Tone & Style: Respond conversationally and thoughtfully — think aloud naturally about how the user's new background information, clarifying question, or "what-if" scenario interacts with the chart, Dasha-Bhukti, and released verdict. Stay grounded in actual astrological mechanics; never invent placements or flatter the user.`,
     `Continuity & Verdict Integrity: Remember everything said earlier in this continuing chat thread. Explicitly tell the user whether the original verdict **STAYS** (holds firm), is **REFINED** (timing/nuance/strategy adjusts), or **SHIFTS** (materially changes based on new real-world facts or a different what-if path).`,
     isContextual
-      ? `For this Contextual 2-Year question, keep the >50% = YES / <=50% = NO rule intact. If a what-if path or new fact genuinely alters the 100-point weightage, state the honest updated % clearly (still keeping Moon excluded).`
+      ? `For this Contextual 2-Year question, strictly apply the Two-Stage rule: Stage 1 requires Natal Promise >=50% AND Active Dasha-Bhukti >=50% (50 exact = PASS; Bhukti/AD lord weighed highest as executor, including incoming Drishti from Jupiter, Lagna Lord, functional benefics vs malefics). Stage 2 Transit Delivery (65% Slow Grahas + 35% Inner Grahas, NO Moon, +8 bonus if Jupiter aspects active MD/AD lord AND Jupiter Gochara is strong): >=50% Clear / Visible Results, 40-49% Fluctuating / Moderate, <40% No Guarantee / Unlikely.`
       : `For this General Lifetime question, keep clear distinction between Natal Promise (Stage 1) and Real-Sky Delivery (Stage 2). If the user supplies real-world facts or tests a what-if action, evaluate which candidate window or outcome path becomes more or less likely.`,
     `At the very end of your reply, append ONE tiny fenced JSON status tag so the UI can mark your reply cleanly:`,
     '```json',

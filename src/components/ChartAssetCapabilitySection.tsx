@@ -13,6 +13,7 @@ import {
   HardDrive,
   Landmark,
   Loader2,
+  Lock,
   MessageSquarePlus,
   Send,
   Sparkles,
@@ -50,6 +51,8 @@ interface ChartAssetCapabilitySectionProps {
   reports: AssetReportsBySlot;
   isLoadingSavedReports?: boolean;
   defaultProvider?: AssetProviderId;
+  runEnabled?: boolean;
+  onConsumeRunGate?: () => Promise<void> | void;
   onReportGenerated: (slotId: AssetStorageSlotId, result: StoredAssetCapabilityReport) => void;
   onFollowUpGenerated?: (slotId: AssetStorageSlotId, turn: AssetFollowUpTurn) => void;
   onReportDeleted?: (slotId: AssetStorageSlotId) => Promise<void> | void;
@@ -66,6 +69,8 @@ export const ChartAssetCapabilitySection: React.FC<ChartAssetCapabilitySectionPr
   reports,
   isLoadingSavedReports = false,
   defaultProvider = 'gemini_pro',
+  runEnabled = false,
+  onConsumeRunGate,
   onReportGenerated,
   onFollowUpGenerated,
   onReportDeleted
@@ -139,7 +144,7 @@ export const ChartAssetCapabilitySection: React.FC<ChartAssetCapabilitySectionPr
 
   const handleRun = async (providerId: AssetProviderId) => {
     const slotId = resolveAssetStorageSlot(activeSystem, providerId);
-    if (runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports) return;
+    if (!runEnabled || runningSlot !== null || runningFollowUpSlot !== null || isLoadingSavedReports) return;
     setSelectedProvider(providerId);
     setRunningSlot(slotId);
     const controller = new AbortController();
@@ -163,6 +168,10 @@ export const ChartAssetCapabilitySection: React.FC<ChartAssetCapabilitySectionPr
           });
         }
       }
+
+      if (controller.signal.aborted) return;
+      // Consume one-shot gate immediately before sending paid generation request
+      void onConsumeRunGate?.();
 
       const result = await runAssetCapabilityAnalysis({
         providerId,
@@ -363,22 +372,31 @@ export const ChartAssetCapabilitySection: React.FC<ChartAssetCapabilitySectionPr
                 ) : (
                   <button
                     type="button"
-                    disabled={runningSlot !== null || isLoadingSavedReports}
+                    disabled={!runEnabled || runningSlot !== null || isLoadingSavedReports}
                     onClick={() => handleRun('gemini_pro')}
+                    title={
+                      !runEnabled
+                        ? 'Generation disabled for cost control — enable Asset in Natal v1 Studio to allow 1 run'
+                        : 'Runs once and automatically returns to disabled mode'
+                    }
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                      runningSlot !== null || isLoadingSavedReports
-                        ? 'glass-control text-slate-400 cursor-not-allowed'
+                      !runEnabled || runningSlot !== null || isLoadingSavedReports
+                        ? 'glass-control text-slate-400 dark:text-slate-500 cursor-not-allowed'
                         : 'glass-btn-primary text-slate-950 cursor-pointer'
                     }`}
                   >
                     {runningSlot === resolveAssetStorageSlot(activeSystem, 'gemini_pro') ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : !runEnabled ? (
+                      <Lock className="w-3.5 h-3.5" />
                     ) : (
                       <Sparkles className="w-3.5 h-3.5" />
                     )}
                     <span>
                       {runningSlot === resolveAssetStorageSlot(activeSystem, 'gemini_pro')
                         ? 'Analyzing...'
+                        : !runEnabled
+                        ? 'Gemini Locked'
                         : 'Gemini Generate'}
                     </span>
                   </button>
@@ -401,22 +419,31 @@ export const ChartAssetCapabilitySection: React.FC<ChartAssetCapabilitySectionPr
                 ) : (
                   <button
                     type="button"
-                    disabled={runningSlot !== null || isLoadingSavedReports}
+                    disabled={!runEnabled || runningSlot !== null || isLoadingSavedReports}
                     onClick={() => handleRun('claude_fable')}
+                    title={
+                      !runEnabled
+                        ? 'Generation disabled for cost control — enable Asset in Natal v1 Studio to allow 1 run'
+                        : 'Runs once and automatically returns to disabled mode'
+                    }
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 ${
-                      runningSlot !== null || isLoadingSavedReports
-                        ? 'glass-control text-slate-400 cursor-not-allowed'
+                      !runEnabled || runningSlot !== null || isLoadingSavedReports
+                        ? 'glass-control text-slate-400 dark:text-slate-500 cursor-not-allowed'
                         : 'bg-purple-600 hover:bg-purple-500 text-white cursor-pointer shadow'
                     }`}
                   >
                     {runningSlot === resolveAssetStorageSlot(activeSystem, 'claude_fable') ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : !runEnabled ? (
+                      <Lock className="w-3.5 h-3.5" />
                     ) : (
                       <Landmark className="w-3.5 h-3.5" />
                     )}
                     <span>
                       {runningSlot === resolveAssetStorageSlot(activeSystem, 'claude_fable')
                         ? 'Analyzing...'
+                        : !runEnabled
+                        ? 'Fable Locked'
                         : 'Fable Generate'}
                     </span>
                   </button>
@@ -658,7 +685,11 @@ export const ChartAssetCapabilitySection: React.FC<ChartAssetCapabilitySectionPr
                     <span className="font-mono text-emerald-700 dark:text-emerald-300">{personId}</span>.
                   </div>
                   <p className="text-[11px] max-w-xl mx-auto leading-relaxed">
-                    Optionally enter current assets or loans above, then click <strong>Gemini Generate</strong> or <strong>Fable Generate</strong> to assess Expand vs. Maintain vs. Shrink capability.
+                    {runEnabled ? (
+                      <>Optionally enter current assets or loans above, then click <strong>Gemini Generate</strong> or <strong>Fable Generate</strong> to run once (auto-locks after running).</>
+                    ) : (
+                      <>Asset generation is currently <strong>locked</strong>. Enable <strong>Asset</strong> for this profile in <strong>Natal v1 Studio</strong> to allow one generation run.</>
+                    )}
                   </p>
                 </div>
               )}

@@ -1,15 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Briefcase,
   Check,
   Compass,
   Copy,
   Download,
   Edit3,
   FileText,
+  Heart,
+  Landmark,
+  Lock,
   ShieldCheck,
   Tag,
   Trash2,
   SlidersHorizontal,
+  Unlock,
   X
 } from 'lucide-react';
 import { OFFLINE_CITIES_DB } from '../natal_v1/citiesTzData';
@@ -21,7 +26,20 @@ import type {
   ResolvedPlaceLocation
 } from '../natal_v1/types';
 import { D1VerificationPanel, SouthIndianChartCard } from './NatalV1SouthIndianGrid';
-import { saveSymbolicLabel } from '../natal_v1/symbolicLabelsClient';
+import {
+  fetchSymbolicLabels,
+  getCachedSymbolicLabels,
+  saveSymbolicLabel
+} from '../natal_v1/symbolicLabelsClient';
+import {
+  fetchSectionRunGates,
+  type GatedSectionKey,
+  getRunGateForPerson,
+  RUN_GATES_UPDATED_EVENT,
+  type SectionRunGateState,
+  setAllSectionRunGates,
+  setSectionRunGate
+} from '../natal_v1/sectionRunGatesClient';
 import { deletePersonProfile } from '../data/apiService';
 
 type OutputTab = 'd1_verify' | 'all_south' | 'dump' | 'shadbala' | 'ashtakavarga' | 'yogas_dasha';
@@ -66,6 +84,10 @@ export default function NatalV1Studio() {
   const [confirmDeleteCode, setConfirmDeleteCode] = useState<string | null>(null);
   const [deletingCode, setDeletingCode] = useState<string | null>(null);
   const [registryErrorMsg, setRegistryErrorMsg] = useState<string | null>(null);
+  const [symbolicLabels, setSymbolicLabels] = useState<Record<string, string>>(() => getCachedSymbolicLabels());
+  const [runGates, setRunGates] = useState<Record<string, SectionRunGateState>>({});
+  const [updatingGateKey, setUpdatingGateKey] = useState<string | null>(null);
+  const [lockingAll, setLockingAll] = useState<boolean>(false);
 
   const loadSavedProfiles = async () => {
     try {
@@ -78,8 +100,16 @@ export default function NatalV1Studio() {
     } catch {}
   };
 
+  const loadRunGates = async () => {
+    const gates = await fetchSectionRunGates();
+    setRunGates(gates);
+  };
+
   useEffect(() => {
     loadSavedProfiles();
+    loadRunGates();
+    fetchSymbolicLabels().then(labels => setSymbolicLabels(labels));
+
     const onPersonsUpdated = (e: Event) => {
       const deletedId = (e as CustomEvent<{ deletedPersonId?: string }> | undefined)?.detail?.deletedPersonId;
       if (deletedId) {
@@ -89,12 +119,137 @@ export default function NatalV1Studio() {
         );
       }
       loadSavedProfiles();
+      loadRunGates();
     };
+    const onGatesUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, SectionRunGateState>>)?.detail;
+      if (detail && typeof detail === 'object') {
+        setRunGates(detail);
+      } else {
+        loadRunGates();
+      }
+    };
+    const onLabelsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, string>>)?.detail;
+      if (detail && typeof detail === 'object') {
+        setSymbolicLabels(detail);
+      }
+    };
+
     window.addEventListener('astro-persons-updated', onPersonsUpdated);
+    window.addEventListener(RUN_GATES_UPDATED_EVENT, onGatesUpdated);
+    window.addEventListener('astro-labels-updated', onLabelsUpdated);
     return () => {
       window.removeEventListener('astro-persons-updated', onPersonsUpdated);
+      window.removeEventListener(RUN_GATES_UPDATED_EVENT, onGatesUpdated);
+      window.removeEventListener('astro-labels-updated', onLabelsUpdated);
     };
   }, []);
+
+  const handleToggleRunGate = async (profileCode: string, section: GatedSectionKey) => {
+    const busyKey = `${profileCode}:${section}`;
+    if (updatingGateKey === busyKey) return;
+    setUpdatingGateKey(busyKey);
+    try {
+      const current = getRunGateForPerson(runGates, profileCode);
+      const updated = await setSectionRunGate(profileCode, section, !current[section]);
+      setRunGates(updated);
+    } finally {
+      setUpdatingGateKey(null);
+    }
+  };
+
+  const hasAnyEnabledGate = Object.values(runGates).some(g => g.love || g.career || g.asset);
+
+  const handleLockAllGates = async () => {
+    if (lockingAll) return;
+    setLockingAll(true);
+    try {
+      const ids = Array.from(
+        new Set(['001ME', ...savedProfiles.map(p => p.profileCode), ...Object.keys(runGates)])
+      );
+      let latest = runGates;
+      for (const id of ids) {
+        const g = getRunGateForPerson(latest, id);
+        if (g.love || g.career || g.asset) {
+          latest = await setAllSectionRunGates(id, false);
+        }
+      }
+      setRunGates(latest);
+    } finally {
+      setLockingAll(false);
+    }
+  };
+
+  const renderGateControls = (profileCode: string, compact = false) => {
+    const gate = getRunGateForPerson(runGates, profileCode);
+    const items: {
+      key: GatedSectionKey;
+      label: string;
+      icon: React.ReactNode;
+      activeClass: string;
+    }[] = [
+      {
+        key: 'love',
+        label: 'Love',
+        icon: <Heart className="w-3 h-3 shrink-0" />,
+        activeClass: 'bg-rose-600 text-white border-rose-500 shadow-sm'
+      },
+      {
+        key: 'career',
+        label: 'Career',
+        icon: <Briefcase className="w-3 h-3 shrink-0" />,
+        activeClass: 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+      },
+      {
+        key: 'asset',
+        label: 'Asset',
+        icon: <Landmark className="w-3 h-3 shrink-0" />,
+        activeClass: 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+      }
+    ];
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {items.map(item => {
+          const isEnabled = gate[item.key];
+          const isBusy = updatingGateKey === `${profileCode}:${item.key}`;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              disabled={isBusy}
+              onClick={() => void handleToggleRunGate(profileCode, item.key)}
+              title={
+                isEnabled
+                  ? `${item.label} generation enabled for 1 run on ${profileCode} (auto-disables after running). Click to lock now.`
+                  : `${item.label} generation disabled on ${profileCode}. Click to enable 1 run.`
+              }
+              aria-pressed={isEnabled}
+              className={`inline-flex items-center gap-1 rounded-lg border transition cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                compact ? 'px-2 py-1 text-[10px] font-semibold' : 'px-2.5 py-1 text-[11px] font-semibold'
+              } ${
+                isEnabled
+                  ? item.activeClass
+                  : 'glass-control border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {isEnabled ? (
+                <Unlock className="w-2.5 h-2.5 shrink-0" />
+              ) : (
+                <Lock className="w-2.5 h-2.5 shrink-0 opacity-75" />
+              )}
+              {item.icon}
+              <span>{item.label}</span>
+              <span className={isEnabled ? 'opacity-95 font-bold' : 'opacity-70'}>
+                {isEnabled ? '1 Run' : 'Off'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
 
   const handleCopy = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -444,24 +599,64 @@ export default function NatalV1Studio() {
 
           {/* Saved Private Links Registry */}
           <div className="glass-panel rounded-2xl overflow-hidden">
-            <div className="glass-header-slab px-5 py-3.5 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Saved Local Links</h3>
-              <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">{savedProfiles.length} stored</span>
+            <div className="glass-header-slab px-5 py-3.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Saved Local Links &amp; Run Gates</h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {hasAnyEnabledGate && (
+                  <button
+                    type="button"
+                    disabled={lockingAll}
+                    onClick={() => void handleLockAllGates()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md glass-control text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-500/15 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    title="Disable all enabled Love, Career, and Asset run gates"
+                  >
+                    <Lock className="w-2.5 h-2.5" />
+                    <span>{lockingAll ? 'Locking...' : 'Lock All'}</span>
+                  </button>
+                )}
+                <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">{savedProfiles.length} stored</span>
+              </div>
             </div>
 
-            <div className="p-5">
+            <div className="p-5 space-y-3">
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300 flex items-start gap-2">
+                <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  Love, Career &amp; Asset generate buttons stay <strong>Off</strong> by default. Turn a switch on to allow <strong>1 run</strong> — it auto-locks after running.
+                </span>
+              </div>
               {registryErrorMsg && (
-                <div className="mb-3 p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-200">
+                <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-200">
                   {registryErrorMsg}
                 </div>
               )}
-              {savedProfiles.length === 0 ? (
-                <p className="text-xs text-slate-600 dark:text-slate-400 py-2">
-                  No Natal v1 profiles generated yet. Submit birth details above to store an LLM-ready file.
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-300/50 dark:divide-white/10 max-h-80 overflow-y-auto">
-                  {savedProfiles.map(rec => {
+
+              <div className="divide-y divide-slate-300/50 dark:divide-white/10 max-h-[420px] overflow-y-auto pr-0.5">
+                {!savedProfiles.some(p => p.profileCode === '001ME') && (
+                  <div className="py-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap text-xs font-semibold text-slate-900 dark:text-white font-mono">
+                          <span className="text-amber-700 dark:text-amber-400">001ME</span>
+                          <span className="font-sans px-1.5 py-0.5 rounded glass-control text-[11px] text-amber-800 dark:text-amber-200">
+                            {symbolicLabels['001ME'] || 'ME'}
+                          </span>
+                          <span className="font-sans text-[10px] text-slate-500 dark:text-slate-400">Baseline</span>
+                        </div>
+                      </div>
+                    </div>
+                    {renderGateControls('001ME', true)}
+                  </div>
+                )}
+
+                {savedProfiles.length === 0 ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-400 py-3">
+                    No Natal v1 profiles generated yet. Submit birth details above to store an LLM-ready file.
+                  </p>
+                ) : (
+                  savedProfiles.map(rec => {
                     const hasCustomLabel = Boolean(rec.referenceLabel && rec.referenceLabel !== rec.profileCode);
                     const isEditingThis = editingLabelCode === rec.profileCode;
                     const isConfirmingDeleteThis = confirmDeleteCode === rec.profileCode;
@@ -584,11 +779,12 @@ export default function NatalV1Studio() {
                             </button>
                           </div>
                         )}
+                        {renderGateControls(rec.profileCode, true)}
                       </div>
                     );
-                  })}
-                </div>
-              )}
+                  })
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -675,6 +871,12 @@ export default function NatalV1Studio() {
                       Dasha: {result.chart.dashaBalance.startingMdLord} ({result.chart.dashaBalance.balanceYears}y {result.chart.dashaBalance.balanceMonths}m {result.chart.dashaBalance.balanceDays}d)
                     </div>
                   )}
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      One-Shot Generate:
+                    </span>
+                    {renderGateControls(result.profileCode, false)}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

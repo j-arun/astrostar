@@ -3,12 +3,15 @@ import { runNatalV1LocalCpuPipeline } from './natalV1Pipeline';
 import {
   deleteNatalV1Record,
   listNatalV1PrivateLinks,
+  readAllSectionRunGates,
   readAllSymbolicLabels,
   readNatalV1DumpFile,
   readPrivateLinkRegistry,
   sanitizeProfileCode,
   saveNatalV1Artifacts,
-  setSymbolicLabel
+  setSectionRunGate,
+  setSymbolicLabel,
+  type GatedSectionKey
 } from './storageStore';
 import { NatalV1PrivateLinkRecord } from './types';
 
@@ -245,6 +248,57 @@ export async function handleNatalV1Request(
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(JSON.stringify({ success: true, labels }));
+    return;
+  }
+
+  // 3c-ii. GET /api/natal/v1/run-gates (Per-profile one-shot cost-control gates; default disabled)
+  if (pathname === '/api/natal/v1/run-gates' && req.method === 'GET') {
+    const gates = readAllSectionRunGates(ctx.rootDir);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ success: true, gates }));
+    return;
+  }
+
+  // 3c-iii. PATCH / POST /api/natal/v1/run-gates/:id (Toggle or consume love/career/asset gate)
+  if (
+    pathname.startsWith('/api/natal/v1/run-gates/') &&
+    (req.method === 'PATCH' || req.method === 'POST')
+  ) {
+    try {
+      const rawCode = pathname.slice('/api/natal/v1/run-gates/'.length);
+      const bodyRaw = await ctx.readRequestBody(req);
+      const payload = bodyRaw && bodyRaw.trim() ? JSON.parse(bodyRaw) : {};
+      const patch: Partial<Record<GatedSectionKey, boolean>> = {};
+      const validSections: GatedSectionKey[] = ['love', 'career', 'asset'];
+
+      if (payload.section !== undefined) {
+        const sec = String(payload.section) as GatedSectionKey;
+        if (!validSections.includes(sec)) {
+          throw new Error(`Invalid section "${payload.section}". Expected love, career, or asset.`);
+        }
+        patch[sec] = payload.enabled === true;
+      } else {
+        for (const key of validSections) {
+          if (typeof payload[key] === 'boolean') {
+            patch[key] = payload[key];
+          }
+        }
+      }
+
+      if (Object.keys(patch).length === 0) {
+        throw new Error('Provide { section, enabled } or boolean fields { love, career, asset }.');
+      }
+
+      const updated = setSectionRunGate(ctx.rootDir, rawCode, patch);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ success: true, ...updated }));
+    } catch (err: any) {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to update run gate.' }));
+    }
     return;
   }
 

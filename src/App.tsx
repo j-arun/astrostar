@@ -60,6 +60,13 @@ import {
   getCachedSymbolicLabels,
   saveSymbolicLabel
 } from './natal_v1/symbolicLabelsClient';
+import {
+  consumeSectionRunGate,
+  fetchSectionRunGates,
+  getRunGateForPerson,
+  RUN_GATES_UPDATED_EVENT,
+  type SectionRunGateState
+} from './natal_v1/sectionRunGatesClient';
 // === [ADDON: NATAL_V1_END] ===
 import { downloadChartReportPdf } from './services/chartPdfExport';
 import { ChartLifeHistorySection } from './components/ChartLifeHistorySection';
@@ -344,6 +351,7 @@ export default function App() {
 
   // === [ADDON: NATAL_V1_START] ===
   const [symbolicLabels, setSymbolicLabels] = useState<Record<string, string>>(() => getCachedSymbolicLabels());
+  const [runGates, setRunGates] = useState<Record<string, SectionRunGateState>>({});
   const [isEditingHeaderLabel, setIsEditingHeaderLabel] = useState<boolean>(false);
   const [headerLabelDraft, setHeaderLabelDraft] = useState<string>('');
 
@@ -364,6 +372,7 @@ export default function App() {
       }
     });
     fetchSymbolicLabels().then(labels => setSymbolicLabels(labels));
+    fetchSectionRunGates().then(gates => setRunGates(gates));
   };
 
   useEffect(() => {
@@ -376,11 +385,21 @@ export default function App() {
         fetchSymbolicLabels().then(labels => setSymbolicLabels(labels));
       }
     };
+    const onGatesUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, SectionRunGateState>>)?.detail;
+      if (detail && typeof detail === 'object') {
+        setRunGates(detail);
+      } else {
+        fetchSectionRunGates().then(gates => setRunGates(gates));
+      }
+    };
     window.addEventListener('astro-persons-updated', refreshPersonsList);
     window.addEventListener('astro-labels-updated', onLabelsUpdated);
+    window.addEventListener(RUN_GATES_UPDATED_EVENT, onGatesUpdated);
     return () => {
       window.removeEventListener('astro-persons-updated', refreshPersonsList);
       window.removeEventListener('astro-labels-updated', onLabelsUpdated);
+      window.removeEventListener(RUN_GATES_UPDATED_EVENT, onGatesUpdated);
     };
   }, []);
 
@@ -468,6 +487,7 @@ export default function App() {
   }, [activePersonId]);
 
   const activeSymbolicLabel = symbolicLabels[activePersonId] || '';
+  const activeRunGate = getRunGateForPerson(runGates, activePersonId);
   const handleSaveHeaderLabel = async () => {
     const updated = await saveSymbolicLabel(activePersonId, headerLabelDraft);
     setSymbolicLabels(updated);
@@ -917,7 +937,9 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setExpandRomanceCompatibility(true);
-                      setRomanceRunTriggerCounter(c => c + 1);
+                      if (activeRunGate.love) {
+                        setRomanceRunTriggerCounter(c => c + 1);
+                      }
                       setTimeout(() => {
                         document
                           .getElementById('romance-compatibility-section')
@@ -925,7 +947,11 @@ export default function App() {
                       }, 80);
                     }}
                     className="w-9 h-9 rounded-xl flex items-center justify-center bg-rose-600 hover:bg-rose-500 text-white shadow border-t border-rose-300/40 transition cursor-pointer shrink-0"
-                    title="Run Romance Compatibility & Partner Profile"
+                    title={
+                      activeRunGate.love
+                        ? 'Run Romance Compatibility & Partner Profile (1 run enabled)'
+                        : 'Jump to Romance Compatibility (generation locked — enable in Natal v1 Studio)'
+                    }
                     aria-label="Romance Compatibility"
                   >
                     <Heart className="w-4 h-4" />
@@ -936,7 +962,9 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setExpandCareerIntelligence(true);
-                      setCareerRunTriggerCounter(c => c + 1);
+                      if (activeRunGate.career) {
+                        setCareerRunTriggerCounter(c => c + 1);
+                      }
                       setTimeout(() => {
                         document
                           .getElementById('career-intelligence-section')
@@ -944,7 +972,11 @@ export default function App() {
                       }, 80);
                     }}
                     className="w-9 h-9 rounded-xl flex items-center justify-center bg-indigo-600 hover:bg-indigo-500 text-white shadow border-t border-indigo-300/40 transition cursor-pointer shrink-0"
-                    title="Run Career, Earning Peak & Network Intelligence"
+                    title={
+                      activeRunGate.career
+                        ? 'Run Career, Earning Peak & Network Intelligence (1 run enabled)'
+                        : 'Jump to Career Intelligence (generation locked — enable in Natal v1 Studio)'
+                    }
                     aria-label="Career Intelligence"
                   >
                     <Briefcase className="w-4 h-4" />
@@ -1476,6 +1508,11 @@ export default function App() {
           isLoadingSavedReports={loadingRomancePersonId === activePersonId}
           defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
           runTriggerCounter={romanceRunTriggerCounter}
+          runEnabled={activeRunGate.love}
+          onConsumeRunGate={async () => {
+            const updated = await consumeSectionRunGate(activePersonId, 'love');
+            setRunGates(updated);
+          }}
           onReportGenerated={(slotId, result) => {
             setRomanceReportsByPerson(prev => ({
               ...prev,
@@ -1551,6 +1588,11 @@ export default function App() {
           isLoadingSavedReports={loadingCareerPersonId === activePersonId}
           defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
           runTriggerCounter={careerRunTriggerCounter}
+          runEnabled={activeRunGate.career}
+          onConsumeRunGate={async () => {
+            const updated = await consumeSectionRunGate(activePersonId, 'career');
+            setRunGates(updated);
+          }}
           onReportGenerated={(providerId, result) => {
             setCareerReportsByPerson(prev => ({
               ...prev,
@@ -1625,6 +1667,11 @@ export default function App() {
           reports={activeAssetReports}
           isLoadingSavedReports={loadingAssetPersonId === activePersonId}
           defaultProvider={incomingPredictionProvider === 'claude_fable' ? 'claude_fable' : 'gemini_pro'}
+          runEnabled={activeRunGate.asset}
+          onConsumeRunGate={async () => {
+            const updated = await consumeSectionRunGate(activePersonId, 'asset');
+            setRunGates(updated);
+          }}
           onReportGenerated={(slotId, result) => {
             setAssetReportsByPerson(prev => ({
               ...prev,

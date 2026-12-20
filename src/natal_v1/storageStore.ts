@@ -20,6 +20,10 @@ function getLabelsPath(rootDir: string): string {
   return path.resolve(rootDir, 'data', 'natal_v1_labels.json');
 }
 
+function getRunGatesPath(rootDir: string): string {
+  return path.resolve(rootDir, 'data', 'natal_v1_run_gates.json');
+}
+
 function ensureStorageDirs(rootDir: string): void {
   const dumpsDir = getDumpsDir(rootDir);
   if (!fs.existsSync(dumpsDir)) {
@@ -132,6 +136,13 @@ export function deleteNatalV1Record(rootDir: string, profileCode: string): boole
     deletedAnything = true;
   }
 
+  const gates = readAllSectionRunGates(rootDir);
+  if (gates[code]) {
+    delete gates[code];
+    writeRunGatesFile(rootDir, gates);
+    deletedAnything = true;
+  }
+
   cleanupPersonReportArtifacts(rootDir, code);
   return deletedAnything;
 }
@@ -211,3 +222,73 @@ export function setSymbolicLabel(
   };
 }
 
+export type GatedSectionKey = 'love' | 'career' | 'asset';
+
+export interface SectionRunGateState {
+  love: boolean;
+  career: boolean;
+  asset: boolean;
+  updatedAt?: string;
+}
+
+export function createDefaultRunGateState(): SectionRunGateState {
+  return {
+    love: false,
+    career: false,
+    asset: false
+  };
+}
+
+function writeRunGatesFile(rootDir: string, gates: Record<string, SectionRunGateState>): void {
+  ensureStorageDirs(rootDir);
+  fs.writeFileSync(getRunGatesPath(rootDir), JSON.stringify(gates, null, 2), 'utf-8');
+}
+
+export function readAllSectionRunGates(rootDir: string): Record<string, SectionRunGateState> {
+  const gatesPath = getRunGatesPath(rootDir);
+  if (!fs.existsSync(gatesPath)) return {};
+  try {
+    const raw = fs.readFileSync(gatesPath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const normalized: Record<string, SectionRunGateState> = {};
+    for (const [key, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== 'object') continue;
+      const entry = val as Partial<SectionRunGateState>;
+      const safeKey = String(key).replace(/[^a-zA-Z0-9_-]/g, '').toUpperCase();
+      if (!safeKey) continue;
+      normalized[safeKey] = {
+        love: entry.love === true,
+        career: entry.career === true,
+        asset: entry.asset === true,
+        updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : undefined
+      };
+    }
+    return normalized;
+  } catch {
+    return {};
+  }
+}
+
+export function setSectionRunGate(
+  rootDir: string,
+  personId: string,
+  patch: Partial<Pick<SectionRunGateState, GatedSectionKey>>
+): { personId: string; gate: SectionRunGateState; gates: Record<string, SectionRunGateState> } {
+  const code = sanitizeProfileCode(personId);
+  const gates = readAllSectionRunGates(rootDir);
+  const prev = gates[code] || createDefaultRunGateState();
+  const next: SectionRunGateState = {
+    love: typeof patch.love === 'boolean' ? patch.love : prev.love,
+    career: typeof patch.career === 'boolean' ? patch.career : prev.career,
+    asset: typeof patch.asset === 'boolean' ? patch.asset : prev.asset,
+    updatedAt: new Date().toISOString()
+  };
+  gates[code] = next;
+  writeRunGatesFile(rootDir, gates);
+  return {
+    personId: code,
+    gate: next,
+    gates
+  };
+}

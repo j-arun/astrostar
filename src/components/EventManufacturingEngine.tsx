@@ -27,7 +27,10 @@ import {
   Download,
   Trash2,
   Plus,
-  X
+  X,
+  Lock,
+  Unlock,
+  ShieldAlert
 } from 'lucide-react';
 import {
   exportEventEnginePdf,
@@ -77,6 +80,18 @@ import {
   ActiveTransitGrahaDetail,
   NakshatraGateInfo
 } from '../services/eventManufacturingBuilder';
+import {
+  MonthlyInterpretationRecord,
+  MonthlyInterpretationRecordMeta,
+  buildMonthlyInterpretationId,
+  loadProfileMonthlyInterpretations,
+  saveProfileMonthlyInterpretation,
+  unlockMonthlyInterpretation,
+  lockMonthlyInterpretation,
+  protectMonthlyInterpretation,
+  deleteMonthlyInterpretation
+} from '../services/monthlyInterpretationVaultService';
+import { getProfileVaultStatus } from '../services/generalQuestionMeshService';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -582,6 +597,108 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
   const [promptCopied, setPromptCopied] = useState<boolean>(false);
   const [showDownloadMenu, setShowDownloadMenu] = useState<boolean>(false);
   const [confirmClearEvents, setConfirmClearEvents] = useState<boolean>(false);
+
+  // Per-Profile Monthly Interpretation Vault State (AES-256-GCM + Authenticator App)
+  const [vaultEnabled, setVaultEnabled] = useState<boolean>(false);
+  const [savedMonthlyRecords, setSavedMonthlyRecords] = useState<MonthlyInterpretationRecord[]>([]);
+  const [isLoadingVault, setIsLoadingVault] = useState<boolean>(false);
+  const [showSavedVaultPanel, setShowSavedVaultPanel] = useState<boolean>(false);
+  const [unlockedTokens, setUnlockedTokens] = useState<Record<string, string>>({});
+  const [vaultNotice, setVaultNotice] = useState<{ tone: 'success' | 'warning' | 'error'; text: string } | null>(null);
+  const [authModal, setAuthModal] = useState<{
+    mode: 'unlock' | 'delete';
+    record: MonthlyInterpretationRecordMeta;
+  } | null>(null);
+  const [authMethod, setAuthMethod] = useState<'totp' | 'passphrase'>('totp');
+  const [authCredential, setAuthCredential] = useState<string>('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState<boolean>(false);
+  const [previewUnlockedRecord, setPreviewUnlockedRecord] = useState<MonthlyInterpretationRecord | null>(null);
+
+  const activeRecordId = buildMonthlyInterpretationId(selectedYear, selectedMonth, engineMode);
+  const activeSavedRecord = useMemo(
+    () => savedMonthlyRecords.find(r => r.id === activeRecordId) || null,
+    [savedMonthlyRecords, activeRecordId]
+  );
+  const activeMonthStandardId = buildMonthlyInterpretationId(selectedYear, selectedMonth, 'standard');
+  const activeMonthClassicId = buildMonthlyInterpretationId(selectedYear, selectedMonth, 'classic');
+  const activeIsLocked = Boolean(
+    activeSavedRecord?.isProtected &&
+    !unlockedTokens[activeRecordId] &&
+    manufacturedEvents.length === 0
+  );
+  const activeIsUnlockedProtected = Boolean(
+    activeSavedRecord?.isProtected && (unlockedTokens[activeRecordId] || manufacturedEvents.length > 0)
+  );
+
+  // Hydrate helper for a record matching the currently selected month/year
+  const hydrateRecordForCurrentMonth = (rec: MonthlyInterpretationRecord) => {
+    const evs = Array.isArray(rec.events) ? rec.events : [];
+    if (rec.mode === 'classic') {
+      setClassicEvents(evs);
+      setClassicInferredEvents(Array.isArray(rec.inferredEvents) ? rec.inferredEvents : []);
+      setClassicNarrative(String(rec.scenarioNarrative || ''));
+      setClassicScenarios(Array.isArray(rec.scenarios) ? rec.scenarios : []);
+      setClassicModel(rec.model || null);
+      setClassicExecMs(rec.executionTimeMs ?? null);
+    } else {
+      setStandardEvents(evs);
+      setStandardModel(rec.model || null);
+      setStandardExecMs(rec.executionTimeMs ?? null);
+    }
+  };
+
+  // Load saved monthly interpretations & Authenticator status whenever profile/month/year changes
+  useEffect(() => {
+    let cancelled = false;
+    // Clear in-memory decrypted content and session tokens immediately when switching profile/month/year
+    setStandardEvents([]);
+    setStandardModel(null);
+    setStandardExecMs(null);
+    setClassicEvents([]);
+    setClassicInferredEvents([]);
+    setClassicNarrative('');
+    setClassicScenarios([]);
+    setClassicModel(null);
+    setClassicExecMs(null);
+    setUnlockedTokens({});
+    setConfirmClearEvents(false);
+    setPreviewUnlockedRecord(null);
+    setVaultNotice(null);
+
+    const loadVault = async () => {
+      if (!personId) return;
+      setIsLoadingVault(true);
+      try {
+        const [listRes, statusRes] = await Promise.all([
+          loadProfileMonthlyInterpretations(personId),
+          getProfileVaultStatus(personId).catch(() => null)
+        ]);
+        if (cancelled) return;
+        const enabled = Boolean(statusRes?.enabled ?? listRes.vaultEnabled);
+        setVaultEnabled(enabled);
+        const items: MonthlyInterpretationRecord[] = listRes.success ? listRes.items : [];
+        setSavedMonthlyRecords(items);
+
+        // Auto-hydrate unprotected records for the current month; protected ones remain locked until Authenticator unlock
+        const stdRec = items.find((r: MonthlyInterpretationRecord) => r.id === activeMonthStandardId);
+        if (stdRec && !stdRec.isProtected) {
+          hydrateRecordForCurrentMonth(stdRec);
+        }
+        const clsRec = items.find((r: MonthlyInterpretationRecord) => r.id === activeMonthClassicId);
+        if (clsRec && !clsRec.isProtected) {
+          hydrateRecordForCurrentMonth(clsRec);
+        }
+      } finally {
+        if (!cancelled) setIsLoadingVault(false);
+      }
+    };
+    loadVault();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [personId, selectedYear, selectedMonth, activeMonthStandardId, activeMonthClassicId]);
 
   // Timer & AbortController for active synthesis
   const timerRef = useRef<any>(null);
@@ -1160,6 +1277,59 @@ Return ONLY a valid JSON object matching this schema:
         setStandardModel(modelLabel);
         setStandardExecMs(elapsedMs);
       }
+
+      // Persist immediately to the profile's monthly interpretations store (AES-256-GCM encrypted when Authenticator is paired)
+      const monthLabel = `${MONTH_NAMES[selectedMonth]} ${selectedYear}`;
+      const dashaLabel = `MD ${activeDashaHierarchy.mahadasha.split(' ')[0]} / AD ${activeDashaHierarchy.antardasha.split(' ')[0]} / PD ${toCleanEnglishPlanet(selectedHandKey)}`;
+      saveProfileMonthlyInterpretation({
+        personId,
+        year: selectedYear,
+        month: selectedMonth,
+        monthLabel,
+        mode: targetMode,
+        model: modelLabel,
+        executionTimeMs: elapsedMs,
+        dashaLabel,
+        events: parsedEvents,
+        inferredEvents: targetMode === 'classic' ? parsedInferred : [],
+        scenarioNarrative: targetMode === 'classic' ? parsedNarrative : '',
+        scenarios: targetMode === 'classic' ? scenariosToUse : []
+      })
+        .then(res => {
+          if (res?.success) {
+            if (Array.isArray(res.items)) {
+              setSavedMonthlyRecords(res.items);
+            }
+            if (typeof res.vaultEnabled === 'boolean') {
+              setVaultEnabled(res.vaultEnabled);
+            }
+            if (res.unlockToken && res.savedRecord?.id) {
+              setUnlockedTokens(prev => ({ ...prev, [res.savedRecord!.id]: res.unlockToken! }));
+            }
+            if (res.savedRecord?.isProtected) {
+              setVaultNotice({
+                tone: 'success',
+                text: `${monthLabel} (${targetMode === 'classic' ? 'Classic' : 'Standard'}) encrypted & saved to ${personId}'s profile vault.`
+              });
+            } else {
+              setVaultNotice({
+                tone: 'warning',
+                text: `${monthLabel} (${targetMode === 'classic' ? 'Classic' : 'Standard'}) saved to ${personId}'s profile. Pair Microsoft Authenticator in Settings to encrypt and protect it.`
+              });
+            }
+          } else {
+            setVaultNotice({
+              tone: 'error',
+              text: res?.error || 'Could not save this monthly interpretation to the profile.'
+            });
+          }
+        })
+        .catch(() => {
+          setVaultNotice({
+            tone: 'error',
+            text: 'Could not save this monthly interpretation to the profile.'
+          });
+        });
     };
 
     setIsSynthesizing(true);
@@ -1413,8 +1583,8 @@ Return ONLY a valid JSON object matching this schema:
     exportEventEngineHtml(reportData);
   };
 
-  const handleClearManufacturedEvents = () => {
-    if (engineMode === 'classic') {
+  const clearInMemoryMode = (modeToClear: EventEngineMode) => {
+    if (modeToClear === 'classic') {
       setClassicEvents([]);
       setClassicInferredEvents([]);
       setClassicNarrative('');
@@ -1426,6 +1596,178 @@ Return ONLY a valid JSON object matching this schema:
       setStandardModel(null);
       setStandardExecMs(null);
     }
+  };
+
+  const openAuthModalForRecord = (mode: 'unlock' | 'delete', record: MonthlyInterpretationRecordMeta) => {
+    setAuthModal({ mode, record });
+    setAuthMethod('totp');
+    setAuthCredential('');
+    setAuthError(null);
+  };
+
+  const handleLockActiveRecord = async (recordId: string, modeToLock: EventEngineMode) => {
+    const token = unlockedTokens[recordId];
+    if (token) {
+      await lockMonthlyInterpretation(token);
+    }
+    setUnlockedTokens(prev => {
+      const next = { ...prev };
+      delete next[recordId];
+      return next;
+    });
+    clearInMemoryMode(modeToLock);
+    setVaultNotice({
+      tone: 'success',
+      text: 'Interpretation locked. Authenticator verification is required to view or delete it.'
+    });
+  };
+
+  const handleProtectSavedRecord = async (record: MonthlyInterpretationRecordMeta) => {
+    setVaultNotice(null);
+    const res = await protectMonthlyInterpretation(personId, record.id);
+    if (res.success && Array.isArray(res.items)) {
+      setSavedMonthlyRecords(res.items);
+      if (record.year === selectedYear && record.month === selectedMonth) {
+        clearInMemoryMode(record.mode);
+      }
+      setVaultNotice({
+        tone: 'success',
+        text: `${record.monthLabel} (${record.mode === 'classic' ? 'Classic' : 'Standard'}) is now encrypted and locked with Authenticator.`
+      });
+    } else {
+      setVaultNotice({
+        tone: 'error',
+        text: res.error || 'Could not protect this saved interpretation.'
+      });
+    }
+  };
+
+  const handleSubmitAuthModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authModal) return;
+    const cleaned = authMethod === 'totp' ? authCredential.replace(/\D/g, '').slice(0, 6) : authCredential.trim();
+    if (authMethod === 'totp' && cleaned.length !== 6) {
+      setAuthError('Enter the 6-digit code from your Authenticator app.');
+      return;
+    }
+    if (authMethod === 'passphrase' && !cleaned) {
+      setAuthError('Enter your recovery passphrase.');
+      return;
+    }
+
+    setIsAuthSubmitting(true);
+    setAuthError(null);
+    try {
+      if (authModal.mode === 'unlock') {
+        const res = await unlockMonthlyInterpretation({
+          personId,
+          recordId: authModal.record.id,
+          method: authMethod,
+          credential: cleaned
+        });
+        if (!res.success || !res.item) {
+          setAuthError(res.error || 'Authenticator verification failed.');
+          return;
+        }
+        if (res.unlockToken) {
+          setUnlockedTokens(prev => ({ ...prev, [authModal.record.id]: res.unlockToken! }));
+        }
+        if (res.item.year === selectedYear && res.item.month === selectedMonth) {
+          setEngineMode(res.item.mode);
+          hydrateRecordForCurrentMonth(res.item);
+        } else {
+          setPreviewUnlockedRecord(res.item);
+        }
+        setVaultNotice({
+          tone: 'success',
+          text: `Unlocked ${res.item.monthLabel} (${res.item.mode === 'classic' ? 'Classic' : 'Standard'}).`
+        });
+        setAuthModal(null);
+      } else {
+        const res = await deleteMonthlyInterpretation({
+          personId,
+          recordId: authModal.record.id,
+          method: authMethod,
+          credential: cleaned,
+          unlockToken: unlockedTokens[authModal.record.id]
+        });
+        if (!res.success) {
+          setAuthError(res.error || 'Authenticator verification failed.');
+          return;
+        }
+        if (Array.isArray(res.items)) {
+          setSavedMonthlyRecords(res.items);
+        }
+        setUnlockedTokens(prev => {
+          const next = { ...prev };
+          delete next[authModal.record.id];
+          return next;
+        });
+        if (authModal.record.year === selectedYear && authModal.record.month === selectedMonth) {
+          clearInMemoryMode(authModal.record.mode);
+        }
+        if (previewUnlockedRecord?.id === authModal.record.id) {
+          setPreviewUnlockedRecord(null);
+        }
+        setVaultNotice({
+          tone: 'success',
+          text: `Deleted ${authModal.record.monthLabel} (${authModal.record.mode === 'classic' ? 'Classic' : 'Standard'}) after Authenticator verification.`
+        });
+        setAuthModal(null);
+      }
+    } finally {
+      setIsAuthSubmitting(false);
+    }
+  };
+
+  const handleRequestDeleteRecord = (record: MonthlyInterpretationRecordMeta) => {
+    if (record.isProtected || vaultEnabled) {
+      openAuthModalForRecord('delete', record);
+    } else {
+      handleDeleteUnprotectedRecord(record);
+    }
+  };
+
+  const handleDeleteUnprotectedRecord = async (record: MonthlyInterpretationRecordMeta) => {
+    const res = await deleteMonthlyInterpretation({
+      personId,
+      recordId: record.id
+    });
+    if (res.success && Array.isArray(res.items)) {
+      setSavedMonthlyRecords(res.items);
+      if (record.year === selectedYear && record.month === selectedMonth) {
+        clearInMemoryMode(record.mode);
+      }
+      if (previewUnlockedRecord?.id === record.id) {
+        setPreviewUnlockedRecord(null);
+      }
+      setVaultNotice({
+        tone: 'success',
+        text: `Deleted ${record.monthLabel} (${record.mode === 'classic' ? 'Classic' : 'Standard'}) from ${personId}'s profile.`
+      });
+    } else if (res.requiresAuth) {
+      openAuthModalForRecord('delete', record);
+    } else {
+      setVaultNotice({
+        tone: 'error',
+        text: res.error || 'Could not delete saved interpretation.'
+      });
+    }
+  };
+
+  const handleClearManufacturedEvents = () => {
+    if (activeSavedRecord) {
+      if (activeSavedRecord.isProtected || vaultEnabled) {
+        setConfirmClearEvents(false);
+        openAuthModalForRecord('delete', activeSavedRecord);
+        return;
+      }
+      handleDeleteUnprotectedRecord(activeSavedRecord);
+      setSynthesisError(null);
+      setConfirmClearEvents(false);
+      return;
+    }
+    clearInMemoryMode(engineMode);
     setSynthesisError(null);
     setConfirmClearEvents(false);
   };
@@ -1724,6 +2066,147 @@ Return ONLY a valid JSON object matching this schema:
             <span className="font-medium">
               Only considers <strong>Gochara transits, AD Pressure Chamber &amp; 3 Nakshatra Delivery Gates</strong> (no Natal Promise overlay, no scenarios).
             </span>
+          </div>
+        )}
+      </div>
+
+      {/* PROFILE VAULT STATUS & SAVED MONTHLY INTERPRETATIONS BAR */}
+      <div className="glass-subpanel rounded-xl px-3.5 py-2.5 space-y-2.5 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-bold border ${
+                vaultEnabled
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              {vaultEnabled ? <Lock className="w-3 h-3" /> : <ShieldAlert className="w-3 h-3" />}
+              <span>
+                {vaultEnabled
+                  ? `Authenticator Vault Active for ${personId}`
+                  : `Authenticator Not Paired for ${personId} (Pair in Settings to Encrypt)`}
+              </span>
+            </span>
+            {vaultNotice && (
+              <span
+                className={`text-[11px] font-medium ${
+                  vaultNotice.tone === 'success'
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : vaultNotice.tone === 'warning'
+                    ? 'text-amber-800 dark:text-amber-300'
+                    : 'text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {vaultNotice.text}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowSavedVaultPanel(prev => !prev)}
+            className="glass-control inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+          >
+            <Lock className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+            <span>
+              Saved Interpretations ({isLoadingVault ? '…' : savedMonthlyRecords.length})
+            </span>
+            {showSavedVaultPanel ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+          </button>
+        </div>
+
+        {showSavedVaultPanel && (
+          <div className="pt-2 border-t border-slate-300/60 dark:border-slate-700/60 space-y-1.5">
+            {savedMonthlyRecords.length === 0 ? (
+              <p className="text-slate-600 dark:text-slate-400 text-[11px]">
+                No monthly interpretations stored for <strong>{personId}</strong> yet. Run Standard or Classic to save automatically.
+              </p>
+            ) : (
+              savedMonthlyRecords.map(rec => {
+                const isCurrentMonthRec = rec.year === selectedYear && rec.month === selectedMonth;
+                const isUnlocked = Boolean(unlockedTokens[rec.id]);
+                return (
+                  <div
+                    key={rec.id}
+                    className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border ${
+                      isCurrentMonthRec
+                        ? 'bg-purple-500/10 border-purple-500/40'
+                        : 'bg-white/40 dark:bg-slate-900/40 border-slate-300/60 dark:border-slate-700/60'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="font-bold text-slate-900 dark:text-white">{rec.monthLabel}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
+                          rec.mode === 'classic'
+                            ? 'bg-purple-600/20 text-purple-800 dark:text-purple-300 border border-purple-500/40'
+                            : 'bg-slate-500/20 text-slate-800 dark:text-slate-200 border border-slate-500/35'
+                        }`}
+                      >
+                        {rec.mode}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                          rec.isProtected
+                            ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35'
+                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35'
+                        }`}
+                      >
+                        {rec.isProtected ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+                        <span>{rec.isProtected ? (isUnlocked ? 'Encrypted · Unlocked' : 'Encrypted · Locked') : 'Unprotected'}</span>
+                      </span>
+                      <span className="text-slate-600 dark:text-slate-400 font-mono text-[10px]">
+                        {rec.eventCount} events{rec.inferredCount > 0 ? ` + ${rec.inferredCount} inferred` : ''}
+                      </span>
+                      {isCurrentMonthRec && (
+                        <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300">● Active Month</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {rec.isProtected && !isUnlocked && (
+                        <button
+                          type="button"
+                          onClick={() => openAuthModalForRecord('unlock', rec)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-purple-600 hover:bg-purple-500 text-white text-[10.5px] font-bold cursor-pointer transition"
+                        >
+                          <Unlock className="w-3 h-3" />
+                          <span>Unlock</span>
+                        </button>
+                      )}
+                      {rec.isProtected && isUnlocked && isCurrentMonthRec && (
+                        <button
+                          type="button"
+                          onClick={() => handleLockActiveRecord(rec.id, rec.mode)}
+                          className="glass-control inline-flex items-center gap-1 px-2 py-1 rounded-md text-slate-700 dark:text-slate-200 text-[10.5px] font-bold cursor-pointer transition"
+                        >
+                          <Lock className="w-3 h-3" />
+                          <span>Lock</span>
+                        </button>
+                      )}
+                      {!rec.isProtected && vaultEnabled && (
+                        <button
+                          type="button"
+                          onClick={() => handleProtectSavedRecord(rec)}
+                          className="glass-control inline-flex items-center gap-1 px-2 py-1 rounded-md border-emerald-500/40 text-emerald-800 dark:text-emerald-300 text-[10.5px] font-bold cursor-pointer transition"
+                        >
+                          <Lock className="w-3 h-3" />
+                          <span>Protect</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRequestDeleteRecord(rec)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[10.5px] font-bold cursor-pointer transition"
+                        title={rec.isProtected || vaultEnabled ? 'Delete (Authenticator required)' : 'Delete saved interpretation'}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>{rec.isProtected || vaultEnabled ? 'Delete (Auth)' : 'Delete'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         )}
       </div>
@@ -2236,8 +2719,30 @@ Return ONLY a valid JSON object matching this schema:
                 <FileCode className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                 <span>HTML</span>
               </button>
-              {manufacturedEvents.length > 0 && (
-                confirmClearEvents ? (
+              {activeIsUnlockedProtected && activeSavedRecord && (
+                <button
+                  type="button"
+                  onClick={() => handleLockActiveRecord(activeSavedRecord.id, engineMode)}
+                  className="glass-control flex items-center gap-1 px-2.5 py-1 rounded-lg border-emerald-500/40 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold transition cursor-pointer active:scale-95"
+                  title="Lock this protected interpretation immediately"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>Lock Now</span>
+                </button>
+              )}
+              {(manufacturedEvents.length > 0 || activeSavedRecord) && (
+                (activeSavedRecord?.isProtected || (activeSavedRecord && vaultEnabled)) ? (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModalForRecord('delete', activeSavedRecord)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/35 text-rose-700 dark:text-rose-300 text-[11px] font-bold transition cursor-pointer active:scale-95"
+                    title="Delete saved interpretation (requires Authenticator app verification)"
+                  >
+                    <Lock className="w-3 h-3" />
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete</span>
+                  </button>
+                ) : confirmClearEvents ? (
                   <div className="flex items-center gap-1 ml-1">
                     <button
                       type="button"
@@ -2294,8 +2799,45 @@ Return ONLY a valid JSON object matching this schema:
           </div>
         )}
 
+        {/* LOCKED & AUTHENTICATOR-PROTECTED STATE */}
+        {!isSynthesizing && activeIsLocked && activeSavedRecord && (
+          <div className="glass-subpanel border-2 border-emerald-500/40 rounded-xl p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5 max-w-lg mx-auto">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                {activeSavedRecord.monthLabel} — {activeSavedRecord.mode === 'classic' ? 'Classic Overlay' : 'Standard'} Interpretation is Locked
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Stored securely with AES-256-GCM encryption for <strong>{personId}</strong> ({activeSavedRecord.eventCount} events
+                {activeSavedRecord.inferredCount > 0 ? ` + ${activeSavedRecord.inferredCount} inferred` : ''}
+                {activeSavedRecord.model ? ` · ${activeSavedRecord.model}` : ''}). Enter your Authenticator code to unlock or delete.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => openAuthModalForRecord('unlock', activeSavedRecord)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs transition shadow-lg shadow-emerald-600/25 cursor-pointer active:scale-95"
+              >
+                <Unlock className="w-4 h-4" />
+                <span>Unlock with Authenticator</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAuthModalForRecord('delete', activeSavedRecord)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-700 dark:text-rose-300 font-bold text-xs transition cursor-pointer active:scale-95"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete (Auth Required)</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* EMPTY STATE: INVITING ACTION TO MANUFACTURE IN LLM */}
-        {!isSynthesizing && manufacturedEvents.length === 0 && (
+        {!isSynthesizing && !activeIsLocked && manufacturedEvents.length === 0 && (
           <div className="glass-subpanel rounded-xl p-8 text-center space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-purple-500/15 border border-purple-500/35 text-purple-700 dark:text-purple-400 flex items-center justify-center mx-auto">
               <Sparkles className="w-6 h-6 animate-pulse" />
@@ -2788,6 +3330,223 @@ Return ONLY a valid JSON object matching this schema:
                   </span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AUTHENTICATOR UNLOCK / DELETE MODAL */}
+      {authModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !isAuthSubmitting && setAuthModal(null)}
+        >
+          <div
+            className="glass-panel rounded-2xl w-full max-w-md overflow-hidden shadow-2xl border border-slate-300/60 dark:border-slate-700/80"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className={`p-4 border-b flex items-center justify-between ${
+              authModal.mode === 'delete'
+                ? 'bg-rose-500/10 border-rose-500/30'
+                : 'bg-emerald-500/10 border-emerald-500/30'
+            }`}>
+              <div className="flex items-center gap-2.5">
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                  authModal.mode === 'delete'
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                    : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                }`}>
+                  {authModal.mode === 'delete' ? <Trash2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                </div>
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    {authModal.mode === 'delete' ? 'Confirm Protected Delete' : 'Unlock Protected Interpretation'}
+                  </h4>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {authModal.record.monthLabel} · {authModal.record.mode === 'classic' ? 'Classic' : 'Standard'} · {personId}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isAuthSubmitting && setAuthModal(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800/70 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitAuthModal} className="p-5 space-y-4">
+              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                {authModal.mode === 'delete'
+                  ? 'Deleting this saved monthly interpretation permanently removes it from this profile. Verify with your Authenticator app to continue.'
+                  : 'This monthly interpretation is encrypted for this profile. Enter your 6-digit code from your Authenticator app to decrypt and view it.'}
+              </p>
+
+              <div className="space-y-2">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 block">
+                  {authMethod === 'totp' ? '6-Digit Authenticator Code' : 'Recovery Passphrase'}
+                </label>
+                {authMethod === 'totp' ? (
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoFocus
+                    maxLength={6}
+                    value={authCredential}
+                    onChange={e => setAuthCredential(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-center font-mono text-lg font-extrabold tracking-[0.4em] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                ) : (
+                  <input
+                    type="password"
+                    autoFocus
+                    value={authCredential}
+                    onChange={e => setAuthCredential(e.target.value)}
+                    placeholder="Enter recovery passphrase..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMethod(m => (m === 'totp' ? 'passphrase' : 'totp'));
+                    setAuthCredential('');
+                    setAuthError(null);
+                  }}
+                  className="text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:underline cursor-pointer"
+                >
+                  {authMethod === 'totp' ? 'Use recovery passphrase instead' : 'Use 6-digit Authenticator code instead'}
+                </button>
+              </div>
+
+              {authError && (
+                <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-800 dark:text-rose-200 font-medium">
+                  {authError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => !isAuthSubmitting && setAuthModal(null)}
+                  className="glass-control px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isAuthSubmitting ||
+                    (authMethod === 'totp' ? authCredential.length !== 6 : !authCredential.trim())
+                  }
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold text-white transition cursor-pointer disabled:opacity-50 ${
+                    authModal.mode === 'delete'
+                      ? 'bg-rose-600 hover:bg-rose-500'
+                      : 'bg-emerald-600 hover:bg-emerald-500'
+                  }`}
+                >
+                  {isAuthSubmitting ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : authModal.mode === 'delete' ? (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Unlock className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isAuthSubmitting
+                      ? 'Verifying...'
+                      : authModal.mode === 'delete'
+                      ? 'Verify & Delete'
+                      : 'Verify & Unlock'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* READ-ONLY PREVIEW MODAL FOR UNLOCKED SAVED INTERPRETATION FROM ANOTHER MONTH */}
+      {previewUnlockedRecord && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewUnlockedRecord(null)}
+        >
+          <div
+            className="glass-panel rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-slate-300/60 dark:border-slate-700/80"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-slate-300/60 dark:border-slate-700/60 flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Unlock className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>
+                    {previewUnlockedRecord.monthLabel} — {previewUnlockedRecord.mode === 'classic' ? 'Classic Overlay' : 'Standard'}
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  {previewUnlockedRecord.dashaLabel || personId}
+                  {previewUnlockedRecord.model ? ` · ${previewUnlockedRecord.model}` : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleRequestDeleteRecord(previewUnlockedRecord)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-bold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewUnlockedRecord(null)}
+                  className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800/70 text-slate-500 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {previewUnlockedRecord.scenarioNarrative && (
+                <div className="glass-subpanel rounded-xl p-3.5 border border-purple-500/35 space-y-1.5">
+                  <h5 className="font-extrabold uppercase tracking-wider text-purple-800 dark:text-purple-300 text-[11px]">
+                    Classic Interpretative Narrative
+                  </h5>
+                  <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words leading-relaxed">
+                    {previewUnlockedRecord.scenarioNarrative}
+                  </p>
+                </div>
+              )}
+              <div className="space-y-2.5">
+                {(previewUnlockedRecord.events || []).map((ev, i) => (
+                  <div key={ev.id || i} className="glass-subpanel rounded-xl p-3 space-y-1">
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      {i + 1}. {ev.title}
+                    </div>
+                    <p className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
+                      {ev.narrative}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              {Array.isArray(previewUnlockedRecord.inferredEvents) && previewUnlockedRecord.inferredEvents.length > 0 && (
+                <div className="space-y-2.5 pt-2 border-t border-slate-300/60 dark:border-slate-700/60">
+                  <h5 className="font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300 text-[11px]">
+                    Inferred Events For You ({previewUnlockedRecord.inferredEvents.length})
+                  </h5>
+                  {previewUnlockedRecord.inferredEvents.map((ev, i) => (
+                    <div key={ev.id || i} className="glass-subpanel rounded-xl p-3 border border-amber-500/35 space-y-1">
+                      <div className="font-bold text-slate-900 dark:text-white">{ev.title}</div>
+                      <p className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
+                        {ev.narrative}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -6318,6 +6318,446 @@ export function registerApiMiddlewares(app: Express, options: ServerApiOptions):
     res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
   });
 
+  // ---------------------------------------------------------------------------
+  // MONTHLY INTERPRETATIONS VAULT (STANDARD & CLASSIC)
+  // (/api/monthly-interpretations) with per-profile AES-256-GCM encryption
+  // and Authenticator-protected unlock & deletion
+  // ---------------------------------------------------------------------------
+  app.use('/api/monthly-interpretations', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
+
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    const subPath = reqUrl.pathname.replace(/\/+$/, '') || '/';
+    const dirPath = path.resolve(rootDir, 'data', 'monthly_interpretations');
+
+    const getBearer = (): string => {
+      const auth = String(req.headers['authorization'] || '');
+      return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    };
+
+    const makeRecordId = (year: number, month: number, mode: string): string => {
+      const safeMode = mode === 'classic' ? 'classic' : 'standard';
+      return `${Number(year)}-${String(Number(month)).padStart(2, '0')}:${safeMode}`;
+    };
+
+    const toPublicRecord = (entry: any) => {
+      const base = {
+        id: String(entry?.id || ''),
+        year: Number(entry?.year || 0),
+        month: Number(entry?.month || 0),
+        monthLabel: String(entry?.monthLabel || ''),
+        mode: entry?.mode === 'classic' ? 'classic' : 'standard',
+        isProtected: Boolean(entry?.isProtected),
+        model: entry?.model ? String(entry.model) : null,
+        executionTimeMs: typeof entry?.executionTimeMs === 'number' ? entry.executionTimeMs : null,
+        eventCount: Number(entry?.eventCount || 0),
+        inferredCount: Number(entry?.inferredCount || 0),
+        hasNarrative: Boolean(entry?.hasNarrative),
+        scenarioCount: Number(entry?.scenarioCount || 0),
+        createdAt: String(entry?.createdAt || ''),
+        updatedAt: String(entry?.updatedAt || '')
+      };
+      if (base.isProtected) {
+        return base;
+      }
+      return {
+        ...base,
+        dashaLabel: String(entry?.dashaLabel || ''),
+        events: Array.isArray(entry?.events) ? entry.events : [],
+        inferredEvents: Array.isArray(entry?.inferredEvents) ? entry.inferredEvents : [],
+        scenarioNarrative: String(entry?.scenarioNarrative || ''),
+        scenarios: Array.isArray(entry?.scenarios) ? entry.scenarios : []
+      };
+    };
+
+    const readList = (code: string): { filePath: string; relPath: string; items: any[]; updatedAt: string | null } => {
+      const filePath = resolveConfinedPath(dirPath, `${code}.json`);
+      const relPath = `data/monthly_interpretations/${code}.json`;
+      if (!fs.existsSync(filePath)) {
+        return { filePath, relPath, items: [], updatedAt: null };
+      }
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8') || '{}');
+      return {
+        filePath,
+        relPath,
+        items: Array.isArray(parsed?.items) ? parsed.items : [],
+        updatedAt: parsed?.updatedAt || null
+      };
+    };
+
+    const writeList = (code: string, items: any[]) => {
+      if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
+      const filePath = resolveConfinedPath(dirPath, `${code}.json`);
+      const nowIso = new Date().toISOString();
+      if (items.length === 0) {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        return null;
+      }
+      fs.writeFileSync(filePath, JSON.stringify({ personId: code, items, updatedAt: nowIso }, null, 2), {
+        encoding: 'utf-8',
+        mode: 0o600
+      });
+      return nowIso;
+    };
+
+    if (req.method === 'GET' && subPath === '/') {
+      try {
+        const code = sanitizeCode(reqUrl.searchParams.get('person_id') || '');
+        if (!code) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id query parameter.' }));
+          return;
+        }
+        const vault = loadProfileVault(rootDir, code);
+        const { items, updatedAt } = readList(code);
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          vaultEnabled: Boolean(vault?.enabled),
+          items: items.map(toPublicRecord),
+          updatedAt
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to read monthly interpretations.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const year = Number(payload.year);
+        const month = Number(payload.month);
+        const mode: 'standard' | 'classic' = payload.mode === 'classic' ? 'classic' : 'standard';
+
+        if (!code || !Number.isInteger(year) || !Number.isInteger(month) || month < 0 || month > 11) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing or invalid person_id, year, or month.' }));
+          return;
+        }
+
+        const recordId = makeRecordId(year, month, mode);
+        const events = Array.isArray(payload.events) ? payload.events : [];
+        const inferredEvents = mode === 'classic' && Array.isArray(payload.inferred_events) ? payload.inferred_events : [];
+        const scenarioNarrative = mode === 'classic' ? String(payload.scenario_narrative || '') : '';
+        const scenarios = mode === 'classic' && Array.isArray(payload.scenarios) ? payload.scenarios.map(String) : [];
+        const dashaLabel = String(payload.dasha_label || '');
+        const monthLabel = String(payload.month_label || `${year}-${String(month + 1).padStart(2, '0')}`);
+        const model = payload.model ? String(payload.model) : null;
+        const executionTimeMs = typeof payload.execution_time_ms === 'number' ? payload.execution_time_ms : null;
+
+        const { items } = readList(code);
+        const existingIdx = items.findIndex(it => it?.id === recordId);
+        const existing = existingIdx >= 0 ? items[existingIdx] : null;
+        const nowIso = new Date().toISOString();
+
+        const vault = loadProfileVault(rootDir, code);
+        const shouldEncrypt = Boolean(vault?.enabled);
+
+        const sensitiveBody = {
+          dashaLabel,
+          events,
+          inferredEvents,
+          scenarioNarrative,
+          scenarios
+        };
+
+        let entryToStore: any;
+        let issuedToken: string | undefined;
+        let issuedExpiresAt: number | undefined;
+
+        const baseMeta = {
+          id: recordId,
+          year,
+          month,
+          monthLabel,
+          mode,
+          model,
+          executionTimeMs,
+          eventCount: events.length,
+          inferredCount: inferredEvents.length,
+          hasNarrative: scenarioNarrative.trim().length > 0,
+          scenarioCount: scenarios.length,
+          createdAt: existing?.createdAt || nowIso,
+          updatedAt: nowIso
+        };
+
+        if (shouldEncrypt && vault) {
+          const dek = unwrapProfileDek(rootDir, vault);
+          entryToStore = {
+            ...baseMeta,
+            isProtected: true,
+            encryptedPayload: encryptJson(sensitiveBody, dek)
+          };
+          const session = createUnlockSession(code, `monthly:${recordId}`, 'totp');
+          issuedToken = session.token;
+          issuedExpiresAt = session.expiresAt;
+        } else {
+          entryToStore = {
+            ...baseMeta,
+            isProtected: false,
+            ...sensitiveBody
+          };
+        }
+
+        if (existingIdx >= 0) {
+          items[existingIdx] = entryToStore;
+        } else {
+          items.unshift(entryToStore);
+        }
+
+        items.sort((a, b) => String(b?.updatedAt || '').localeCompare(String(a?.updatedAt || '')));
+        const updatedAt = writeList(code, items);
+
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          vaultEnabled: shouldEncrypt,
+          savedRecord: toPublicRecord(entryToStore),
+          items: items.map(toPublicRecord),
+          updatedAt,
+          ...(issuedToken ? { unlockToken: issuedToken, expiresAt: issuedExpiresAt } : {})
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to save monthly interpretation.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/unlock') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const recordId = String(payload.record_id || '').trim();
+        const method = payload.method === 'passphrase' ? 'passphrase' : 'totp';
+        const credential = String(payload.credential || '');
+
+        if (!code || !recordId) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing person_id or record_id.' }));
+          return;
+        }
+
+        const check = verifyProfileVaultCredential({ rootDir, personId: code, method, credential });
+        if (!check.valid || !check.vault) {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ success: false, error: check.error || 'Authenticator verification failed.' }));
+          return;
+        }
+
+        const { items } = readList(code);
+        const target = items.find(it => it?.id === recordId);
+        if (!target) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ success: false, error: 'Saved interpretation not found.' }));
+          return;
+        }
+
+        if (!target.isProtected) {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ success: true, item: toPublicRecord(target) }));
+          return;
+        }
+
+        const dek = unwrapProfileDek(rootDir, check.vault);
+        const decrypted = decryptJson<{
+          dashaLabel?: string;
+          events?: any[];
+          inferredEvents?: any[];
+          scenarioNarrative?: string;
+          scenarios?: string[];
+        }>(target.encryptedPayload, dek);
+
+        const session = createUnlockSession(code, `monthly:${recordId}`, method);
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          unlockToken: session.token,
+          expiresAt: session.expiresAt,
+          method,
+          item: {
+            ...toPublicRecord(target),
+            dashaLabel: String(decrypted.dashaLabel || ''),
+            events: Array.isArray(decrypted.events) ? decrypted.events : [],
+            inferredEvents: Array.isArray(decrypted.inferredEvents) ? decrypted.inferredEvents : [],
+            scenarioNarrative: String(decrypted.scenarioNarrative || ''),
+            scenarios: Array.isArray(decrypted.scenarios) ? decrypted.scenarios : []
+          }
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Could not unlock interpretation.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/lock') {
+      revokeUnlockSession(getBearer());
+      res.statusCode = 200;
+      res.end(JSON.stringify({ success: true }));
+      return;
+    }
+
+    if (req.method === 'POST' && subPath === '/protect') {
+      try {
+        const payload = JSON.parse((await readRequestBody(req)) || '{}');
+        const code = sanitizeCode(payload.person_id);
+        const recordId = String(payload.record_id || '').trim();
+        const vault = loadProfileVault(rootDir, code);
+        if (!vault || !vault.enabled) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({
+            success: false,
+            error: 'Pair Microsoft Authenticator for this profile in Settings before encrypting saved interpretations.'
+          }));
+          return;
+        }
+        const { items } = readList(code);
+        const idx = items.findIndex(it => it?.id === recordId);
+        if (idx === -1) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ success: false, error: 'Saved interpretation not found.' }));
+          return;
+        }
+        const existing = items[idx];
+        if (!existing.isProtected) {
+          const dek = unwrapProfileDek(rootDir, vault);
+          const nowIso = new Date().toISOString();
+          items[idx] = {
+            id: existing.id,
+            year: existing.year,
+            month: existing.month,
+            monthLabel: existing.monthLabel,
+            mode: existing.mode,
+            isProtected: true,
+            model: existing.model || null,
+            executionTimeMs: typeof existing.executionTimeMs === 'number' ? existing.executionTimeMs : null,
+            eventCount: Number(existing.eventCount || (existing.events?.length ?? 0)),
+            inferredCount: Number(existing.inferredCount || (existing.inferredEvents?.length ?? 0)),
+            hasNarrative: Boolean(existing.hasNarrative || (existing.scenarioNarrative || '').trim().length > 0),
+            scenarioCount: Number(existing.scenarioCount || (existing.scenarios?.length ?? 0)),
+            createdAt: existing.createdAt || nowIso,
+            updatedAt: nowIso,
+            encryptedPayload: encryptJson(
+              {
+                dashaLabel: String(existing.dashaLabel || ''),
+                events: Array.isArray(existing.events) ? existing.events : [],
+                inferredEvents: Array.isArray(existing.inferredEvents) ? existing.inferredEvents : [],
+                scenarioNarrative: String(existing.scenarioNarrative || ''),
+                scenarios: Array.isArray(existing.scenarios) ? existing.scenarios : []
+              },
+              dek
+            )
+          };
+          const updatedAt = writeList(code, items);
+          res.statusCode = 200;
+          res.end(JSON.stringify({
+            success: true,
+            personId: code,
+            items: items.map(toPublicRecord),
+            updatedAt
+          }));
+          return;
+        }
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          items: items.map(toPublicRecord)
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to protect interpretation.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'DELETE' && subPath === '/') {
+      try {
+        let body: any = {};
+        try {
+          const raw = await readRequestBody(req);
+          if (raw) body = JSON.parse(raw);
+        } catch {}
+
+        const code = sanitizeCode(body.person_id || reqUrl.searchParams.get('person_id') || '');
+        const recordId = String(body.record_id || reqUrl.searchParams.get('record_id') || '').trim();
+        const method: 'totp' | 'passphrase' = body.method === 'passphrase' ? 'passphrase' : 'totp';
+        const credential = String(body.credential || '');
+
+        if (!code || !recordId) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ success: false, error: 'Missing person_id or record_id.' }));
+          return;
+        }
+
+        const { items } = readList(code);
+        const target = items.find(it => it?.id === recordId);
+        if (!target) {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ success: false, error: 'Saved interpretation not found.' }));
+          return;
+        }
+
+        const vault = loadProfileVault(rootDir, code);
+        // Always require fresh Authenticator verification when the record is protected or vault is enabled
+        if (target.isProtected || vault?.enabled) {
+          if (!credential.trim()) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({
+              success: false,
+              requiresAuth: true,
+              error: 'Enter your 6-digit Authenticator code or recovery passphrase to delete this saved interpretation.'
+            }));
+            return;
+          }
+          const check = verifyProfileVaultCredential({ rootDir, personId: code, method, credential });
+          if (!check.valid) {
+            res.statusCode = 401;
+            res.end(JSON.stringify({
+              success: false,
+              requiresAuth: true,
+              error: check.error || 'Authenticator verification failed.'
+            }));
+            return;
+          }
+        }
+
+        revokeUnlockSession(getBearer());
+        const nextItems = items.filter(it => it?.id !== recordId);
+        const updatedAt = writeList(code, nextItems);
+
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          success: true,
+          personId: code,
+          deletedRecordId: recordId,
+          items: nextItems.map(toPublicRecord),
+          updatedAt
+        }));
+      } catch (err: any) {
+        res.statusCode = 500;
+        res.end(JSON.stringify({ success: false, error: err?.message || 'Failed to delete interpretation.' }));
+      }
+      return;
+    }
+
+    res.statusCode = 405;
+    res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
+  });
+
   // === [ADDON: NATAL_V1_START] (Revertible isolated mount — remove block to disable /api/natal/v1) ===
   app.use('/api/natal/v1', async (req: Request, res: Response, next: NextFunction) => {
     try {

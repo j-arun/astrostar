@@ -50,7 +50,6 @@ import RestApiStudio, { getStarLordShort } from './components/RestApiStudio';
 import { MonthlyTransitView } from './components/MonthlyTransitView';
 import { PredictionStudio } from './components/PredictionStudio';
 import SettingsStudio from './components/SettingsStudio';
-import { EventManifestationStudio } from './components/EventManifestationStudio';
 import { NatalDashaPromiseView } from './components/NatalDashaPromiseView';
 import { VedicHouseContext, LLMProviderId } from './services/llm/types';
 // === [ADDON: NATAL_V1_START] ===
@@ -152,10 +151,10 @@ const SOUTH_INDIAN_CELLS: ChartCellDef[] = [
 
 export default function App() {
   // === [ADDON: NATAL_V1_START] (Added 'natal_v1' to activeTab union) ===
-  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'general_question' | 'report' | 'manifestation' | 'api' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'general_question' | 'report' | 'api' | 'settings'>(() => {
     try {
       const saved = typeof window !== 'undefined' ? sessionStorage.getItem('astro_active_tab_v1') : null;
-      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'general_question' || saved === 'report' || saved === 'manifestation' || saved === 'api' || saved === 'settings') {
+      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'general_question' || saved === 'report' || saved === 'api' || saved === 'settings') {
         return saved;
       }
     } catch {}
@@ -760,7 +759,6 @@ export default function App() {
               // === [ADDON: NATAL_V1_END] ===
               { id: 'general_question', label: 'Questioning', icon: HelpCircle },
               { id: 'report', label: 'Prediction Studio', icon: FileText },
-              { id: 'manifestation', label: 'Event Manifestation Studio', icon: Sparkles },
               { id: 'api', label: 'Query Studio', icon: Server },
               { id: 'settings', label: 'Settings', icon: Settings },
             ].map(tab => {
@@ -1835,14 +1833,6 @@ export default function App() {
             onClearIncomingContext={() => {
               setIncomingPredictionContext(null);
             }}
-          />
-        )}
-
-        {/* TAB 4: DEDICATED EVENT MANIFESTATION STUDIO & ADAPTIVE PROMPT COMPILER */}
-        {activeTab === 'manifestation' && (
-          <EventManifestationStudio
-            key={`${activePersonId}-manifestation-studio`}
-            personId={activePersonId}
           />
         )}
 

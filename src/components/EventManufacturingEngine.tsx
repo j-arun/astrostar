@@ -54,10 +54,16 @@ import {
   toCleanEnglishSign
 } from '../services/llm/adapters';
 import { PersonMaster } from '../data/horoscopeData';
-import { PrivatePredictionChatbot } from './PrivatePredictionChatbot';
 import { computeADChamberDynamics, ADChamberDynamics } from '../services/dashaChamberEngine';
 import { ADChamberMatrixCard } from './ADChamberMatrixCard';
 import { analyzeVedicWindowEvents } from '../services/vedicEventsEngine';
+import {
+  evaluateNatalDashaPromise,
+  NATAL_ASPECT_ORDER,
+  NatalDashaPromiseEvaluation,
+  NatalPersonProfileInput,
+  NatalPlacementRow
+} from '../services/natalDashaPromiseEngine';
 import {
   EventManufacturingSupersetPayload
 } from '../services/llm/types';
@@ -170,6 +176,7 @@ function normalizeParsedEventList(rawList: any[], prefix: string): ManufacturedE
 function parseEventsFromLlmResponse(rawText: string): {
   events: ManufacturedEventItem[];
   inferredEvents: ManufacturedEventItem[];
+  scenarioNarrative: string;
 } {
   let cleaned = (rawText || '').trim();
   
@@ -219,11 +226,21 @@ function parseEventsFromLlmResponse(rawText: string): {
     ? parsedData.scenarioInferredEvents
     : [];
 
+  const rawScenarioNarrative =
+    parsedData?.scenarioNarrative ||
+    parsedData?.scenario_narrative ||
+    parsedData?.interpretativeNarrative ||
+    parsedData?.narrativeSummary ||
+    '';
+
   return {
     events: normalizeParsedEventList(rawList, 'evt'),
-    inferredEvents: normalizeParsedEventList(rawInferredList, 'inf')
+    inferredEvents: normalizeParsedEventList(rawInferredList, 'inf'),
+    scenarioNarrative: typeof rawScenarioNarrative === 'string' ? rawScenarioNarrative.trim() : ''
   };
 }
+
+type EventEngineMode = 'standard' | 'classic';
 
 function getScenarioMarker(index: number, style: 'numbers' | 'letters'): string {
   if (style === 'letters') {
@@ -528,20 +545,37 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
     return true; // local qwen does not need cloud key
   }, [selectedProvider, geminiApiKey, anthropicApiKey]);
 
-  // Synthesis & Result State (Starts empty - NO HARDCODED PRE-POPULATION)
-  const [manufacturedEvents, setManufacturedEvents] = useState<ManufacturedEventItem[]>([]);
-  const [inferredEvents, setInferredEvents] = useState<ManufacturedEventItem[]>([]);
+  // Engine Mode: 'standard' (Gochara & Delivery Gates only) | 'classic' (Overlay: Natal Promise + Dasha Bhukti + Gochara + Scenarios)
+  const [engineMode, setEngineMode] = useState<EventEngineMode>('standard');
+
+  // Independent result buckets so both Standard and Classic views stay preserved and switchable
+  const [standardEvents, setStandardEvents] = useState<ManufacturedEventItem[]>([]);
+  const [standardModel, setStandardModel] = useState<string | null>(null);
+  const [standardExecMs, setStandardExecMs] = useState<number | null>(null);
+
+  const [classicEvents, setClassicEvents] = useState<ManufacturedEventItem[]>([]);
+  const [classicInferredEvents, setClassicInferredEvents] = useState<ManufacturedEventItem[]>([]);
+  const [classicNarrative, setClassicNarrative] = useState<string>('');
+  const [classicScenarios, setClassicScenarios] = useState<string[]>([]);
+  const [classicModel, setClassicModel] = useState<string | null>(null);
+  const [classicExecMs, setClassicExecMs] = useState<number | null>(null);
+
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
   const [synthesisSeconds, setSynthesisSeconds] = useState<number>(0);
-  const [lastSynthesizedModel, setLastSynthesizedModel] = useState<string | null>(null);
-  const [lastExecutionTimeMs, setLastExecutionTimeMs] = useState<number | null>(null);
   const [synthesisError, setSynthesisError] = useState<string | null>(null);
 
-  // User Real-Life Scenario Popup Modal State
+  // Active mode derived view values
+  const manufacturedEvents = engineMode === 'classic' ? classicEvents : standardEvents;
+  const inferredEvents = engineMode === 'classic' ? classicInferredEvents : [];
+  const activeScenarioNarrative = engineMode === 'classic' ? classicNarrative : '';
+  const submittedScenarios = engineMode === 'classic' ? classicScenarios : [];
+  const lastSynthesizedModel = engineMode === 'classic' ? classicModel : standardModel;
+  const lastExecutionTimeMs = engineMode === 'classic' ? classicExecMs : standardExecMs;
+
+  // Classic-Only User Real-Life Scenarios / Questions Popup Modal State
   const [showScenarioModal, setShowScenarioModal] = useState<boolean>(false);
   const [scenarioStyle, setScenarioStyle] = useState<'numbers' | 'letters'>('numbers');
   const [scenarioDrafts, setScenarioDrafts] = useState<string[]>(['', '', '']);
-  const [submittedScenarios, setSubmittedScenarios] = useState<string[]>([]);
 
   // Prompt Inspector Modal State
   const [showPromptModal, setShowPromptModal] = useState<boolean>(false);
@@ -596,6 +630,83 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
     });
   }, [selectedYear, selectedMonth, natalLagnaIdx, natalRashiIdx, flattenedD1]);
 
+  // 2C-2. Layer 1 & Layer 2: Natal Promise + Dasha-Bhukti-PD Promise (used in CLASSIC mode ONLY)
+  const natalPromiseEval = useMemo<NatalDashaPromiseEvaluation | null>(() => {
+    try {
+      const profileInput: NatalPersonProfileInput = {
+        person_id: personId || activeProfile?.person_id || '001ME',
+        person_name: activeProfile?.person_name,
+        age: activeProfile?.age ?? null,
+        date_of_birth: (activeProfile as any)?.date_of_birth,
+        place_of_birth: (activeProfile as any)?.place_of_birth,
+        birth_lagna: activeProfile?.birth_lagna || RASHI_LIST_META[natalLagnaIdx - 1]?.eng || 'Sagittarius',
+        birth_rashi: activeProfile?.birth_rashi || RASHI_LIST_META[natalRashiIdx - 1]?.eng || 'Scorpio',
+        birth_star: (activeProfile as any)?.birth_star || 'Anuradha',
+        birth_star_pada: (activeProfile as any)?.birth_star_pada || 1,
+        starting_dasha_lord: (activeProfile as any)?.starting_dasha_lord,
+        dasha_balance_years: (activeProfile as any)?.dasha_balance_years,
+        dasha_balance_months: (activeProfile as any)?.dasha_balance_months,
+        dasha_balance_days: (activeProfile as any)?.dasha_balance_days,
+        dasha_balance_text: (activeProfile as any)?.dasha_balance_text
+      };
+
+      const placements: NatalPlacementRow[] = [
+        ...(flattenedD1 || []).map((p: any) => ({
+          chart_type: 'D1',
+          body_name: p.body_name || '',
+          rashi_name: p.rashi_name || '',
+          house_number: p.house_number,
+          nakshatra_name: p.nakshatra_name,
+          pada: p.pada,
+          degree_sputa: p.degree_sputa,
+          is_retrograde: Boolean(p.is_retrograde)
+        })),
+        ...(flattenedD9 || []).map((p: any) => ({
+          chart_type: 'D9',
+          body_name: p.body_name || '',
+          rashi_name: p.rashi_name || '',
+          house_number: p.house_number,
+          nakshatra_name: p.nakshatra_name,
+          pada: p.pada,
+          degree_sputa: p.degree_sputa,
+          is_retrograde: Boolean(p.is_retrograde)
+        }))
+      ];
+
+      if (placements.length === 0) return null;
+
+      const initial = evaluateNatalDashaPromise({
+        personId: profileInput.person_id,
+        profile: profileInput,
+        placements
+      });
+
+      const targetMdNorm = normalizeLordKey(selectedMd);
+      const targetAdNorm = normalizeLordKey(selectedAd);
+
+      const mdIdx = initial.dashaTree.findIndex(
+        m => normalizeLordKey(m.mdLord) === targetMdNorm || normalizeLordKey(m.cleanMdLord) === targetMdNorm
+      );
+      if (mdIdx === -1) return initial.evaluation;
+
+      const adIdx = initial.dashaTree[mdIdx].antardashas.findIndex(
+        a => normalizeLordKey(a.adLord) === targetAdNorm || normalizeLordKey(a.cleanAdLord) === targetAdNorm
+      );
+      const resolvedAdIdx = adIdx === -1 ? 0 : adIdx;
+
+      return evaluateNatalDashaPromise({
+        personId: profileInput.person_id,
+        profile: profileInput,
+        placements,
+        selectedMdIndex: mdIdx,
+        selectedAdIndex: resolvedAdIdx
+      }).evaluation;
+    } catch (err) {
+      console.warn('Classic Natal Promise evaluation fallback:', err);
+      return null;
+    }
+  }, [personId, activeProfile, natalLagnaIdx, natalRashiIdx, flattenedD1, flattenedD9, selectedMd, selectedAd]);
+
   // 2D. Sync Superset Snapshot upward whenever gate selections, Dasha, or synthesized events update
   useEffect(() => {
     if (!onSnapshotChange) return;
@@ -638,53 +749,17 @@ export const EventManufacturingEngine: React.FC<EventManufacturingEngineProps> =
     vedicSpecialEvents
   ]);
 
-  // 3. Complete Raw Prompt Payload Builder (General Events + Optional Scenario-Matched Inferred Events)
-  const buildPromptPayload = (scenariosList: string[]) => {
+  // 3A. STANDARD Mode Prompt Builder (Gochara & Delivery Gates ONLY — NO Natal Promise overlay, NO Scenarios)
+  const buildStandardPromptPayload = () => {
     const monthName = MONTH_NAMES[selectedMonth] || 'Active Month';
     const cleanHand = toCleanEnglishPlanet(selectedHandKey);
     const cleanMd = toCleanEnglishPlanet(selectedMd);
     const cleanAd = toCleanEnglishPlanet(selectedAd);
-    const hasScenarios = scenariosList.length > 0;
 
-    const scenarioContextBlock = hasScenarios
-      ? `
-
-[USER'S CURRENT REAL-LIFE SCENARIOS (GIVEN LIVED CONTEXT — NO YES/NO JUDGMENT ASKED)]
-The native has provided the following real-life situations they are currently going through. Treat these strictly as FACTUAL GIVEN CONTEXT — do NOT debate or judge whether these situations will or will not occur. Instead, correlate these active scenarios with the Delivering Hand (${cleanHand}), the 3 Nakshatra Entry Gates, the AD Pressure Chamber, Special Yogas, and Chandra Moon ignition windows to deduce concrete follow-on outcomes, timing windows, cautions, and opportunities ("inferredEvents"):
-${scenariosList.map(s => `- ${s}`).join('\n')}`
-      : '';
-
-    const scenarioLawBlock = hasScenarios
-      ? `
-9. DEDICATED CONTEXT-MATCHED "inferredEvents" SECTION (BELOW THE GENERAL EVENTS):
-   - FIRST, STILL manufacture and output the full 10 to 18+ normal general events inside "events" exactly as instructed above (do NOT replace or shrink "events").
-   - SECOND, generate a separate "inferredEvents" array (produce 1 to 3+ concrete inferred events per user scenario, typically 3 to 8+ total inferred events) that directly relate the user's stated scenarios above to the active Nakshatra gates, Special Yogas, AD Pressure Chamber, and Chandra Moon windows for ${monthName} ${selectedYear}.
-   - Every object in "inferredEvents" MUST include:
-     * "matchedScenario": Exact reference to the scenario(s) it addresses (e.g., "${scenariosList[0]?.slice(0, 60).replace(/"/g, "'") || 'Scenario 1'}")
-     * Plus "id", "title", "narrative", "probabilityScore", "portfolio", "gateTrigger", "hasMoonSupport", "moonWindowDates", "latencyStatus".`
-      : '';
-
-    const inferredJsonSchemaBlock = hasScenarios
-      ? `,
-  "inferredEvents": [
-    {
-      "id": "inf-1",
-      "matchedScenario": "${(scenariosList[0] || '1. Current user scenario').replace(/"/g, "'")}",
-      "title": "Scenario-matched inferred event title",
-      "narrative": "Concrete 1-to-2 line outcome or timing deduction connecting the user's stated scenario to this month's planetary gates and Moon windows.",
-      "probabilityScore": 82,
-      "portfolio": "Work | Money | Life | Health | Love | Friends | Trip",
-      "gateTrigger": "Matching Nakshatra gate + transit planet + AD chamber trigger",
-      "hasMoonSupport": true,
-      "moonWindowDates": "${gateDetails[0]?.moonIngressWindow || 'Oct 6–8'}",
-      "latencyStatus": "acute_moon_triggered"
-    }
-  ]`
-      : '';
-
-    return `You are an elite Classical Vedic Astrologer executing the "EVENT MANUFACTURING ENGINE" under Parashara & Nadi timing laws.
+    return `You are an elite Classical Vedic Astrologer executing the "EVENT MANUFACTURING ENGINE — STANDARD MODE (GOCHARA & DELIVERY GATES)" under Parashara & Nadi timing laws.
 
 [HORIZON & DELIVERING HAND IDENTIFICATION]
+- Engine Mode: STANDARD (Gochara Transits & 3 Nakshatra Delivery Gates Only)
 - Target Month: ${monthName} ${selectedYear}
 - Ascendant (Lagna): ${RASHI_LIST_META[natalLagnaIdx - 1]?.eng || 'Sagittarius'} (House 1)
 - Janma Rashi (Moon Sign): ${RASHI_LIST_META[natalRashiIdx - 1]?.eng || 'Scorpio'} (Janma Rashi)
@@ -726,7 +801,7 @@ ${gateDetails.map((g, idx) => {
 `;
 }).join('\n')}
 
-${vedicSpecialEvents.promptMarkdownBlock}${scenarioContextBlock}
+${vedicSpecialEvents.promptMarkdownBlock}
 
 [CRITICAL PARASHARA REASONING LAWS FOR EVENT MANUFACTURING & MOON TIMING]
 1. The Delivering Hand (${cleanHand}) acts as the executive delivery hand. Its 3 Nakshatras (${gateDetails.map(g => g.nakshatraName).join(', ')}) are the physical gates into the chart.
@@ -741,15 +816,17 @@ ${vedicSpecialEvents.promptMarkdownBlock}${scenarioContextBlock}
    Do NOT restrict yourself to only 6 events! Generate an exhaustive, granular inventory of ALL possible events (generate 10 to 18+ specific events) that can manifest across all 7 life portfolios: Health, Work, Money, Life, Love, Friends, Trip. Include every possible physical, contractual, financial, anatomical, and relational consequence under the 3 Nakshatra entry gates, Special Yogas (Parivartana/Neecha Bhanga/Stations), and the AD Pressure Chamber.
 7. MANDATORY ORDERING (ALL MOON-SUPPORTED IN-WINDOW CARDS FIRST, THEN NON-MOON CARDS):
    The "events" array MUST place ALL in-window Moon-supported/aspected cards ("hasMoonSupport": true, sorted descending by "probabilityScore" 95->60) AT THE TOP of the array, followed in the SAME list by active background-effort cards lacking an in-window Moon transit or 7th aspect ("hasMoonSupport": false, sorted descending by "probabilityScore" 55->25).
-8. For each event, provide:
+8. COMPLETE, CLEAR, UN-TRUNCATED DESCRIPTIONS:
+   For each event, write a clear, detailed 2-to-4 sentence manifestation narrative explaining concretely what happens, how the event unfolds, and exact Moon timing without cutting off or using ellipses.
+9. For each event, provide:
    - title: Direct headline of the event
-   - narrative: Crisp 1-to-2 line description distinguishing active effort vs in-window Moon/7th-aspect fruition (or explicitly stating no Moon transit/aspect in window if hasMoonSupport is false)
+   - narrative: Clear, complete, un-truncated manifestation description distinguishing active effort vs in-window Moon/7th-aspect fruition (or explicitly stating no Moon transit/aspect in window if hasMoonSupport is false)
    - probabilityScore: Integer probability (e.g. 70–95 for in-window Moon transit/7th-aspect triggers; 25–55 when no Moon transit/aspect overlaps the active window)
    - portfolio: Assign to one portfolio category from: Work, Life, Health, Money, Friends, Love, Trip
    - gateTrigger: The specific Nakshatra gate, chosen perspective, and planetary transit passage
    - hasMoonSupport: boolean (true ONLY if Moon transits or 7th-aspects the sign(s) INSIDE the active event date window)
    - moonWindowDates: string (only in-window Moon transit / 7th-aspect dates) if hasMoonSupport is true, or null
-   - latencyStatus: "acute_moon_triggered" | "dormant_latent"${scenarioLawBlock}
+   - latencyStatus: "acute_moon_triggered" | "dormant_latent"
 
 OUTPUT FORMAT REQUIREMENT:
 Return ONLY a valid JSON object matching this schema:
@@ -760,7 +837,7 @@ Return ONLY a valid JSON object matching this schema:
     {
       "id": "evt-1",
       "title": "Specific event title",
-      "narrative": "Crisp 1-to-2 line physical or experiential manifestation statement.",
+      "narrative": "Complete, clear, un-truncated manifestation statement detailing what happens and timing.",
       "probabilityScore": 85,
       "portfolio": "Health | Work | Money | Life | Love | Friends | Trip",
       "gateTrigger": "Nakshatra gate + transit planet passage + evaluation perspective",
@@ -768,18 +845,227 @@ Return ONLY a valid JSON object matching this schema:
       "moonWindowDates": "${gateDetails[0]?.moonIngressWindow || 'Oct 6–8'}",
       "latencyStatus": "acute_moon_triggered"
     }
-  ]${inferredJsonSchemaBlock}
+  ]
+}`;
+  };
+
+  // 3B. CLASSIC Mode Prompt Builder (FULL OVERLAY: Layer 1 Natal Promise + Layer 2 Dasha-Bhukti-PD Promise + Layer 3 Gochara & Gates + Optional Scenarios & Full Narrative)
+  const buildClassicPromptPayload = (scenariosList: string[]) => {
+    const monthName = MONTH_NAMES[selectedMonth] || 'Active Month';
+    const cleanHand = toCleanEnglishPlanet(selectedHandKey);
+    const cleanMd = toCleanEnglishPlanet(selectedMd);
+    const cleanAd = toCleanEnglishPlanet(selectedAd);
+    const hasScenarios = scenariosList.length > 0;
+
+    // Build Layer 1: Natal Promise & Full D1/D9 Summary
+    let layer1NatalBlock = '[LAYER 1: NATAL PROMISE & FULL CHART STRUCTURE]\n- Natal Promise data unavailable for this profile; rely on Lagna, Moon, and Dasha placements provided.';
+    let layer2DashaBlock = `[LAYER 2: RUNNING DASHA-BHUKTI-PD PROMISE]\n- MD: ${cleanMd} | AD: ${cleanAd} | Delivering Hand (PD): ${cleanHand}`;
+
+    if (natalPromiseEval) {
+      const ev = natalPromiseEval;
+      const baselineLines = NATAL_ASPECT_ORDER.map(id => {
+        const a = ev.baselineAspects[id];
+        return `  * ${a.label}: ${a.score}% (${a.band}) — ${a.verdict} | Focus Houses: ${a.focusHousesSummary} | Vargas: ${a.vargaSummary} | Key Factors: ${a.keyFactors.slice(0, 4).join('; ')}`;
+      }).join('\n');
+
+      const d1Lines = Object.values(ev.planetsD1).map(p => {
+        const flags: string[] = [];
+        if (p.isRetro) flags.push('Retro');
+        if (p.isCombust) flags.push('Combust');
+        if (p.isDebilitated) flags.push(p.hasNeechaBhanga ? 'Debilitated+NeechaBhanga' : 'Debilitated');
+        if (p.isVargottama) flags.push('Vargottama');
+        const sb = p.shadbalaRatio != null ? `Shadbala ${p.shadbalaRatio.toFixed(2)} (${p.shadbalaStatus})` : 'Shadbala N/A';
+        return `  * ${p.planet}: ${p.signName} (H${p.hLagna} from Lagna, H${p.hMoon} from Moon) ${p.degStr} | ${p.nakshatra} P${p.pada} | Dignity: ${p.dignity} | Owns: H${p.ownedHousesL.join('/H') || 'None'} | Nature: ${p.functionalNature} | D9: ${p.d9Sign} (H${p.d9House}, ${p.d9Dignity}) | SAV: ${p.savAtSeat} | ${sb}${flags.length ? ` | Flags: ${flags.join(', ')}` : ''} | Conjunct: ${p.conjunctWith.join(', ') || 'None'} | Incoming Aspects: ${p.incomingAspectors.join(', ') || 'None'}`;
+      }).join('\n');
+
+      const rajaYogas = (ev.yogasAndDoshas?.rajaYogas || []).slice(0, 8).map(y => y.name).join(', ') || 'None noted';
+      const doshas = (ev.yogasAndDoshas?.doshas || []).slice(0, 8).map(d => `${d.name} (${d.status})`).join(', ') || 'None noted';
+      const jaimini = (ev.jaiminiKarakas || []).slice(0, 5).map(k => `${k.rank}: ${k.planet} (${k.degStr}, H${k.hL})`).join(' | ');
+
+      layer1NatalBlock = `[LAYER 1: NATAL PROMISE & FULL D1/D9 CHART BLUEPRINT (WHAT THE BIRTH CHART ALLOWS)]
+- Lagna: ${ev.lagnaSign} | Janma Rashi: ${ev.moonSign} | Janma Star: ${ev.janmaStar}
+- Natal Promise Scores (ZERO transits — permanent baseline capability):
+${baselineLines}
+- Full Natal D1 + D9 Planetary Positions:
+${d1Lines}
+- Key Yogas: ${rajaYogas}
+- Key Doshas: ${doshas}
+- Jaimini Karakas: ${jaimini || 'N/A'}${ev.karakamsa ? ` | Karakamsa: ${ev.karakamsa.signName} (L${ev.karakamsa.hL}/M${ev.karakamsa.hM}/D9 H${ev.karakamsa.hD9})` : ''}`;
+
+      const formatLordBlock = (label: string, s: typeof ev.mdSummary, aspectsMap?: typeof ev.mdAspects) => {
+        const aspectLine = aspectsMap
+          ? NATAL_ASPECT_ORDER.map(id => `${aspectsMap[id].label}: ${aspectsMap[id].score}% (${aspectsMap[id].tone} — ${aspectsMap[id].verdict})`).join(' | ')
+          : '';
+        return `${label}: ${s.planet}
+  - Natal Seat: ${s.signName} (H${s.hLagna} from Lagna, H${s.hMoon} from Moon) ${s.degStr}, ${s.nakshatra} P${s.pada}, Dignity: ${s.dignity}${s.isRetro ? ' [Retro]' : ''}${s.isCombust ? ' [Combust]' : ''}${s.isDebilitated ? (s.hasNeechaBhanga ? ' [Debilitated+NeechaBhanga]' : ' [Debilitated]') : ''}
+  - Lordships (Houses Owned from Lagna): ${s.ownedHousesL.length ? `H${s.ownedHousesL.join(', H')}` : 'Nodal Axis'} | Functional Nature: ${s.functionalNature}
+  - D9 Navamsa: ${s.d9Sign} (H${s.d9House}, ${s.d9Dignity})${s.isVargottama ? ' [Vargottama]' : ''} | SAV at Seat: ${s.savAtSeat}
+  - Natal Conjunctions: ${s.conjunctWith.join(', ') || 'None'} | Natal Incoming Aspects: ${s.incomingAspectors.join(', ') || 'None'} | Natal Aspects Cast On Houses: ${s.aspectTargetsL.map(h => `H${h}`).join(', ') || 'None'}${aspectLine ? `\n  - Period Promise Scores: ${aspectLine}` : ''}`;
+      };
+
+      const matchingPdItem = ev.pdWalkthrough.find(
+        w => normalizeLordKey(w.pdOption.pdLord) === normalizeLordKey(selectedHandKey) ||
+             normalizeLordKey(w.pdOption.cleanPdLord) === normalizeLordKey(selectedHandKey)
+      );
+
+      const pdDetailBlock = matchingPdItem
+        ? `${formatLordBlock('DELIVERING HAND — PRATYANTARDASHA (PD) LORD', matchingPdItem.pdSummary, matchingPdItem.aspectEvaluations)}
+  - PD Overall Score & Tone: ${matchingPdItem.overallScore}% (${matchingPdItem.overallTone})
+  - PD ↔ MD Sambandha: ${matchingPdItem.linkToMd.houseDistanceD1}th house distance | ${matchingPdItem.linkToMd.patternLabel} | ${matchingPdItem.linkToMd.friendshipLabel} — ${matchingPdItem.linkToMd.summary}
+  - PD ↔ AD Sambandha: ${matchingPdItem.linkToAd.houseDistanceD1}th house distance | ${matchingPdItem.linkToAd.patternLabel} | ${matchingPdItem.linkToAd.friendshipLabel} — ${matchingPdItem.linkToAd.summary}
+  - PD Headline Promise: ${matchingPdItem.headlineSummary}
+  - Varga Highlights: ${matchingPdItem.vargaHighlights.join('; ') || 'None'}`
+        : `DELIVERING HAND — PRATYANTARDASHA (PD) LORD: ${cleanHand}`;
+
+      layer2DashaBlock = `[LAYER 2: RUNNING DASHA-BHUKTI-PD PROMISE (WHAT MD → AD → PD AUTHORIZE)]
+${formatLordBlock('MAHADASHA (MD) LORD — MACRO SEASON', ev.mdSummary, ev.mdAspects)}
+
+${formatLordBlock('ANTARDASHA (AD) LORD — SUB-PERIOD DRIVER', ev.adSummary, ev.adAspects)}
+  - MD ↔ AD Sambandha: ${ev.mdAdSambandha.houseDistanceD1}th house distance | ${ev.mdAdSambandha.patternLabel} | ${ev.mdAdSambandha.friendshipLabel} | Mutual Link: ${ev.mdAdSambandha.mutualConnection} — ${ev.mdAdSambandha.summary}
+  - AD Executive Promise: ${ev.adExecutiveSummary}
+
+${pdDetailBlock}`;
+    }
+
+    const scenarioContextBlock = hasScenarios
+      ? `
+
+[USER'S PROVIDED SCENARIOS / QUESTIONS (CLASSIC ONLY — GIVEN REAL-LIFE CONTEXT)]
+The native has shared these real-life situations/questions they are currently navigating. Treat stated situations strictly as FACTUAL GIVEN CONTEXT (do NOT dismiss or debate whether they are happening). Overlay these scenarios onto Layer 1 (Natal Promise), Layer 2 (MD/AD/PD Dasha-Bhukti authorization & Sambandha), and Layer 3 (Gochara transits, AD chamber, 3 Nakshatra gates, Special Yogas & Moon windows) to:
+1. Build a rich, cohesive, COMPLETE, un-truncated multi-paragraph "scenarioNarrative" answering and weaving all 3 scenarios/questions together in plain, deeply interpretative language.
+2. Produce concrete "inferredEvents" below the general events matching each scenario directly to planetary triggers and dates.
+Provided Scenarios / Questions:
+${scenariosList.map(s => `- ${s}`).join('\n')}`
+      : '';
+
+    const scenarioLawBlock = hasScenarios
+      ? `
+10. CLASSIC SCENARIO NARRATIVE & CONTEXT-MATCHED "inferredEvents" (BOTH REQUIRED):
+    - Output a thorough, multi-paragraph "scenarioNarrative" (minimum 3-5 rich paragraphs, completely un-truncated) built directly around the user's scenarios/questions, clearly explaining:
+      (a) what the Natal Promise (Layer 1) sets as baseline capacity/pattern,
+      (b) what the active MD → AD → PD Dasha-Bhukti (Layer 2) currently authorizes or restricts,
+      (c) how ${monthName} ${selectedYear} Gochara transits, aspects, Special Yogas, and Moon ignition windows (Layer 3) play out each scenario specifically with clear guidance and timing windows.
+    - ALSO keep ALL 10 to 18+ detailed general events inside "events".
+    - ALSO output a separate "inferredEvents" array (at least 1 to 3 concrete inferred events per user scenario) where every object includes "matchedScenario" referencing which scenario/question it addresses.`
+      : '';
+
+    const scenarioJsonSchemaBlock = hasScenarios
+      ? `,
+  "scenarioNarrative": "Full multi-paragraph interpretative narrative weaving together all provided user scenarios/questions through Layer 1 (Natal Promise), Layer 2 (MD/AD/PD Dasha-Bhukti), and Layer 3 (Gochara transits, aspects, gates & Moon timing). Write in complete, clear prose with paragraph breaks (\\n\\n). Do not truncate.",
+  "inferredEvents": [
+    {
+      "id": "inf-1",
+      "matchedScenario": "${(scenariosList[0] || '1. Current user scenario').replace(/"/g, "'")}",
+      "title": "Scenario-matched inferred event title",
+      "narrative": "Complete, detailed, un-truncated multi-sentence deduction linking Layer 1 Natal Promise + Layer 2 MD/AD/PD + Layer 3 transits/Moon windows directly to the user's scenario.",
+      "probabilityScore": 84,
+      "portfolio": "Work | Money | Life | Health | Love | Friends | Trip",
+      "gateTrigger": "Natal promise link + MD/AD/PD link + Nakshatra gate + transit/aspect trigger",
+      "hasMoonSupport": true,
+      "moonWindowDates": "${gateDetails[0]?.moonIngressWindow || 'Oct 6–8'}",
+      "latencyStatus": "acute_moon_triggered"
+    }
+  ]`
+      : '';
+
+    return `You are an elite Classical Vedic Astrologer executing the "EVENT MANUFACTURING ENGINE — CLASSIC OVERLAY MODE (NATAL PROMISE + DASHA BHUKTI + GOCHARA & GATES)" under full Parashara & Nadi timing laws.
+
+Your interpretation MUST strictly follow the 3-Layer Classical Overlay hierarchy:
+  • LAYER 1 (Natal Promise): What the birth chart permanently promises, allows, supports, or restricts.
+  • LAYER 2 (Running Dasha-Bhukti-PD): What the current Mahadasha (MD), Antardasha (AD), and Delivering Hand (PD) lords — plus their Sambandha, dignity, lordships, and aspects — unlock right now.
+  • LAYER 3 (Gochara Transits & Delivery Gates): How this month's transiting planets, aspects, AD Pressure Chamber, 3 Nakshatra Entry Gates, Special Yogas (Parivartana/Neecha Bhanga/Stations), and Chandra Moon windows deliver those promised themes into concrete events!
+  Never predict an isolated transit event without interpreting how it interacts with the Natal Promise and running MD/AD/PD lords!
+
+[HORIZON & TARGET PERIOD]
+- Engine Mode: CLASSIC OVERLAY (Natal Promise → Dasha-Bhukti-PD → Gochara Transits & Gates${hasScenarios ? ' → User Scenarios' : ''})
+- Target Month: ${monthName} ${selectedYear}
+
+${layer1NatalBlock}
+
+${layer2DashaBlock}
+
+[LAYER 3A: ANTARDASHA (AD) PRESSURE CHAMBER & GOCHARA DYNAMICS: ${adChamberDynamics.adCleanName} IN ${adChamberDynamics.adNatalRashiName} (HOUSE ${adChamberDynamics.adNatalHouseFromLagna})]
+- AD Natal Seat: House ${adChamberDynamics.adNatalHouseFromLagna} from Lagna, House ${adChamberDynamics.adNatalHouseFromRashi} from Moon (${adChamberDynamics.adNatalRashiName})
+- Direct Gochara Conjunctions in Chamber: ${adChamberDynamics.directOccupants.length > 0 ? adChamberDynamics.directOccupants.map(o => `${o.cleanName}${o.dignity === 'exalted' ? ' [EXALTED / UCCHAM (+45 pts)]' : ''} (${o.pressurePoints > 0 ? `+${o.pressurePoints}` : o.pressurePoints} pts) - ${o.somaticInfluence}`).join(' | ') : 'Clear Chamber (No transits physically standing inside)'}
+- Incoming Parashari Drishti (Aspects) on Chamber: ${adChamberDynamics.incomingAspects.length > 0 ? adChamberDynamics.incomingAspects.map(a => `${a.cleanName} [${a.aspectLabel} from H${a.sourceHouseFromLagna}] (${a.pressurePoints > 0 ? `+${a.pressurePoints}` : a.pressurePoints} pts) - ${a.karmicMechanism}`).join(' | ') : 'No direct Parashari aspects'}
+- Net Chamber Energy State: ${adChamberDynamics.polarityLabel} (Net Score: ${adChamberDynamics.netScore > 0 ? `+${adChamberDynamics.netScore}` : adChamberDynamics.netScore} pts)
+- Atmosphere & Manifestation Mode: ${adChamberDynamics.chamberAtmosphereNarrative}
+- Lordship Houses Ruled by ${adChamberDynamics.adCleanName}: ${adChamberDynamics.ruledHouses.map(rh => `House ${rh.houseFromLagna} (${rh.rashiName}: Transits = ${rh.occupants.join(', ') || 'None'})`).join('; ')}
+- Physical Delivery Coupling: Pent-up pressure accumulated in the ${adChamberDynamics.adCleanName} AD chamber discharges through ${adChamberDynamics.pdCleanName}'s 3 Nakshatra Gates, with primary venting via Gate: ${adChamberDynamics.peakVentingGate}.
+
+[LAYER 3B: THE THREE NAKSHATRA ENTRY GATES FOR DELIVERING HAND: ${cleanHand}]
+${gateDetails.map((g, idx) => {
+  const pMode = gatePerspectives[idx] || 'combined';
+  const pLabel = pMode === 'lagna'
+    ? 'EVALUATED FROM LAGNA (Physical Body, Anatomy, Somatic Scars & Vulnerability)'
+    : pMode === 'rashi'
+    ? 'EVALUATED FROM JANMA RASHI (Psychological Fruition, Mental Perception & Fortunes)'
+    : 'COMBINED DUAL SYNTHESIS (Lagna Somatic Vulnerability + Moon Experiential Fruition)';
+
+  const grahasStr = g.activeGrahasInGate.length > 0
+    ? g.activeGrahasInGate.map(gr => `${gr.name} [${gr.passageWindow || 'In Gate'}]`).join(', ')
+    : 'None (Clear Gate)';
+
+  return `Gate ${idx + 1}: ${g.nakshatraName} in ${g.rashiName}
+- Chosen Evaluation Perspective: ${pLabel}
+- House from Lagna: House ${g.houseFromLagna}
+- House from Janma Rashi (Moon): House ${g.houseFromRashi}
+- Anatomical Seat & Karakatwa: ${g.anatomicalSeat} — ${g.significations}
+- Transiting Grahas & People Passing/Crashing in this Gate: ${grahasStr}
+- Moon (Chandra) Acute Ignition Window: ${g.moonIngressWindow || 'Approx. 2.5-day lunar trigger'}
+`;
+}).join('\n')}
+
+[LAYER 3C: SPECIAL MONTHLY TRANSIT YOGAS & STATIONS]
+${vedicSpecialEvents.promptMarkdownBlock}${scenarioContextBlock}
+
+[CRITICAL CLASSIC OVERLAY & EVENT MANUFACTURING LAWS]
+1. ALWAYS START FROM NATAL PROMISE & DASHA-BHUKTI: For every event, ground WHY it can manifest in the native's chart by connecting (a) Natal Promise & D1/D9 strength, (b) MD/AD/PD lordships, dignity & Sambandha, and (c) the Gochara transit/aspect/gate triggering it in ${monthName} ${selectedYear}.
+2. The Delivering Hand (${cleanHand}) acts as the executive delivery hand releasing the MD/AD promise through its 3 Nakshatras (${gateDetails.map(g => g.nakshatraName).join(', ')}).
+3. [STRICT CHRONOLOGICAL IN-WINDOW CHANDRA (MOON) TRANSIT & 7TH-ASPECT LAW]:
+   - Mark an event as "hasMoonSupport": true, "latencyStatus": "acute_moon_triggered" ONLY when the Moon transits through OR casts a 7th direct aspect onto the involved sign(s) INSIDE that event's active date window!
+   - NEVER cite pre-activation or post-window Moon dates as active triggers.
+   - If NO in-window Moon transit or 7th aspect overlaps the window, set "hasMoonSupport": false, "latencyStatus": "dormant_latent", "moonWindowDates": null, score 25–55, and state explicitly in narrative that Moon neither transits nor casts a 7th aspect during the active window.
+4. Respect each gate's chosen evaluation perspective (From Lagna = physical body & anatomy; From Janma = psychological fruition & fortune; Combined = dual synthesis).
+5. Explicitly manufacture concrete event cards for active Parivartana, Debilitation / Neecha Bhanga reversal, and Retrograde <-> Direct same-sign motion shifts overlaid onto the native's Dasha/Natal houses.
+6. MANUFACTURE ALL POSSIBLE EVENTS (COMPREHENSIVE FULL INVENTORY): Generate 10 to 18+ specific events across all 7 life portfolios: Health, Work, Money, Life, Love, Friends, Trip.
+7. MANDATORY ORDERING: ALL in-window Moon-supported/aspected cards ("hasMoonSupport": true, sorted descending 95->60) FIRST, followed by dormant/background-effort cards ("hasMoonSupport": false, sorted descending 55->25).
+8. VERY DESCRIPTIVE, FULL, UN-TRUNCATED TEXT (MANDATORY): Do NOT cut off sentences, do NOT write terse 1-line blurbs, and do NOT summarize away nuance! For every event's "narrative", write a clear, detailed 3-to-5 sentence explanation covering: (i) the concrete real-world event manifestation, (ii) how the Natal Promise and MD/AD/PD Dasha lords authorize/color it, (iii) how the Gochara transit/aspect & Nakshatra gate execute it, and (iv) exact timing / Moon ignition vs background effort guidance.
+9. For each event, provide: id, title, narrative, probabilityScore, portfolio, gateTrigger, hasMoonSupport, moonWindowDates, latencyStatus.${scenarioLawBlock}
+
+OUTPUT FORMAT REQUIREMENT:
+Return ONLY a valid JSON object matching this schema:
+{
+  "deliveringHand": "${cleanHand}",
+  "specialEventsOneLiner": "${vedicSpecialEvents.consolidatedOneLiner.replace(/"/g, "'")}",
+  "events": [
+    {
+      "id": "evt-1",
+      "title": "Specific event title",
+      "narrative": "Full, clear, detailed multi-sentence Classic explanation integrating Natal Promise, MD/AD/PD Dasha-Bhukti authorization, Gochara transit/aspect execution, and exact Moon timing window without truncating anything.",
+      "probabilityScore": 86,
+      "portfolio": "Health | Work | Money | Life | Love | Friends | Trip",
+      "gateTrigger": "Natal Promise + MD/AD/PD Link + Nakshatra Gate + Transit/Aspect Trigger",
+      "hasMoonSupport": true,
+      "moonWindowDates": "${gateDetails[0]?.moonIngressWindow || 'Oct 6–8'}",
+      "latencyStatus": "acute_moon_triggered"
+    }
+  ]${scenarioJsonSchemaBlock}
 }`;
   };
 
   const activeScenariosForPrompt = useMemo(() => {
-    if (submittedScenarios.length > 0) return submittedScenarios;
+    if (engineMode !== 'classic') return [];
+    if (classicScenarios.length > 0) return classicScenarios;
     return formatScenariosList(scenarioDrafts, scenarioStyle);
-  }, [submittedScenarios, scenarioDrafts, scenarioStyle]);
+  }, [engineMode, classicScenarios, scenarioDrafts, scenarioStyle]);
 
   const promptPayload = useMemo(() => {
-    return buildPromptPayload(activeScenariosForPrompt);
-  }, [selectedMonth, selectedYear, natalLagnaIdx, natalRashiIdx, selectedMd, selectedAd, selectedHandKey, activeDashaHierarchy, gateDetails, gatePerspectives, adChamberDynamics, vedicSpecialEvents, activeScenariosForPrompt]);
+    if (engineMode === 'classic') {
+      return buildClassicPromptPayload(activeScenariosForPrompt);
+    }
+    return buildStandardPromptPayload();
+  }, [engineMode, selectedMonth, selectedYear, natalLagnaIdx, natalRashiIdx, selectedMd, selectedAd, selectedHandKey, activeDashaHierarchy, gateDetails, gatePerspectives, adChamberDynamics, vedicSpecialEvents, natalPromiseEval, activeScenariosForPrompt]);
 
   // Copy prompt helper
   const handleCopyPrompt = async () => {
@@ -821,13 +1107,24 @@ Return ONLY a valid JSON object matching this schema:
     setSynthesisError('Synthesis request cancelled by user.');
   };
 
+  const handleTriggerManufacture = () => {
+    setSynthesisError(null);
+    if (engineMode === 'classic') {
+      // Classic mode opens the Scenario/Questions popup first
+      setShowScenarioModal(true);
+    } else {
+      // Standard mode runs directly without scenarios
+      handleSynthesizeEvents([], 'standard');
+    }
+  };
+
   const openScenarioModal = () => {
     setSynthesisError(null);
     setShowScenarioModal(true);
   };
 
-  // Generic LLM Synthesis Execution supporting Gemini, Claude, and Ollama
-  const handleSynthesizeEvents = async (scenariosOverride?: string[]) => {
+  // Generic LLM Synthesis Execution supporting Gemini, Claude, and Ollama for both Standard & Classic modes
+  const handleSynthesizeEvents = async (scenariosOverride?: string[], modeOverride?: EventEngineMode) => {
     if (synthesisAbortRef.current) {
       try {
         synthesisAbortRef.current.abort();
@@ -836,8 +1133,34 @@ Return ONLY a valid JSON object matching this schema:
     const controller = new AbortController();
     synthesisAbortRef.current = controller;
 
-    const scenariosToUse = scenariosOverride !== undefined ? scenariosOverride : submittedScenarios;
-    const activePrompt = buildPromptPayload(scenariosToUse);
+    const targetMode: EventEngineMode = modeOverride || engineMode;
+    const scenariosToUse = targetMode === 'classic'
+      ? (scenariosOverride !== undefined ? scenariosOverride : classicScenarios)
+      : [];
+    const activePrompt = targetMode === 'classic'
+      ? buildClassicPromptPayload(scenariosToUse)
+      : buildStandardPromptPayload();
+
+    const applyResults = (
+      parsedEvents: ManufacturedEventItem[],
+      parsedInferred: ManufacturedEventItem[],
+      parsedNarrative: string,
+      modelLabel: string,
+      elapsedMs: number
+    ) => {
+      if (targetMode === 'classic') {
+        setClassicEvents(parsedEvents);
+        setClassicInferredEvents(parsedInferred);
+        setClassicNarrative(parsedNarrative);
+        setClassicScenarios(scenariosToUse);
+        setClassicModel(modelLabel);
+        setClassicExecMs(elapsedMs);
+      } else {
+        setStandardEvents(parsedEvents);
+        setStandardModel(modelLabel);
+        setStandardExecMs(elapsedMs);
+      }
+    };
 
     setIsSynthesizing(true);
     setSynthesisError(null);
@@ -865,8 +1188,8 @@ Return ONLY a valid JSON object matching this schema:
           keep_alive: '5m',
           options: {
             temperature: 0.3,
-            num_predict: scenariosToUse.length > 0 ? 4000 : 2500,
-            num_ctx: 8192
+            num_predict: targetMode === 'classic' ? 6000 : 3500,
+            num_ctx: targetMode === 'classic' ? 12288 : 8192
           }
         };
 
@@ -907,15 +1230,12 @@ Return ONLY a valid JSON object matching this schema:
         }
 
         const rawLlmText = data.response || data.text || '';
-        const { events: parsedEvents, inferredEvents: parsedInferred } = parseEventsFromLlmResponse(rawLlmText);
+        const { events: parsedEvents, inferredEvents: parsedInferred, scenarioNarrative } = parseEventsFromLlmResponse(rawLlmText);
         if (parsedEvents.length === 0) {
           throw new Error(`Qwen responded, but returned an unparseable event list format. Raw output: ${rawLlmText.slice(0, 150)}...`);
         }
 
-        setManufacturedEvents(parsedEvents);
-        setInferredEvents(parsedInferred);
-        setLastSynthesizedModel(`Local ${localModel} (Ollama)`);
-        setLastExecutionTimeMs(Date.now() - startMs);
+        applyResults(parsedEvents, parsedInferred, scenarioNarrative, `Local ${localModel} (Ollama)`, Date.now() - startMs);
 
       } else if (selectedProvider === 'claude_sonnet' || selectedProvider === 'claude_fable' || selectedProvider === 'claude_haiku') {
         // 2. ANTHROPIC CLAUDE (Sonnet, Fable 5.1, or Haiku)
@@ -936,6 +1256,7 @@ Return ONLY a valid JSON object matching this schema:
           prompt: activePrompt,
           model: activeClaudeModel,
           apiKey: activeClaudeKey || undefined,
+          maxTokens: 16000,
           thinkingMode: selectedProvider === 'claude_fable' ? 'auto' : undefined
         };
 
@@ -957,15 +1278,12 @@ Return ONLY a valid JSON object matching this schema:
         }
 
         const rawLlmText = data.text || '';
-        const { events: parsedEvents, inferredEvents: parsedInferred } = parseEventsFromLlmResponse(rawLlmText);
+        const { events: parsedEvents, inferredEvents: parsedInferred, scenarioNarrative } = parseEventsFromLlmResponse(rawLlmText);
         if (parsedEvents.length === 0) {
           throw new Error('Claude responded, but returned an unparseable event list format. Inspect the prompt payload.');
         }
 
-        setManufacturedEvents(parsedEvents);
-        setInferredEvents(parsedInferred);
-        setLastSynthesizedModel(data.model || activeClaudeModel);
-        setLastExecutionTimeMs(Date.now() - startMs);
+        applyResults(parsedEvents, parsedInferred, scenarioNarrative, data.model || activeClaudeModel, Date.now() - startMs);
 
       } else {
         // 3. GOOGLE GEMINI
@@ -1002,15 +1320,12 @@ Return ONLY a valid JSON object matching this schema:
         }
 
         const rawLlmText = data.text || '';
-        const { events: parsedEvents, inferredEvents: parsedInferred } = parseEventsFromLlmResponse(rawLlmText);
+        const { events: parsedEvents, inferredEvents: parsedInferred, scenarioNarrative } = parseEventsFromLlmResponse(rawLlmText);
         if (parsedEvents.length === 0) {
           throw new Error('Gemini responded, but returned an unparseable event list format. Inspect the prompt payload.');
         }
 
-        setManufacturedEvents(parsedEvents);
-        setInferredEvents(parsedInferred);
-        setLastSynthesizedModel(data.model || modelToUse);
-        setLastExecutionTimeMs(Date.now() - startMs);
+        applyResults(parsedEvents, parsedInferred, scenarioNarrative, data.model || modelToUse, Date.now() - startMs);
       }
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) {
@@ -1054,6 +1369,7 @@ Return ONLY a valid JSON object matching this schema:
       dashaStartDate: activeDashaHierarchy.startDate,
       dashaEndDate: activeDashaHierarchy.endDate,
       deliveringHand: toCleanEnglishPlanet(selectedHandKey),
+      engineMode,
       gates: gateDetails.map((g, idx) => ({
         nakshatraName: g.nakshatraName,
         rashiName: g.rashiName,
@@ -1070,8 +1386,9 @@ Return ONLY a valid JSON object matching this schema:
         moonIngressWindow: g.moonIngressWindow
       })),
       events: manufacturedEvents,
-      userScenarios: submittedScenarios.length > 0 ? submittedScenarios : undefined,
-      inferredEvents: inferredEvents.length > 0 ? inferredEvents : undefined,
+      userScenarios: engineMode === 'classic' && classicScenarios.length > 0 ? classicScenarios : undefined,
+      scenarioNarrative: engineMode === 'classic' && classicNarrative ? classicNarrative : undefined,
+      inferredEvents: engineMode === 'classic' && classicInferredEvents.length > 0 ? classicInferredEvents : undefined,
       adChamber: {
         adLord: adChamberDynamics.adCleanName,
         seat: `${adChamberDynamics.adNatalRashiName} (House ${adChamberDynamics.adNatalHouseFromLagna})`,
@@ -1097,11 +1414,18 @@ Return ONLY a valid JSON object matching this schema:
   };
 
   const handleClearManufacturedEvents = () => {
-    setManufacturedEvents([]);
-    setInferredEvents([]);
-    setSubmittedScenarios([]);
-    setLastSynthesizedModel(null);
-    setLastExecutionTimeMs(null);
+    if (engineMode === 'classic') {
+      setClassicEvents([]);
+      setClassicInferredEvents([]);
+      setClassicNarrative('');
+      setClassicScenarios([]);
+      setClassicModel(null);
+      setClassicExecMs(null);
+    } else {
+      setStandardEvents([]);
+      setStandardModel(null);
+      setStandardExecMs(null);
+    }
     setSynthesisError(null);
     setConfirmClearEvents(false);
   };
@@ -1303,6 +1627,57 @@ Return ONLY a valid JSON object matching this schema:
             </div>
           )}
 
+          {/* Mode Switcher: STANDARD vs CLASSIC right next to Manufacture Events in LLM */}
+          <div
+            className="glass-segmented inline-flex items-center p-0.5 rounded-xl border border-purple-500/35"
+            role="group"
+            aria-label="Event Engine Mode"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setEngineMode('standard');
+                setSynthesisError(null);
+                setConfirmClearEvents(false);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5 ${
+                engineMode === 'standard'
+                  ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-950 shadow'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="Standard: Only considers Gochara transits & 3 Nakshatra Delivery Gates (no scenarios)"
+            >
+              <span>Standard</span>
+              {standardEvents.length > 0 && (
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                  {standardEvents.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEngineMode('classic');
+                setSynthesisError(null);
+                setConfirmClearEvents(false);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer flex items-center gap-1.5 ${
+                engineMode === 'classic'
+                  ? 'bg-purple-600 text-white shadow'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="Classic Overlay: Considers Natal Promise + Dasha Bhukti + Gochara transits + your 3 scenarios & narrative"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Classic</span>
+              {classicEvents.length > 0 && (
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-400/25 text-amber-200">
+                  {classicEvents.length}{classicInferredEvents.length > 0 ? `+${classicInferredEvents.length}` : ''}
+                </span>
+              )}
+            </button>
+          </div>
+
           {/* Primary Action Button: MANUFACTURE EVENTS IN LLM */}
           {isSynthesizing && (
             <button
@@ -1316,14 +1691,41 @@ Return ONLY a valid JSON object matching this schema:
           )}
           <button
             type="button"
-            onClick={openScenarioModal}
+            onClick={handleTriggerManufacture}
             disabled={isSynthesizing}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-white font-extrabold text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95 disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSynthesizing ? 'animate-spin' : ''}`} />
-            <span className="tabular-nums">{isSynthesizing ? `Synthesizing via ${activeProviderName} (${synthesisSeconds}s)...` : 'Manufacture Events in LLM'}</span>
+            <span className="tabular-nums">
+              {isSynthesizing
+                ? `Synthesizing ${engineMode === 'classic' ? 'Classic' : 'Standard'} (${synthesisSeconds}s)...`
+                : `Manufacture Events in LLM`}
+            </span>
           </button>
         </div>
+      </div>
+
+      {/* MODE EXPLANATION BAR */}
+      <div className="glass-subpanel rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        {engineMode === 'classic' ? (
+          <div className="flex flex-wrap items-center gap-2 text-purple-900 dark:text-purple-200">
+            <span className="font-black uppercase tracking-wider px-2 py-0.5 rounded bg-purple-500/20 border border-purple-500/40">
+              Classic Mode
+            </span>
+            <span className="font-medium">
+              Overlay: <strong>Layer 1 Natal Promise</strong> (D1/D9/Yogas/SAV) &rarr; <strong>Layer 2 Dasha-Bhukti-PD Promise</strong> (MD/AD/PD seats, lordships &amp; Sambandha) &rarr; <strong>Layer 3 Gochara &amp; Delivery Gates</strong> + <strong>Your Scenarios &amp; Full Narrative</strong>.
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 text-slate-700 dark:text-slate-300">
+            <span className="font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-500/15 border border-slate-500/35 text-slate-900 dark:text-slate-100">
+              Standard Mode
+            </span>
+            <span className="font-medium">
+              Only considers <strong>Gochara transits, AD Pressure Chamber &amp; 3 Nakshatra Delivery Gates</strong> (no Natal Promise overlay, no scenarios).
+            </span>
+          </div>
+        )}
       </div>
 
       {/* ERROR BANNER IF LLM CALL RETURNED AN ERROR */}
@@ -1777,10 +2179,38 @@ Return ONLY a valid JSON object matching this schema:
       {/* SECTION 3: MANUFACTURED EVENTS (DIRECT FROM LLM - NO HARDCODED PRE-POPULATION) */}
       <div className="space-y-3 pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 uppercase tracking-wider">
-            <Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-            <span>3. Manufactured Probable Events ({manufacturedEvents.length} Events):</span>
-          </label>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 uppercase tracking-wider">
+              <Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span>
+                3. Manufactured Probable Events — {engineMode === 'classic' ? 'Classic Overlay' : 'Standard (Gochara & Gates)'} ({manufacturedEvents.length} Events):
+              </span>
+            </label>
+            <div className="glass-segmented inline-flex items-center p-0.5 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setEngineMode('standard')}
+                className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold transition cursor-pointer ${
+                  engineMode === 'standard'
+                    ? 'bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-950'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Standard View ({standardEvents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEngineMode('classic')}
+                className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold transition cursor-pointer ${
+                  engineMode === 'classic'
+                    ? 'bg-purple-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Classic View ({classicEvents.length})
+              </button>
+            </div>
+          </div>
           <div className="flex items-center gap-2">
             {lastExecutionTimeMs !== null && (
               <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono font-semibold tabular-nums">
@@ -1872,19 +2302,21 @@ Return ONLY a valid JSON object matching this schema:
             </div>
             <div className="space-y-1 max-w-lg mx-auto">
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                Ready to Manufacture Events for {toCleanEnglishPlanet(selectedHandKey)}
+                Ready to Manufacture {engineMode === 'classic' ? 'Classic Overlay' : 'Standard'} Events for {toCleanEnglishPlanet(selectedHandKey)}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                The 3 Nakshatra entry gates, their transiting grahas, and your selected per-gate icon switches are set. Click below to synthesize and manifest the probable events in {activeProviderName}.
+                {engineMode === 'classic'
+                  ? `Overlays Layer 1 Natal Promise + Layer 2 Dasha-Bhukti-PD + Layer 3 Gochara & 3 Nakshatra Gates, and lets you add your 3 scenarios for a full interpretative narrative and inferred events in ${activeProviderName}.`
+                  : `Uses Gochara transits, the AD Pressure Chamber, and the 3 Nakshatra Delivery Gates (no Natal Promise overlay or scenarios) in ${activeProviderName}.`}
               </p>
             </div>
             <button
               type="button"
-              onClick={openScenarioModal}
+              onClick={handleTriggerManufacture}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-extrabold text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95"
             >
               <Zap className="w-4 h-4 fill-current text-amber-300" />
-              <span>Manufacture Events in LLM</span>
+              <span>{engineMode === 'classic' ? 'Manufacture Classic Events + Scenarios' : 'Manufacture Standard Events in LLM'}</span>
             </button>
           </div>
         )}
@@ -1968,14 +2400,14 @@ Return ONLY a valid JSON object matching this schema:
                   </div>
                 )}
 
-                {/* 1-2 LINE MANIFESTATION NARRATIVE */}
-                <p className="glass-control text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed font-medium p-3 rounded-lg">
+                {/* FULL UN-TRUNCATED MANIFESTATION DESCRIPTION */}
+                <p className="glass-control text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed font-medium p-3.5 rounded-lg whitespace-pre-wrap break-words">
                   {event.narrative}
                 </p>
 
                 {/* Astrological Gate Trigger */}
                 {event.gateTrigger && (
-                  <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-0.5">
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-0.5 whitespace-pre-wrap break-words">
                     <strong className="text-purple-800 dark:text-purple-300">Trigger Mechanism: </strong>
                     <span>{event.gateTrigger}</span>
                   </div>
@@ -1985,8 +2417,30 @@ Return ONLY a valid JSON object matching this schema:
           </div>
         )}
 
-        {/* INFERRED EVENTS FOR YOU (MATCHED TO USER'S PROVIDED SCENARIOS - RENDERED BELOW GENERAL EVENTS) */}
-        {!isSynthesizing && (inferredEvents.length > 0 || (manufacturedEvents.length > 0 && submittedScenarios.length > 0)) && (
+        {/* CLASSIC-ONLY: FULL INTERPRETATIVE NARRATIVE BUILT FROM USER'S 3 SCENARIOS / QUESTIONS */}
+        {!isSynthesizing && engineMode === 'classic' && activeScenarioNarrative && (
+          <div className="space-y-3 pt-4 mt-4 border-t border-purple-500/35">
+            <div className="glass-subpanel p-3.5 rounded-xl border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span className="text-xs sm:text-sm font-black uppercase text-slate-900 dark:text-white tracking-wider">
+                    Classic Interpretative Narrative (Built From Your Scenarios)
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Full, un-truncated synthesis overlaying your scenarios onto Natal Promise, Dasha-Bhukti-PD, and {MONTH_NAMES[selectedMonth]} {selectedYear} transits.
+                </p>
+              </div>
+            </div>
+            <div className="glass-panel border-purple-500/45 rounded-xl p-4 sm:p-5 text-xs sm:text-sm text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap break-words space-y-2">
+              {activeScenarioNarrative}
+            </div>
+          </div>
+        )}
+
+        {/* CLASSIC-ONLY: INFERRED EVENTS FOR YOU (MATCHED TO USER'S PROVIDED SCENARIOS - RENDERED BELOW GENERAL EVENTS) */}
+        {!isSynthesizing && engineMode === 'classic' && (inferredEvents.length > 0 || (manufacturedEvents.length > 0 && submittedScenarios.length > 0)) && (
           <div className="space-y-3 pt-4 mt-4 border-t border-purple-500/30">
             <div className="glass-subpanel p-3.5 rounded-xl border-purple-500/45 flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
@@ -2079,12 +2533,12 @@ Return ONLY a valid JSON object matching this schema:
                     </div>
                   )}
 
-                  <p className="glass-control text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed font-medium p-3 rounded-lg">
+                  <p className="glass-control text-xs sm:text-[13px] text-slate-800 dark:text-slate-200 leading-relaxed font-medium p-3.5 rounded-lg whitespace-pre-wrap break-words">
                     {event.narrative}
                   </p>
 
                   {event.gateTrigger && (
-                    <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-0.5">
+                    <div className="text-[11px] text-slate-600 dark:text-slate-400 pt-0.5 whitespace-pre-wrap break-words">
                       <strong className="text-purple-800 dark:text-purple-300">Trigger Mechanism: </strong>
                       <span>{event.gateTrigger}</span>
                     </div>
@@ -2096,7 +2550,7 @@ Return ONLY a valid JSON object matching this schema:
                 <span>The selected model did not return separate inferred events for these scenarios. Try re-running or switching to Gemini / Claude.</span>
                 <button
                   type="button"
-                  onClick={() => handleSynthesizeEvents(submittedScenarios)}
+                  onClick={() => handleSynthesizeEvents(submittedScenarios, 'classic')}
                   className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition cursor-pointer"
                 >
                   Re-Run Inference
@@ -2106,25 +2560,6 @@ Return ONLY a valid JSON object matching this schema:
           </div>
         )}
       </div>
-
-      {/* 100% PRIVATE SCREEN PREDICTION COPILOT (OLLAMA / LOCAL LLM ONLY - ZERO PII TO PUBLIC CLOUDS) */}
-      <PrivatePredictionChatbot
-        personId={personId}
-        personName={activeProfile?.person_name || 'Native'}
-        natalLagnaIdx={natalLagnaIdx}
-        natalRashiIdx={natalRashiIdx}
-        selectedMonth={selectedMonth}
-        selectedYear={selectedYear}
-        monthName={MONTH_NAMES[selectedMonth]}
-        activeDashaHierarchy={activeDashaHierarchy}
-        transitPlacements={transitPlacements}
-        gateDetails={gateDetails}
-        manifestedEvents={manufacturedEvents}
-        adChamberDynamics={adChamberDynamics}
-        vedicSpecialEvents={vedicSpecialEvents}
-        flattenedD1={flattenedD1}
-        flattenedD9={flattenedD9}
-      />
 
       {/* MODAL: RAW PROMPT INSPECTOR (EYE ICON) */}
       {showPromptModal && (
@@ -2137,13 +2572,15 @@ Return ONLY a valid JSON object matching this schema:
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span>Event Manufacturing Engine Prompt Payload</span>
+                    <span>Event Manufacturing Engine Prompt Payload ({engineMode === 'classic' ? 'Classic Overlay' : 'Standard'})</span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/15 text-purple-800 dark:text-purple-300 border border-purple-500/35">
                       {LLM_PROVIDERS[selectedProvider]?.name || activeProviderName}
                     </span>
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Exact string payload transmitted to the LLM engine containing delivering hands, 3 Nakshatra gates, per-gate Lagna/Rashi icon switch states, and all transiting grahas.
+                    {engineMode === 'classic'
+                      ? 'Exact Classic 3-layer payload: Natal Promise (D1/D9/Yogas/SAV) + Dasha-Bhukti-PD Promise & Sambandha + Gochara transits, 3 Nakshatra gates & your scenarios.'
+                      : 'Exact Standard payload: Gochara transits, AD Pressure Chamber, 3 Nakshatra gates, and per-gate icon switches (no Natal Promise overlay or scenarios).'}
                   </p>
                 </div>
               </div>
@@ -2200,10 +2637,10 @@ Return ONLY a valid JSON object matching this schema:
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
-                    Add Current Scenarios (Optional)
+                    Classic Mode — Add Your Scenarios / Questions (Optional)
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
-                    Share what you are going through right now as factual context (1, 2, 3 or A, B, C). All general events will still be manufactured first, followed by <strong className="text-purple-800 dark:text-purple-300">Inferred Events For You</strong> matched to these scenarios.
+                    Classic Overlay applies <strong>Natal Promise + Dasha Bhukti + Gochara transits</strong>. Share up to 3 (or more) scenarios/questions below as context (1, 2, 3 or A, B, C). Classic will generate all detailed general events, a <strong className="text-amber-700 dark:text-amber-300">full interpretative narrative</strong> built around your scenarios, and <strong className="text-purple-800 dark:text-purple-300">Inferred Events For You</strong>.
                   </p>
                 </div>
               </div>
@@ -2314,13 +2751,15 @@ Return ONLY a valid JSON object matching this schema:
               <button
                 type="button"
                 onClick={() => {
-                  setSubmittedScenarios([]);
+                  setClassicScenarios([]);
+                  setClassicNarrative('');
+                  setClassicInferredEvents([]);
                   setShowScenarioModal(false);
-                  handleSynthesizeEvents([]);
+                  handleSynthesizeEvents([], 'classic');
                 }}
                 className="glass-control px-3.5 py-2 rounded-xl text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer hover:border-slate-400 transition"
               >
-                Skip Scenarios (General Only)
+                Skip Scenarios (Classic Events Only)
               </button>
 
               <div className="flex items-center gap-2">
@@ -2335,17 +2774,17 @@ Return ONLY a valid JSON object matching this schema:
                   type="button"
                   onClick={() => {
                     const formatted = formatScenariosList(scenarioDrafts, scenarioStyle);
-                    setSubmittedScenarios(formatted);
+                    setClassicScenarios(formatted);
                     setShowScenarioModal(false);
-                    handleSynthesizeEvents(formatted);
+                    handleSynthesizeEvents(formatted, 'classic');
                   }}
                   className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-amber-500 hover:from-purple-500 hover:to-amber-400 text-white font-extrabold text-xs transition shadow-lg shadow-purple-600/30 cursor-pointer active:scale-95"
                 >
                   <Zap className="w-3.5 h-3.5 fill-current text-amber-200" />
                   <span>
                     {formatScenariosList(scenarioDrafts, scenarioStyle).length > 0
-                      ? `Manufacture + Infer (${formatScenariosList(scenarioDrafts, scenarioStyle).length} Scenarios)`
-                      : 'Manufacture Events in LLM'}
+                      ? `Generate Classic + Narrative (${formatScenariosList(scenarioDrafts, scenarioStyle).length} Scenarios)`
+                      : 'Generate Classic Events'}
                   </span>
                 </button>
               </div>

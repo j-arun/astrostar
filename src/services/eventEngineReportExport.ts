@@ -41,9 +41,11 @@ export interface EventEngineReportData {
   dashaStartDate?: string;
   dashaEndDate?: string;
   deliveringHand: string;
+  engineMode?: 'standard' | 'classic';
   gates: EventEngineReportGate[];
   events: EventEngineReportEvent[];
   userScenarios?: string[];
+  scenarioNarrative?: string;
   inferredEvents?: EventEngineReportEvent[];
   adChamber?: {
     adLord: string;
@@ -106,19 +108,23 @@ export function exportEventEnginePdf(data: EventEngineReportData): void {
   doc.setLineWidth(0.6);
   doc.rect(margin, y, contentWidth, 26, 'S');
 
+  const modeLabel = data.engineMode === 'classic'
+    ? 'CLASSIC (NATAL PROMISE + DASHA BHUKTI + GOCHARA)'
+    : 'STANDARD (GOCHARA & DELIVERY GATES)';
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
+  doc.setFontSize(12);
   doc.setTextColor(255, 255, 255);
-  doc.text(`EVENT MANUFACTURING ENGINE REPORT (${engineLabel.toUpperCase()})`, margin + 6, y + 8);
+  doc.text(`EVENT MANUFACTURING ENGINE REPORT (${engineLabel.toUpperCase()})`, margin + 6, y + 7.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   doc.setTextColor(216, 180, 254); // Purple 300
-  doc.text(`Parashara & Nadi Entry Gate Manifestation | Horizon: ${data.monthName} ${data.selectedYear}`, margin + 6, y + 15);
+  doc.text(`Mode: ${modeLabel} | Horizon: ${data.monthName} ${data.selectedYear}`, margin + 6, y + 14.5);
 
   doc.setFontSize(7.5);
   doc.setTextColor(199, 210, 254);
-  doc.text(`Generated: ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} | Engine: ${engineLabel}`, margin + 6, y + 21);
+  doc.text(`Generated: ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} | Engine: ${engineLabel}`, margin + 6, y + 20.5);
 
   y += 30;
 
@@ -253,90 +259,134 @@ export function exportEventEnginePdf(data: EventEngineReportData): void {
   } else {
     for (let j = 0; j < data.events.length; j++) {
       const evt = data.events[j];
-      checkPageBreak(32);
-
       const isAcute = evt.hasMoonSupport || evt.latencyStatus === 'acute_moon_triggered' || evt.isHighProbability;
 
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      const titleLines = doc.splitTextToSize(`Event ${j + 1}. ${evt.title}`, contentWidth - 8);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      const splitNarrative = doc.splitTextToSize(evt.narrative || '', contentWidth - 8);
+
+      const splitTrigger = evt.gateTrigger
+        ? doc.splitTextToSize(`Gate Trigger: ${evt.gateTrigger}`, contentWidth - 8)
+        : [];
+
+      const titleH = Math.max(1, titleLines.length) * 3.8;
+      const metaH = 4.5;
+      const narrativeH = Math.max(1, splitNarrative.length) * 3.5;
+      const moonH = 4.5;
+      const triggerH = splitTrigger.length > 0 ? splitTrigger.length * 3.3 + 1.5 : 0;
+      const cardHeight = 6 + titleH + metaH + narrativeH + moonH + triggerH + 3;
+
+      checkPageBreak(Math.min(cardHeight, pageHeight - 36));
+
       doc.setFillColor(255, 255, 255);
-      doc.rect(margin, y, contentWidth, 27, 'F');
+      doc.rect(margin, y, contentWidth, cardHeight, 'F');
       doc.setDrawColor(isAcute ? 168 : 226, isAcute ? 85 : 232, isAcute ? 247 : 240);
       doc.setLineWidth(isAcute ? 0.6 : 0.3);
-      doc.rect(margin, y, contentWidth, 27, 'S');
+      doc.rect(margin, y, contentWidth, cardHeight, 'S');
 
-      // Event Title & Number
+      let cy = y + 5;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
-      doc.text(`Event ${j + 1}.  ${evt.title}`, margin + 4, y + 5);
+      doc.text(titleLines, margin + 4, cy);
+      cy += titleH + 1;
 
-      // Moon Trigger Badge & Probability
-      doc.setFontSize(7.5);
+      // Portfolio & Moon Trigger Badge line
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      const badgeParts: string[] = [];
+      if (evt.portfolio) badgeParts.push(`[${evt.portfolio}]`);
       if (isAcute) {
-        doc.setTextColor(16, 185, 129); // Emerald
+        doc.setTextColor(16, 185, 129);
         const moonTag = evt.moonWindowDates ? ` [Chandra: ${evt.moonWindowDates}]` : ' [Moon Support]';
-        doc.text(`${evt.probabilityScore}% Probable [ACUTE]${moonTag}`, margin + contentWidth - 58, y + 5);
+        badgeParts.push(`${evt.probabilityScore}% Probable [ACUTE]${moonTag}`);
       } else {
         doc.setTextColor(100, 116, 139);
-        doc.text(`${evt.probabilityScore}% Probable [DORMANT/LESS FELT]`, margin + contentWidth - 58, y + 5);
+        badgeParts.push(`${evt.probabilityScore}% Probable [DORMANT/LESS FELT]`);
       }
+      doc.text(badgeParts.join('  '), margin + 4, cy);
+      cy += metaH;
 
-      // Portfolio Tag
-      if (evt.portfolio) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.8);
-        doc.setTextColor(124, 58, 237);
-        doc.text(`[${evt.portfolio}]`, margin + contentWidth - 72, y + 5);
-      }
-
-      // 1-2 Line Manifestation Narrative
+      // FULL Manifestation Narrative (never truncated)
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(51, 65, 85);
-      const splitNarrative = doc.splitTextToSize(evt.narrative, contentWidth - 8);
-      doc.text(splitNarrative.slice(0, 2), margin + 4, y + 11);
+      doc.text(splitNarrative, margin + 4, cy);
+      cy += narrativeH + 1;
 
-      // Trigger Mechanism & Moon Latency Note
+      // Moon Latency Note
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.8);
       doc.setTextColor(isAcute ? 217 : 100, isAcute ? 119 : 116, isAcute ? 6 : 139);
       const moonNote = isAcute
-        ? `⚡ Chandra Window Active: Awakens dormant planetary potential into felt reality.`
-        : `💤 Dormant Potential: Planetary combination remains latent and less felt without Moon support.`;
-      doc.text(moonNote, margin + 4, y + 19.5);
+        ? `Chandra Window Active: Awakens planetary potential into felt reality.`
+        : `Dormant Potential: Remains latent and less felt without an in-window Moon transit or 7th aspect.`;
+      doc.text(moonNote, margin + 4, cy);
+      cy += moonH;
 
-      if (evt.gateTrigger) {
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(109, 40, 217);
-        doc.text('Gate Trigger: ', margin + 4, y + 24);
+      if (splitTrigger.length > 0) {
         doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        const splitTrigger = doc.splitTextToSize(evt.gateTrigger, contentWidth - 26);
-        doc.text(splitTrigger[0] || '', margin + 22, y + 24);
+        doc.setFontSize(6.8);
+        doc.setTextColor(109, 40, 217);
+        doc.text(splitTrigger, margin + 4, cy);
       }
 
-      y += 30;
+      y += cardHeight + 3;
     }
   }
 
-  // 4B. SECTION 3: INFERRED EVENTS MATCHED TO USER SCENARIOS
+  // 4A. CLASSIC SCENARIO NARRATIVE (FULL TEXT)
+  if (data.engineMode === 'classic' && data.scenarioNarrative && data.scenarioNarrative.trim().length > 0) {
+    y += 2;
+    checkPageBreak(20);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 27, 75);
+    doc.text('3. Classic Interpretative Narrative (Scenarios + Natal Promise + Dasha + Transits)', margin, y);
+    y += 6;
+
+    const paragraphs = data.scenarioNarrative.split(/\n{2,}/).filter(p => p.trim().length > 0);
+    for (const para of paragraphs) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      const lines = doc.splitTextToSize(para.trim(), contentWidth - 8);
+      const blockH = lines.length * 3.8 + 6;
+      checkPageBreak(Math.min(blockH, pageHeight - 36));
+      doc.setFillColor(245, 243, 255);
+      doc.rect(margin, y, contentWidth, blockH, 'F');
+      doc.setDrawColor(167, 139, 250);
+      doc.setLineWidth(0.35);
+      doc.rect(margin, y, contentWidth, blockH, 'S');
+      doc.setTextColor(30, 41, 59);
+      doc.text(lines, margin + 4, y + 5);
+      y += blockH + 3;
+    }
+  }
+
+  // 4B. INFERRED EVENTS MATCHED TO USER SCENARIOS (CLASSIC)
   if (data.inferredEvents && data.inferredEvents.length > 0) {
+    const infSectionNum = data.engineMode === 'classic' && data.scenarioNarrative ? '4' : '3';
     y += 2;
     checkPageBreak(18);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(30, 27, 75);
-    doc.text(`3. Inferred Events For You (${data.inferredEvents.length} Context-Matched Forecasts)`, margin, y);
+    doc.text(`${infSectionNum}. Inferred Events For You (${data.inferredEvents.length} Context-Matched Forecasts)`, margin, y);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
-    doc.text('Deduced by matching your current real-life scenarios against active Nakshatra gates and Dasha windows', margin, y + 4.5);
+    doc.text('Deduced by matching your current real-life scenarios against Natal Promise, Dasha-Bhukti, and active gates', margin, y + 4.5);
     y += 8;
 
     if (data.userScenarios && data.userScenarios.length > 0) {
-      const scenarioLines = data.userScenarios.map(s => `• ${s}`).join('   |   ');
-      const splitScenarios = doc.splitTextToSize(`Provided Context: ${scenarioLines}`, contentWidth - 8);
-      const boxHeight = Math.max(10, splitScenarios.length * 4 + 5);
-      checkPageBreak(boxHeight + 4);
+      const scenarioLines = data.userScenarios.map(s => `• ${s}`).join('\n');
+      const splitScenarios = doc.splitTextToSize(`Provided Context:\n${scenarioLines}`, contentWidth - 8);
+      const boxHeight = Math.max(12, splitScenarios.length * 3.8 + 5);
+      checkPageBreak(Math.min(boxHeight + 4, pageHeight - 36));
       doc.setFillColor(243, 232, 255);
       doc.rect(margin, y, contentWidth, boxHeight, 'F');
       doc.setDrawColor(192, 132, 252);
@@ -351,57 +401,80 @@ export function exportEventEnginePdf(data: EventEngineReportData): void {
 
     for (let k = 0; k < data.inferredEvents.length; k++) {
       const evt = data.inferredEvents[k];
-      checkPageBreak(36);
-
       const isAcute = evt.hasMoonSupport || evt.latencyStatus === 'acute_moon_triggered' || evt.isHighProbability;
-
-      doc.setFillColor(250, 245, 255);
-      doc.rect(margin, y, contentWidth, 31, 'F');
-      doc.setDrawColor(147, 51, 234);
-      doc.setLineWidth(0.5);
-      doc.rect(margin, y, contentWidth, 31, 'S');
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(`Inferred ${k + 1}.  ${evt.title}`, margin + 4, y + 5);
+      const titleLines = doc.splitTextToSize(`Inferred ${k + 1}. ${evt.title}`, contentWidth - 8);
 
+      const splitMatch = evt.matchedScenario
+        ? doc.splitTextToSize(`Matched Scenario: ${evt.matchedScenario}`, contentWidth - 8)
+        : [];
+
+      doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
+      const splitNarrative = doc.splitTextToSize(evt.narrative || '', contentWidth - 8);
+
+      const splitTrigger = evt.gateTrigger
+        ? doc.splitTextToSize(`Gate Trigger: ${evt.gateTrigger}`, contentWidth - 8)
+        : [];
+
+      const titleH = Math.max(1, titleLines.length) * 3.8;
+      const metaH = 4.5;
+      const matchH = splitMatch.length > 0 ? splitMatch.length * 3.4 + 1 : 0;
+      const narrativeH = Math.max(1, splitNarrative.length) * 3.5;
+      const triggerH = splitTrigger.length > 0 ? splitTrigger.length * 3.3 + 1.5 : 0;
+      const cardHeight = 6 + titleH + metaH + matchH + narrativeH + triggerH + 3;
+
+      checkPageBreak(Math.min(cardHeight, pageHeight - 36));
+
+      doc.setFillColor(250, 245, 255);
+      doc.rect(margin, y, contentWidth, cardHeight, 'F');
+      doc.setDrawColor(147, 51, 234);
+      doc.setLineWidth(0.5);
+      doc.rect(margin, y, contentWidth, cardHeight, 'S');
+
+      let cy = y + 5;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(titleLines, margin + 4, cy);
+      cy += titleH + 1;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
       if (isAcute) {
         doc.setTextColor(16, 185, 129);
         const moonTag = evt.moonWindowDates ? ` [Chandra: ${evt.moonWindowDates}]` : ' [Moon Support]';
-        doc.text(`${evt.probabilityScore}% Probable [ACUTE]${moonTag}`, margin + contentWidth - 58, y + 5);
+        doc.text(`${evt.portfolio ? `[${evt.portfolio}]  ` : ''}${evt.probabilityScore}% Probable [ACUTE]${moonTag}`, margin + 4, cy);
       } else {
         doc.setTextColor(100, 116, 139);
-        doc.text(`${evt.probabilityScore}% Probable [DORMANT]`, margin + contentWidth - 58, y + 5);
+        doc.text(`${evt.portfolio ? `[${evt.portfolio}]  ` : ''}${evt.probabilityScore}% Probable [DORMANT]`, margin + 4, cy);
       }
+      cy += metaH;
 
-      if (evt.matchedScenario) {
+      if (splitMatch.length > 0) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(6.8);
         doc.setTextColor(126, 34, 206);
-        const splitMatch = doc.splitTextToSize(`Matched Scenario: ${evt.matchedScenario}`, contentWidth - 8);
-        doc.text(splitMatch[0] || '', margin + 4, y + 10);
+        doc.text(splitMatch, margin + 4, cy);
+        cy += matchH;
       }
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(51, 65, 85);
-      const splitNarrative = doc.splitTextToSize(evt.narrative, contentWidth - 8);
-      doc.text(splitNarrative.slice(0, 2), margin + 4, y + 15.5);
+      doc.text(splitNarrative, margin + 4, cy);
+      cy += narrativeH + 1;
 
-      if (evt.gateTrigger) {
-        doc.setFont('helvetica', 'bold');
+      if (splitTrigger.length > 0) {
+        doc.setFont('helvetica', 'normal');
         doc.setFontSize(6.8);
         doc.setTextColor(109, 40, 217);
-        doc.text('Gate Trigger: ', margin + 4, y + 26.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        const splitTrigger = doc.splitTextToSize(evt.gateTrigger, contentWidth - 26);
-        doc.text(splitTrigger[0] || '', margin + 22, y + 26.5);
+        doc.text(splitTrigger, margin + 4, cy);
       }
 
-      y += 34;
+      y += cardHeight + 3;
     }
   }
 
@@ -423,7 +496,8 @@ export function exportEventEnginePdf(data: EventEngineReportData): void {
 
   // Download PDF
   const safeEngine = engineLabel.replace(/[^a-zA-Z0-9]/g, '_');
-  const filename = `Event_Manufacturing_${safeEngine}_${data.deliveringHand.replace(/\s+/g, '_')}_${data.monthName}_${data.selectedYear}_${createReportFilenameTimestamp()}.pdf`;
+  const safeMode = data.engineMode === 'classic' ? 'Classic' : 'Standard';
+  const filename = `Event_Manufacturing_${safeMode}_${safeEngine}_${data.deliveringHand.replace(/\s+/g, '_')}_${data.monthName}_${data.selectedYear}_${createReportFilenameTimestamp()}.pdf`;
   doc.save(filename);
 }
 
@@ -658,8 +732,9 @@ export function exportEventEngineHtml(data: EventEngineReportData): void {
   <div class="container">
     <div class="header">
       <h1>Event Manufacturing Engine Report (${engineLabel})</h1>
-      <div class="subtitle">Parashara &amp; Nadi Astrological Timing Horizon: <strong>${data.monthName} ${data.selectedYear}</strong></div>
+      <div class="subtitle">${data.engineMode === 'classic' ? 'Classic Overlay Mode (Natal Promise + Dasha Bhukti + Gochara &amp; Scenarios)' : 'Standard Mode (Gochara &amp; Delivery Gates Only)'} &bull; Horizon: <strong>${data.monthName} ${data.selectedYear}</strong></div>
       <div class="meta-bar">
+        <span><strong>Mode:</strong> ${data.engineMode === 'classic' ? 'Classic' : 'Standard'}</span>
         <span><strong>Engine:</strong> ${engineLabel}</span>
         <span><strong>Profile:</strong> ${data.personName} (${data.personId})</span>
         <span><strong>Lagna:</strong> ${data.birthLagna} (1st House)</span>
@@ -751,14 +826,20 @@ export function exportEventEngineHtml(data: EventEngineReportData): void {
               ? `⚡ Chandra Ignition Active (${evt.moonWindowDates || '2.5-Day Ingress'}) &bull; Awakens dormant planetary potential into felt reality`
               : `💤 Dormant Background Potential &bull; Less felt unless ignited by Moon passage`}
           </div>
-          <div class="event-narrative">${evt.narrative}</div>
+          <div class="event-narrative" style="white-space: pre-wrap;">${evt.narrative}</div>
           ${evt.gateTrigger ? `<div class="event-trigger"><strong>Trigger Mechanism:</strong> ${evt.gateTrigger}</div>` : ''}
         </div>
       `;}).join('') : '<p style="color: #94a3b8; font-style: italic;">No events manufactured yet for this period. Click "Manufacture Events in LLM" in the app.</p>'}
     </div>
 
+    ${data.engineMode === 'classic' && data.scenarioNarrative && data.scenarioNarrative.trim().length > 0 ? `
+    <div class="section-title" style="margin-top: 28px;">3. Classic Interpretative Narrative (Scenarios + Natal Promise + Dasha + Transits)</div>
+    <div class="section-sub">Complete un-truncated interpretative synthesis built around your provided scenarios</div>
+    <div style="background: rgba(88, 28, 135, 0.18); border: 1px solid rgba(168, 85, 247, 0.45); border-radius: 12px; padding: 18px; font-size: 13px; line-height: 1.65; color: #f1f5f9; white-space: pre-wrap;">${data.scenarioNarrative.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+    ` : ''}
+
     ${data.inferredEvents && data.inferredEvents.length > 0 ? `
-    <div class="section-title" style="margin-top: 28px;">3. Inferred Events For You (${data.inferredEvents.length} Context-Matched Forecasts)</div>
+    <div class="section-title" style="margin-top: 28px;">${data.engineMode === 'classic' && data.scenarioNarrative ? '4' : '3'}. Inferred Events For You (${data.inferredEvents.length} Context-Matched Forecasts)</div>
     <div class="section-sub">Events specifically matched to your provided current real-life scenarios</div>
 
     ${data.userScenarios && data.userScenarios.length > 0 ? `
@@ -788,7 +869,7 @@ export function exportEventEngineHtml(data: EventEngineReportData): void {
               ? `⚡ Chandra Ignition Active (${evt.moonWindowDates || '2.5-Day Ingress'}) &bull; Awakens dormant planetary potential into felt reality`
               : `💤 Dormant Background Potential &bull; Less felt unless ignited by Moon passage`}
           </div>
-          <div class="event-narrative">${evt.narrative}</div>
+          <div class="event-narrative" style="white-space: pre-wrap;">${evt.narrative}</div>
           ${evt.gateTrigger ? `<div class="event-trigger"><strong>Trigger Mechanism:</strong> ${evt.gateTrigger}</div>` : ''}
         </div>
       `;}).join('')}
@@ -809,7 +890,8 @@ export function exportEventEngineHtml(data: EventEngineReportData): void {
   const a = document.createElement('a');
   a.href = url;
   const safeEngine = engineLabel.replace(/[^a-zA-Z0-9]/g, '_');
-  const filename = `Event_Manufacturing_${safeEngine}_${data.deliveringHand.replace(/\s+/g, '_')}_${data.monthName}_${data.selectedYear}_${createReportFilenameTimestamp()}.html`;
+  const safeMode = data.engineMode === 'classic' ? 'Classic' : 'Standard';
+  const filename = `Event_Manufacturing_${safeMode}_${safeEngine}_${data.deliveringHand.replace(/\s+/g, '_')}_${data.monthName}_${data.selectedYear}_${createReportFilenameTimestamp()}.html`;
   a.download = filename;
   document.body.appendChild(a);
   a.click();

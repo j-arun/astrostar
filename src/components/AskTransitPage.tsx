@@ -456,16 +456,16 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
               <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                 {8 - multiHouseCount} single-house · {multiHouseCount} multi-house
               </div>
-              {(report.mdLordNatalSignName || report.adLordNatalSignName) && (
+              {(report.mdLordNatalSignName || report.adLordNatalSignName || report.pdLordNatalSignName) && (
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   Gray row = over natal{' '}
-                  {report.mdLordNatalSignName && (
-                    <span>MD Lord {report.pd.mdLord} ({report.mdLordNatalSignName})</span>
-                  )}
-                  {report.mdLordNatalSignName && report.adLordNatalSignName && ' or '}
-                  {report.adLordNatalSignName && (
-                    <span>AD Lord {report.pd.adLord} ({report.adLordNatalSignName})</span>
-                  )}
+                  {[
+                    report.mdLordNatalSignName ? `MD ${report.pd.mdLord} (${report.mdLordNatalSignName})` : '',
+                    report.adLordNatalSignName ? `AD ${report.pd.adLord} (${report.adLordNatalSignName})` : '',
+                    report.pdLordNatalSignName ? `PD ${report.pd.pdLord} (${report.pdLordNatalSignName})` : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </div>
               )}
             </div>
@@ -577,6 +577,28 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
                               </div>
                             </div>
                           )}
+                          {isOverDashaLord && (
+                            <div className="mt-1.5 flex flex-col items-end gap-1">
+                              {stay.overDashaLords.map(m => {
+                                const badgeTone =
+                                  m.role === 'MD'
+                                    ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-500/35'
+                                    : m.role === 'AD'
+                                    ? 'bg-sky-500/15 text-sky-900 dark:text-sky-200 border-sky-500/35'
+                                    : 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 border-emerald-500/35';
+                                return (
+                                  <span
+                                    key={`${m.role}-${m.lord}`}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${badgeTone}`}
+                                    title={`Transiting ${entry.graha} passes over natal ${m.role} Lord ${m.lord} (${stay.signName})`}
+                                  >
+                                    <span>{m.role} overlay:</span>
+                                    <span>{stay.days === 1 ? '1 day' : `${stay.days} days`}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -618,8 +640,11 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
                         </span>
                       )}
                       {st.overDashaLords.length > 0 && (
-                        <span className="font-medium text-slate-600 dark:text-slate-300">
-                          {' '}· over {st.overDashaLords.map(m => `${m.role} Lord ${m.lord}`).join(' & ')}
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          {' '}·{' '}
+                          {st.overDashaLords
+                            .map(m => `${m.role} overlay: ${st.days === 1 ? '1 day' : `${st.days} days`}`)
+                            .join(', ')}
                         </span>
                       )}
                     </React.Fragment>

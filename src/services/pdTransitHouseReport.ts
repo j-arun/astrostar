@@ -74,7 +74,7 @@ export interface DashaMdGroup {
 }
 
 export interface OverDashaLordMatch {
-  role: 'MD' | 'AD';
+  role: 'MD' | 'AD' | 'PD';
   lord: string;
 }
 
@@ -113,6 +113,8 @@ export interface PdTransitHouseReport {
   mdLordNatalSignName: string | null;
   adLordNatalSignIndex: number | null;
   adLordNatalSignName: string | null;
+  pdLordNatalSignIndex: number | null;
+  pdLordNatalSignName: string | null;
   entries: GrahaPdTransitEntry[];
   plainTextReport: string;
 }
@@ -312,6 +314,10 @@ export function computePdTransitHouseReport(params: {
   const adLordNatalSignName = adLordNatalSignIndex
     ? cleanNatalSignName(RASHI_LIST_META[adLordNatalSignIndex - 1]?.eng || '')
     : null;
+  const pdLordNatalSignIndex = planetSignIndices?.[pd.pdLord] ?? null;
+  const pdLordNatalSignName = pdLordNatalSignIndex
+    ? cleanNatalSignName(RASHI_LIST_META[pdLordNatalSignIndex - 1]?.eng || '')
+    : null;
   const DAY_MS = 86400000;
   const startMs = Date.parse(`${pd.startDate.slice(0, 10)}T12:00:00Z`);
   const endMs = Date.parse(`${pd.endDate.slice(0, 10)}T12:00:00Z`);
@@ -384,6 +390,9 @@ export function computePdTransitHouseReport(params: {
       if (adLordNatalSignIndex !== null && st.signIndex === adLordNatalSignIndex) {
         overDashaLords.push({ role: 'AD', lord: pd.adLord });
       }
+      if (pdLordNatalSignIndex !== null && st.signIndex === pdLordNatalSignIndex) {
+        overDashaLords.push({ role: 'PD', lord: pd.pdLord });
+      }
 
       return {
         signIndex: st.signIndex,
@@ -408,8 +417,9 @@ export function computePdTransitHouseReport(params: {
     const stayText = stays
       .map(st => {
         const retroTag = st.hasRetrograde ? (st.isFullRetrograde ? ' [Retro]' : ' [Part-Retro]') : '';
+        const dayWord = st.days === 1 ? '1 day' : `${st.days} days`;
         const overTag = st.overDashaLords.length > 0
-          ? ` [Over ${st.overDashaLords.map(m => `${m.role} Lord ${m.lord}`).join(' & ')}]`
+          ? ` [${st.overDashaLords.map(m => `${m.role} overlay: ${dayWord}`).join(', ')}]`
           : '';
         const spanText = st.isFullPeriod ? 'full PD' : `${fmtSpan(st.startDate, st.endDate)}, ${st.days}d`;
         return `${st.signName} (Moon H${st.houseFromMoon} ${st.houseFromMoonName} / Lagna H${st.houseFromLagna} ${st.houseFromLagnaName}; ${spanText})${retroTag}${overTag}`;
@@ -442,6 +452,8 @@ export function computePdTransitHouseReport(params: {
     mdLordNatalSignName,
     adLordNatalSignIndex,
     adLordNatalSignName,
+    pdLordNatalSignIndex,
+    pdLordNatalSignName,
     entries,
     plainTextReport
   };

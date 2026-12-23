@@ -30,7 +30,8 @@ import {
   Heart,
   Briefcase,
   Landmark,
-  HelpCircle
+  HelpCircle,
+  Orbit
 } from 'lucide-react';
 import {
   samplePersonMaster,
@@ -108,6 +109,7 @@ import {
   saveProfileAssetReport
 } from './services/assetCapabilityService';
 import { GeneralQuestionPage } from './components/GeneralQuestionPage';
+import { AskTransitInitialSelection, AskTransitPage } from './components/AskTransitPage';
 import {
   deleteAllProfileGeneralQuestions,
   deleteProfileGeneralQuestion,
@@ -151,15 +153,16 @@ const SOUTH_INDIAN_CELLS: ChartCellDef[] = [
 
 export default function App() {
   // === [ADDON: NATAL_V1_START] (Added 'natal_v1' to activeTab union) ===
-  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'natal_v1' | 'general_question' | 'report' | 'api' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'ask_transit' | 'natal_v1' | 'general_question' | 'report' | 'api' | 'settings'>(() => {
     try {
       const saved = typeof window !== 'undefined' ? sessionStorage.getItem('astro_active_tab_v1') : null;
-      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'natal_v1' || saved === 'general_question' || saved === 'report' || saved === 'api' || saved === 'settings') {
+      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'ask_transit' || saved === 'natal_v1' || saved === 'general_question' || saved === 'report' || saved === 'api' || saved === 'settings') {
         return saved;
       }
     } catch {}
     return 'charts';
   });
+  const [askTransitInitialSelection, setAskTransitInitialSelection] = useState<AskTransitInitialSelection | null>(null);
 
   const [uiTheme, setUiTheme] = useState<'sapphire' | 'quartz'>(() => {
     try {
@@ -754,6 +757,7 @@ export default function App() {
               { id: 'charts', label: 'Chart', icon: Compass },
               { id: 'monthly', label: 'Monthly View', icon: CalendarDays },
               { id: 'natal_dasha', label: 'Natal Dasha Promise', icon: BookOpen },
+              { id: 'ask_transit', label: 'Ask About Transit', icon: Orbit },
               // === [ADDON: NATAL_V1_START] ===
               { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },
               // === [ADDON: NATAL_V1_END] ===
@@ -1816,6 +1820,27 @@ export default function App() {
             personId={activePersonId}
             onSelectPerson={handleSelectPerson}
             defaultProvider={incomingPredictionProvider}
+            onOpenAskTransit={sel => {
+              setAskTransitInitialSelection(sel);
+              setActiveTab('ask_transit');
+              try {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              } catch {}
+            }}
+          />
+        )}
+
+        {/* TAB 2C: ASK ABOUT TRANSIT (FOCUSED PD-LEVEL 8-GRAHA HOUSE REPORT) */}
+        {activeTab === 'ask_transit' && (
+          <AskTransitPage
+            key={`${activePersonId}-ask-transit`}
+            personId={activePersonId}
+            profile={activeProfile}
+            symbolicLabel={activeSymbolicLabel}
+            placements={activeRecord.placements || sampleNatalPlacements}
+            initialSelection={askTransitInitialSelection}
+            onClearInitialSelection={() => setAskTransitInitialSelection(null)}
+            onOpenNatalDasha={() => setActiveTab('natal_dasha')}
           />
         )}
 

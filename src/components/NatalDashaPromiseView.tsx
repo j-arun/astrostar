@@ -23,6 +23,7 @@ import {
   Layers,
   Loader2,
   MessageSquare,
+  Orbit,
   Play,
   Scale,
   Send,
@@ -117,6 +118,7 @@ export interface NatalDashaPromiseViewProps {
   personId: string;
   onSelectPerson?: (newPersonId: string) => void;
   defaultProvider?: LLMProviderId;
+  onOpenAskTransit?: (selection: { mdLord?: string; adLord?: string; pdStartDate?: string }) => void;
 }
 
 interface LoadedPersonBundle {
@@ -281,7 +283,8 @@ function renderSimpleMarkdown(md: string): React.ReactNode {
 export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
   personId,
   onSelectPerson,
-  defaultProvider = 'gemini_pro'
+  defaultProvider = 'gemini_pro',
+  onOpenAskTransit
 }) => {
   const [selectedPersonId, setSelectedPersonId] = useState<string>(personId || '001ME');
   const [personsList, setPersonsList] = useState<Array<{
@@ -1756,18 +1759,40 @@ export const NatalDashaPromiseView: React.FC<NatalDashaPromiseViewProps> = ({
               <div>Lagna: <span className="text-amber-800 dark:text-amber-300 font-bold">{evaluation.lagnaSign}</span> (L1)</div>
               <div>Rashi: <span className="text-sky-800 dark:text-sky-300 font-bold">{evaluation.moonSign}</span> &bull; {evaluation.janmaStar}</div>
             </div>
-            <button
-              onClick={handleDownloadCompletePdf}
-              className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-emerald-800 dark:text-emerald-300 text-xs font-sans font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
-              title="Download complete Natal Dasha PDF including deterministic scores, all AI predictions, and all follow-up Q&As"
-            >
-              {copiedKey === 'pdf-complete' ? (
-                <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
-              ) : (
-                <FileDown className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {onOpenAskTransit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activePdStart = focusedPdIndex !== null
+                      ? evaluation.pdWalkthrough.find(item => item.pdOption.index === focusedPdIndex)?.pdOption.startDate
+                      : undefined;
+                    onOpenAskTransit({
+                      mdLord: evaluation.selectedMd.cleanMdLord,
+                      adLord: evaluation.selectedAd.cleanAdLord,
+                      pdStartDate: activePdStart
+                    });
+                  }}
+                  className="glass-control px-3 py-1.5 rounded-lg text-amber-800 dark:text-amber-300 text-xs font-sans font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                  title="Open Ask About Transit for this MD / AD / PD period"
+                >
+                  <Orbit className="w-3.5 h-3.5" />
+                  <span>Ask About Transit</span>
+                </button>
               )}
-              <span>{copiedKey === 'pdf-complete' ? 'PDF Saved' : 'Download Full PDF'}</span>
-            </button>
+              <button
+                onClick={handleDownloadCompletePdf}
+                className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-emerald-800 dark:text-emerald-300 text-xs font-sans font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                title="Download complete Natal Dasha PDF including deterministic scores, all AI predictions, and all follow-up Q&As"
+              >
+                {copiedKey === 'pdf-complete' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
+                )}
+                <span>{copiedKey === 'pdf-complete' ? 'PDF Saved' : 'Download Full PDF'}</span>
+              </button>
+            </div>
           </div>
         </div>
 

@@ -191,7 +191,8 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
       lagnaSignIndex: natalRefs.lagnaSignIndex,
       lagnaSignName: natalRefs.lagnaSignName,
       moonSignIndex: natalRefs.moonSignIndex,
-      moonSignName: natalRefs.moonSignName
+      moonSignName: natalRefs.moonSignName,
+      planetSignIndices: natalRefs.planetSignIndices
     });
   }, [selectedPd, natalRefs]);
 
@@ -451,8 +452,22 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
                 )}
               </p>
             </div>
-            <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-              {8 - multiHouseCount} single-house · {multiHouseCount} multi-house
+            <div className="text-right space-y-0.5">
+              <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                {8 - multiHouseCount} single-house · {multiHouseCount} multi-house
+              </div>
+              {(report.mdLordNatalSignName || report.adLordNatalSignName) && (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Gray row = over natal{' '}
+                  {report.mdLordNatalSignName && (
+                    <span>MD Lord {report.pd.mdLord} ({report.mdLordNatalSignName})</span>
+                  )}
+                  {report.mdLordNatalSignName && report.adLordNatalSignName && ' or '}
+                  {report.adLordNatalSignName && (
+                    <span>AD Lord {report.pd.adLord} ({report.adLordNatalSignName})</span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -473,10 +488,18 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
                   entry.stays.map((stay, stayIdx) => {
                     const isFirst = stayIdx === 0;
                     const isMulti = entry.houseCount > 1;
+                    const isOverDashaLord = stay.overDashaLords.length > 0;
+                    const overLabel = isOverDashaLord
+                      ? `Over ${stay.overDashaLords.map(m => `${m.role} Lord (${m.lord})`).join(' & ')}`
+                      : '';
                     return (
                       <tr
                         key={`${entry.graha}-${stay.startDate}-${stay.signIndex}`}
-                        className={`hover:bg-white/40 dark:hover:bg-white/[0.04] transition-colors ${
+                        className={`transition-colors ${
+                          isOverDashaLord
+                            ? 'bg-slate-200/80 dark:bg-slate-500/25 hover:bg-slate-300/70 dark:hover:bg-slate-500/35'
+                            : 'hover:bg-white/40 dark:hover:bg-white/[0.04]'
+                        } ${
                           isFirst ? '' : 'border-t border-dashed border-slate-300/40 dark:border-white/10'
                         }`}
                       >
@@ -499,6 +522,11 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
                           <div className="font-semibold text-slate-800 dark:text-slate-100">
                             {stay.signName}
                           </div>
+                          {isOverDashaLord && (
+                            <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                              {overLabel}
+                            </div>
+                          )}
                           {stay.hasRetrograde && (
                             <div className="text-[11px] text-amber-700 dark:text-amber-300">
                               {stay.isFullRetrograde ? 'Retrograde (Vakra)' : 'Includes retrograde'}
@@ -587,6 +615,11 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
                       {st.hasRetrograde && (
                         <span className="text-amber-700 dark:text-amber-300">
                           {st.isFullRetrograde ? ' Retro' : ' Part-Retro'}
+                        </span>
+                      )}
+                      {st.overDashaLords.length > 0 && (
+                        <span className="font-medium text-slate-600 dark:text-slate-300">
+                          {' '}· over {st.overDashaLords.map(m => `${m.role} Lord ${m.lord}`).join(' & ')}
                         </span>
                       )}
                     </React.Fragment>

@@ -73,6 +73,11 @@ export interface DashaMdGroup {
   }>;
 }
 
+export interface OverDashaLordMatch {
+  role: 'MD' | 'AD';
+  lord: string;
+}
+
 export interface GrahaSignStay {
   signIndex: number;
   signName: string;
@@ -88,6 +93,7 @@ export interface GrahaSignStay {
   hasRetrograde: boolean;
   isFullRetrograde: boolean;
   isFullPeriod: boolean;
+  overDashaLords: OverDashaLordMatch[];
 }
 
 export interface GrahaPdTransitEntry {
@@ -103,6 +109,10 @@ export interface PdTransitHouseReport {
   lagnaSignName: string;
   moonSignIndex: number;
   moonSignName: string;
+  mdLordNatalSignIndex: number | null;
+  mdLordNatalSignName: string | null;
+  adLordNatalSignIndex: number | null;
+  adLordNatalSignName: string | null;
   entries: GrahaPdTransitEntry[];
   plainTextReport: string;
 }
@@ -155,6 +165,7 @@ export function resolveNatalReferenceSigns(
   lagnaSignName: string;
   moonSignIndex: number;
   moonSignName: string;
+  planetSignIndices: Record<string, number>;
 } {
   const d1 = (placements || []).filter(p => !p.chart_type || p.chart_type === 'D1');
   const lagnaRow = d1.find(p => cleanNatalPlanetName(p.body_name) === 'Lagna');
@@ -166,11 +177,22 @@ export function resolveNatalReferenceSigns(
   const lagnaSignIndex = getSignIdxFromAny(lagnaRaw, 9);
   const moonSignIndex = getSignIdxFromAny(moonRaw, 8);
 
+  const planetSignIndices: Record<string, number> = {
+    Moon: moonSignIndex
+  };
+  for (const row of d1) {
+    const cleanBody = cleanNatalPlanetName(row.body_name);
+    if (cleanBody && cleanBody !== 'Lagna' && row.rashi_name) {
+      planetSignIndices[cleanBody] = getSignIdxFromAny(row.rashi_name, 1);
+    }
+  }
+
   return {
     lagnaSignIndex,
     lagnaSignName: cleanNatalSignName(RASHI_LIST_META[lagnaSignIndex - 1]?.eng || lagnaRaw),
     moonSignIndex,
-    moonSignName: cleanNatalSignName(RASHI_LIST_META[moonSignIndex - 1]?.eng || moonRaw)
+    moonSignName: cleanNatalSignName(RASHI_LIST_META[moonSignIndex - 1]?.eng || moonRaw),
+    planetSignIndices
   };
 }
 
@@ -279,8 +301,17 @@ export function computePdTransitHouseReport(params: {
   lagnaSignName: string;
   moonSignIndex: number;
   moonSignName: string;
+  planetSignIndices?: Record<string, number>;
 }): PdTransitHouseReport {
-  const { pd, lagnaSignIndex, lagnaSignName, moonSignIndex, moonSignName } = params;
+  const { pd, lagnaSignIndex, lagnaSignName, moonSignIndex, moonSignName, planetSignIndices } = params;
+  const mdLordNatalSignIndex = planetSignIndices?.[pd.mdLord] ?? null;
+  const mdLordNatalSignName = mdLordNatalSignIndex
+    ? cleanNatalSignName(RASHI_LIST_META[mdLordNatalSignIndex - 1]?.eng || '')
+    : null;
+  const adLordNatalSignIndex = planetSignIndices?.[pd.adLord] ?? null;
+  const adLordNatalSignName = adLordNatalSignIndex
+    ? cleanNatalSignName(RASHI_LIST_META[adLordNatalSignIndex - 1]?.eng || '')
+    : null;
   const DAY_MS = 86400000;
   const startMs = Date.parse(`${pd.startDate.slice(0, 10)}T12:00:00Z`);
   const endMs = Date.parse(`${pd.endDate.slice(0, 10)}T12:00:00Z`);
@@ -346,6 +377,14 @@ export function computePdTransitHouseReport(params: {
         meaning: ''
       };
 
+      const overDashaLords: OverDashaLordMatch[] = [];
+      if (mdLordNatalSignIndex !== null && st.signIndex === mdLordNatalSignIndex) {
+        overDashaLords.push({ role: 'MD', lord: pd.mdLord });
+      }
+      if (adLordNatalSignIndex !== null && st.signIndex === adLordNatalSignIndex) {
+        overDashaLords.push({ role: 'AD', lord: pd.adLord });
+      }
+
       return {
         signIndex: st.signIndex,
         signName: st.signName,
@@ -360,7 +399,8 @@ export function computePdTransitHouseReport(params: {
         days: st.days,
         hasRetrograde: st.retroDays > 0,
         isFullRetrograde: st.retroDays === st.days,
-        isFullPeriod: rawStays.length === 1
+        isFullPeriod: rawStays.length === 1,
+        overDashaLords
       };
     });
 
@@ -368,8 +408,11 @@ export function computePdTransitHouseReport(params: {
     const stayText = stays
       .map(st => {
         const retroTag = st.hasRetrograde ? (st.isFullRetrograde ? ' [Retro]' : ' [Part-Retro]') : '';
+        const overTag = st.overDashaLords.length > 0
+          ? ` [Over ${st.overDashaLords.map(m => `${m.role} Lord ${m.lord}`).join(' & ')}]`
+          : '';
         const spanText = st.isFullPeriod ? 'full PD' : `${fmtSpan(st.startDate, st.endDate)}, ${st.days}d`;
-        return `${st.signName} (Moon H${st.houseFromMoon} ${st.houseFromMoonName} / Lagna H${st.houseFromLagna} ${st.houseFromLagnaName}; ${spanText})${retroTag}`;
+        return `${st.signName} (Moon H${st.houseFromMoon} ${st.houseFromMoonName} / Lagna H${st.houseFromLagna} ${st.houseFromLagnaName}; ${spanText})${retroTag}${overTag}`;
       })
       .join(' → ');
 
@@ -395,6 +438,10 @@ export function computePdTransitHouseReport(params: {
     lagnaSignName,
     moonSignIndex,
     moonSignName,
+    mdLordNatalSignIndex,
+    mdLordNatalSignName,
+    adLordNatalSignIndex,
+    adLordNatalSignName,
     entries,
     plainTextReport
   };

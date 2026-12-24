@@ -5,15 +5,20 @@ import {
   Calendar,
   Check,
   Copy,
+  Loader2,
   Orbit,
   RotateCcw,
-  Search
+  Search,
+  Sparkles,
+  X
 } from 'lucide-react';
 import type { DashaIntervalItem } from '../data/apiService';
 import type { NatalPersonProfileInput, NatalPlacementRow } from '../services/natalDashaPromiseEngine';
 import { cleanNatalPlanetName } from '../services/natalDashaPromiseEngine';
+import { runNatalDashaAISynthesis } from '../services/natalDashaPromptBuilder';
 import {
   buildDashaHierarchyForTransit,
+  buildPdBehavioralSummaryPrompt,
   computePdTransitHouseReport,
   findActivePdFlatIndex,
   formatShortDate,
@@ -35,7 +40,7 @@ export interface AskTransitPageProps {
   placements?: NatalPlacementRow[];
   initialSelection?: AskTransitInitialSelection | null;
   onClearInitialSelection?: () => void;
-  onOpenNatalDasha?: () => void;
+  onOpenOverlay?: (selection: AskTransitInitialSelection) => void;
 }
 
 export const AskTransitPage: React.FC<AskTransitPageProps> = ({
@@ -45,7 +50,7 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
   placements,
   initialSelection,
   onClearInitialSelection,
-  onOpenNatalDasha
+  onOpenOverlay
 }) => {
   const [apiIntervals, setApiIntervals] = useState<DashaIntervalItem[] | null>(null);
   const [apiProfile, setApiProfile] = useState<NatalPersonProfileInput | null>(null);
@@ -55,6 +60,22 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
   const [selectedFlatIndex, setSelectedFlatIndex] = useState<number>(0);
   const [pdSearchQuery, setPdSearchQuery] = useState<string>('');
   const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
+
+  // Per-PD on-demand behavioral Summary write-up state (keyed by personId + PD dates)
+  const [summaryByPdKey, setSummaryByPdKey] = useState<Record<string, string>>({});
+  const [summaryOpenByPdKey, setSummaryOpenByPdKey] = useState<Record<string, boolean>>({});
+  const [summaryLoadingKey, setSummaryLoadingKey] = useState<string | null>(null);
+  const [summaryErrorByPdKey, setSummaryErrorByPdKey] = useState<Record<string, string>>({});
+  const [copiedWriteUp, setCopiedWriteUp] = useState<boolean>(false);
+  const summaryAbortRef = React.useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      try {
+        summaryAbortRef.current?.abort();
+      } catch {}
+    };
+  }, []);
 
   // Sync authoritative server dasha intervals & natal placements when person changes
   useEffect(() => {
@@ -237,11 +258,146 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
     setSelectedFlatIndex(findActivePdFlatIndex(flatPds, todayIso));
   };
 
+  const currentPdKey = selectedPd
+    ? `${personId}|${selectedPd.mdLord}|${selectedPd.adLord}|${selectedPd.pdLord}|${selectedPd.startDate}|${selectedPd.endDate}`
+    : '';
+  const activeSummaryText = currentPdKey ? summaryByPdKey[currentPdKey] || '' : '';
+  const activeSummaryError = currentPdKey ? summaryErrorByPdKey[currentPdKey] || '' : '';
+  const isSummaryOpen = currentPdKey ? Boolean(summaryOpenByPdKey[currentPdKey]) : false;
+  const isSummaryLoading = Boolean(currentPdKey && summaryLoadingKey === currentPdKey);
+
+  const handleRunSummary = async (forceRegenerate = false) => {
+    if (!report || !currentPdKey) return;
+
+    // Toggle collapse if already generated and not forcing regenerate
+    if (activeSummaryText && !forceRegenerate) {
+      setSummaryOpenByPdKey(prev => ({ ...prev, [currentPdKey]: !prev[currentPdKey] }));
+      return;
+    }
+
+    if (summaryAbortRef.current) {
+      try {
+        summaryAbortRef.current.abort();
+      } catch {}
+    }
+    const ctrl = new AbortController();
+    summaryAbortRef.current = ctrl;
+
+    setSummaryOpenByPdKey(prev => ({ ...prev, [currentPdKey]: true }));
+    setSummaryLoadingKey(currentPdKey);
+    setSummaryErrorByPdKey(prev => {
+      const next = { ...prev };
+      delete next[currentPdKey];
+      return next;
+    });
+
+    try {
+      const { systemInstruction, prompt } = buildPdBehavioralSummaryPrompt({
+        report,
+        placements: effectivePlacements
+      });
+      const res = await runNatalDashaAISynthesis({
+        providerId: 'gemini_pro',
+        prompt,
+        systemInstruction,
+        abortSignal: ctrl.signal
+      });
+      if (ctrl.signal.aborted) return;
+      if (res.success && res.answerMarkdown.trim()) {
+        setSummaryByPdKey(prev => ({ ...prev, [currentPdKey]: res.answerMarkdown.trim() }));
+      } else {
+        setSummaryErrorByPdKey(prev => ({
+          ...prev,
+          [currentPdKey]: res.error || 'Could not generate the summary write-up right now.'
+        }));
+      }
+    } catch (err) {
+      if (!ctrl.signal.aborted) {
+        setSummaryErrorByPdKey(prev => ({
+          ...prev,
+          [currentPdKey]: err instanceof Error ? err.message : 'Failed to generate summary.'
+        }));
+      }
+    } finally {
+      if (summaryAbortRef.current === ctrl) {
+        summaryAbortRef.current = null;
+      }
+      setSummaryLoadingKey(prev => (prev === currentPdKey ? null : prev));
+    }
+  };
+
+  const handleCancelSummary = () => {
+    try {
+      summaryAbortRef.current?.abort();
+    } catch {}
+    summaryAbortRef.current = null;
+    setSummaryLoadingKey(null);
+  };
+
   const handleCopyReport = () => {
     if (!report) return;
-    navigator.clipboard?.writeText(report.plainTextReport);
+    const text = activeSummaryText
+      ? `${report.plainTextReport}\n\nSummary:\n${activeSummaryText}`
+      : report.plainTextReport;
+    navigator.clipboard?.writeText(text);
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 1800);
+  };
+
+  const handleCopyWriteUp = () => {
+    if (!activeSummaryText) return;
+    navigator.clipboard?.writeText(activeSummaryText);
+    setCopiedWriteUp(true);
+    setTimeout(() => setCopiedWriteUp(false), 1800);
+  };
+
+  const renderInlineText = (text: string): React.ReactNode[] => {
+    const parts = text.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((part, idx) =>
+      part.startsWith('**') && part.endsWith('**') ? (
+        <strong key={idx} className="font-semibold text-slate-900 dark:text-white">
+          {part.slice(2, -2)}
+        </strong>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+  };
+
+  const renderSummaryBody = (md: string) => {
+    const lines = md
+      .split('\n')
+      .map(l => l.trim())
+      .filter(Boolean);
+    const nodes: React.ReactNode[] = [];
+    let bulletBuffer: string[] = [];
+
+    const flushBullets = (keySeed: number) => {
+      if (bulletBuffer.length === 0) return;
+      nodes.push(
+        <ul key={`ul-${keySeed}`} className="list-disc pl-5 space-y-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+          {bulletBuffer.map((item, idx) => (
+            <li key={idx}>{renderInlineText(item)}</li>
+          ))}
+        </ul>
+      );
+      bulletBuffer = [];
+    };
+
+    lines.forEach((line, idx) => {
+      if (/^[-*•]\s+/.test(line)) {
+        bulletBuffer.push(line.replace(/^[-*•]\s+/, ''));
+      } else {
+        flushBullets(idx);
+        nodes.push(
+          <p key={`p-${idx}`} className="text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+            {renderInlineText(line.replace(/^#+\s*/, ''))}
+          </p>
+        );
+      }
+    });
+    flushBullets(lines.length);
+    return <div className="space-y-2.5">{nodes}</div>;
   };
 
   const sameYear = Boolean(selectedPd && selectedPd.startDate.slice(0, 4) === selectedPd.endDate.slice(0, 4));
@@ -286,13 +442,19 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onOpenNatalDasha && (
+            {onOpenOverlay && selectedPd && (
               <button
                 type="button"
-                onClick={onOpenNatalDasha}
+                onClick={() =>
+                  onOpenOverlay({
+                    mdLord: selectedPd.mdLord,
+                    adLord: selectedPd.adLord,
+                    pdStartDate: selectedPd.startDate
+                  })
+                }
                 className="glass-control px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                Natal Dasha Promise
+                Overlay
               </button>
             )}
             <button
@@ -608,50 +770,91 @@ export const AskTransitPage: React.FC<AskTransitPageProps> = ({
             </table>
           </div>
 
-          {/* Short 8-Line Plain Report Summary */}
-          <div className="px-5 py-4 border-t border-slate-300/60 dark:border-white/10 bg-slate-200/25 dark:bg-white/[0.02]">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                Quick Summary
-              </h3>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Moon excluded
-              </span>
+          {/* Clickable Behavioral Summary Panel (5 Core Planets: Saturn, Jupiter, Rahu, Ketu, Mars) */}
+          <div className="px-5 py-4 border-t border-slate-300/60 dark:border-white/10 bg-slate-200/25 dark:bg-white/[0.02] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Summary
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Behavioral write-up for {report.pd.mdLord}–{report.pd.adLord}–{report.pd.pdLord} based on Saturn, Jupiter, Rahu, Ketu &amp; Mars
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {isSummaryLoading && (
+                  <button
+                    type="button"
+                    onClick={handleCancelSummary}
+                    className="glass-control px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Cancel</span>
+                  </button>
+                )}
+                {activeSummaryText && !isSummaryLoading && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCopyWriteUp}
+                      className="glass-control px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      {copiedWriteUp ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedWriteUp ? 'Copied' : 'Copy'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRunSummary(true)}
+                      className="glass-control px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      title="Regenerate behavioral summary"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Refresh</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleRunSummary(false)}
+                  disabled={isSummaryLoading}
+                  className="glass-nav-active px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white dark:text-amber-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  {isSummaryLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSummaryLoading
+                      ? 'Writing...'
+                      : activeSummaryText
+                      ? isSummaryOpen
+                        ? 'Hide Summary'
+                        : 'Show Summary'
+                      : 'Summary'}
+                  </span>
+                </button>
+              </div>
             </div>
-            <ul className="space-y-1 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-              {report.entries.map(entry => (
-                <li key={entry.graha} className="tabular-nums">
-                  <strong className="text-slate-900 dark:text-white font-semibold">{entry.graha}</strong>
-                  {' '}
-                  <span className="text-slate-500 dark:text-slate-400">
-                    ({entry.houseCount === 1 ? '1 house' : `${entry.houseCount} houses`}):
-                  </span>{' '}
-                  {entry.stays.map((st, idx) => (
-                    <React.Fragment key={`${entry.graha}-s-${idx}`}>
-                      {idx > 0 && <span className="text-slate-400 dark:text-slate-500"> → </span>}
-                      <span className="font-medium text-slate-800 dark:text-slate-100">{st.signName}</span>{' '}
-                      <span>
-                        (Moon H{st.houseFromMoon} {st.houseFromMoonName} / Lagna H{st.houseFromLagna} {st.houseFromLagnaName}
-                        {!st.isFullPeriod ? ` · ${formatStaySpan(st.startDate, st.endDate)}` : ''})
-                      </span>
-                      {st.hasRetrograde && (
-                        <span className="text-amber-700 dark:text-amber-300">
-                          {st.isFullRetrograde ? ' Retro' : ' Part-Retro'}
-                        </span>
-                      )}
-                      {st.overDashaLords.length > 0 && (
-                        <span className="font-medium text-slate-700 dark:text-slate-200">
-                          {' '}·{' '}
-                          {st.overDashaLords
-                            .map(m => `${m.role} overlay: ${st.days === 1 ? '1 day' : `${st.days} days`}`)
-                            .join(', ')}
-                        </span>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </li>
-              ))}
-            </ul>
+
+            {isSummaryOpen && (
+              <div className="pt-3 border-t border-slate-300/45 dark:border-white/10">
+                {isSummaryLoading && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Reading {report.pd.mdLord}–{report.pd.adLord}–{report.pd.pdLord} with Saturn, Jupiter, Rahu, Ketu, and Mars transits...
+                  </p>
+                )}
+                {!isSummaryLoading && activeSummaryError && (
+                  <p className="text-xs text-rose-700 dark:text-rose-300">
+                    {activeSummaryError}
+                  </p>
+                )}
+                {!isSummaryLoading && !activeSummaryError && activeSummaryText && (
+                  renderSummaryBody(activeSummaryText)
+                )}
+              </div>
+            )}
           </div>
         </section>
       )}

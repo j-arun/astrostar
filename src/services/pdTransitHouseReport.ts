@@ -458,3 +458,86 @@ export function computePdTransitHouseReport(params: {
     plainTextReport
   };
 }
+
+export const CORE_BEHAVIORAL_GRAHAS: ReadonlyArray<TransitReportGraha> = [
+  'Saturn',
+  'Jupiter',
+  'Rahu',
+  'Ketu',
+  'Mars'
+];
+
+/**
+ * Builds a compact, chart-grounded prompt asking for a short behavioral write-up
+ * for the selected MD > AD > PD driven by Saturn, Jupiter, Rahu, Ketu, and Mars
+ * (plus any active MD / AD / PD Lord overlays).
+ */
+export function buildPdBehavioralSummaryPrompt(params: {
+  report: PdTransitHouseReport;
+  placements?: NatalPlacementRow[];
+}): { systemInstruction: string; prompt: string } {
+  const { report, placements } = params;
+  const { pd, lagnaSignName, moonSignName } = report;
+
+  const d1 = (placements || []).filter(p => !p.chart_type || p.chart_type === 'D1');
+  const natalLines = d1
+    .filter(p => {
+      const n = cleanNatalPlanetName(p.body_name);
+      return n && n !== 'Lagna';
+    })
+    .map(p => {
+      const n = cleanNatalPlanetName(p.body_name);
+      const s = cleanNatalSignName(p.rashi_name);
+      const sIdx = getSignIdxFromAny(s, 1);
+      const hL = ((sIdx - report.lagnaSignIndex + 12) % 12) + 1;
+      const hM = ((sIdx - report.moonSignIndex + 12) % 12) + 1;
+      return `- ${n}: ${s} (H${hL} Lagna / H${hM} Moon)${p.is_retrograde ? ' [Retro]' : ''}`;
+    });
+
+  const coreTransitLines = report.entries
+    .filter(e => CORE_BEHAVIORAL_GRAHAS.includes(e.graha))
+    .map(e => `- ${e.compactLine}`);
+
+  const overlayLines: string[] = [];
+  for (const e of report.entries) {
+    if (!CORE_BEHAVIORAL_GRAHAS.includes(e.graha)) continue;
+    for (const st of e.stays) {
+      for (const m of st.overDashaLords) {
+        overlayLines.push(
+          `- ${e.graha} over natal ${m.role} Lord ${m.lord} in ${st.signName} (H${st.houseFromMoon} Moon / H${st.houseFromLagna} Lagna) — ${m.role} overlay: ${st.days === 1 ? '1 day' : `${st.days} days`}`
+        );
+      }
+    }
+  }
+
+  const systemInstruction =
+    'You are a concise Vedic astrology analyst. Write strictly factual, practical, clinically restrained behavioral summaries tied directly to the given chart, active Dasha-Bhukti-PD, and transits. Never write dramatic fluff, long essays, or generic disclaimers.';
+
+  const prompt = [
+    `Write a SHORT behavioral summary (120–170 words max) explaining what kind of behavior, mindset, reactions, and decision patterns this native may exhibit during the selected PD window.`,
+    ``,
+    `CHART ANCHOR:`,
+    `- Lagna: ${lagnaSignName} | Moon Rashi: ${moonSignName}`,
+    `- Active Period: ${pd.mdLord} MD > ${pd.adLord} AD > ${pd.pdLord} PD (${formatShortDate(pd.startDate)} – ${formatShortDate(pd.endDate)}, ${pd.totalDays} days)`,
+    `- Natal Dasha Lords: MD ${pd.mdLord} (${report.mdLordNatalSignName || '—'}), AD ${pd.adLord} (${report.adLordNatalSignName || '—'}), PD ${pd.pdLord} (${report.pdLordNatalSignName || '—'})`,
+    natalLines.length > 0 ? `\nNATAL D1 PLACEMENTS:\n${natalLines.join('\n')}` : '',
+    ``,
+    `5 CORE TRANSITING PLANETS IN THIS PD (Saturn, Jupiter, Rahu, Ketu, Mars):`,
+    ...coreTransitLines,
+    ``,
+    overlayLines.length > 0
+      ? `ACTIVE OVERLAYS (Planet crossing natal MD/AD/PD Lord):\n${overlayLines.join('\n')}`
+      : `ACTIVE OVERLAYS: None among Saturn, Jupiter, Rahu, Ketu, or Mars.`,
+    ``,
+    `OUTPUT FORMAT (strictly concise, plain language):`,
+    `- Start with a 2-sentence overview of the dominant behavioral tone for this PD.`,
+    `- Add 3 short bullet points covering: (1) Work / Focus & Drive (Saturn + Mars), (2) Judgment / Outlook & Guidance (Jupiter), and (3) Restlessness / Detachment / Triggers (Rahu + Ketu + any MD/AD/PD overlay).`,
+    `- End with 1 single-line practical watch-out.`,
+    `- Do NOT repeat the full transit table verbatim.`
+  ]
+    .filter(line => line !== '')
+    .join('\n');
+
+  return { systemInstruction, prompt };
+}
+

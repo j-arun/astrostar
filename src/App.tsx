@@ -18,7 +18,7 @@ import {
   GripVertical,
   RotateCcw,
   Settings,
-  BookOpen,
+  Crosshair,
   // === [ADDON: NATAL_V1_START] ===
   Tag,
   Check,
@@ -51,7 +51,6 @@ import RestApiStudio, { getStarLordShort } from './components/RestApiStudio';
 import { MonthlyTransitView } from './components/MonthlyTransitView';
 import { PredictionStudio } from './components/PredictionStudio';
 import SettingsStudio from './components/SettingsStudio';
-import { NatalDashaPromiseView } from './components/NatalDashaPromiseView';
 import { VedicHouseContext, LLMProviderId } from './services/llm/types';
 // === [ADDON: NATAL_V1_START] ===
 import NatalV1Studio from './components/NatalV1Studio';
@@ -110,6 +109,7 @@ import {
 } from './services/assetCapabilityService';
 import { GeneralQuestionPage } from './components/GeneralQuestionPage';
 import { AskTransitInitialSelection, AskTransitPage } from './components/AskTransitPage';
+import { PdOverlayInitialSelection, PdOverlayPage } from './components/PdOverlayPage';
 import {
   deleteAllProfileGeneralQuestions,
   deleteProfileGeneralQuestion,
@@ -153,16 +153,18 @@ const SOUTH_INDIAN_CELLS: ChartCellDef[] = [
 
 export default function App() {
   // === [ADDON: NATAL_V1_START] (Added 'natal_v1' to activeTab union) ===
-  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'natal_dasha' | 'ask_transit' | 'natal_v1' | 'general_question' | 'report' | 'api' | 'settings'>(() => {
+  const [activeTab, setActiveTab] = useState<'charts' | 'monthly' | 'overlay' | 'ask_transit' | 'natal_v1' | 'general_question' | 'report' | 'api' | 'settings'>(() => {
     try {
       const saved = typeof window !== 'undefined' ? sessionStorage.getItem('astro_active_tab_v1') : null;
-      if (saved === 'charts' || saved === 'monthly' || saved === 'natal_dasha' || saved === 'ask_transit' || saved === 'natal_v1' || saved === 'general_question' || saved === 'report' || saved === 'api' || saved === 'settings') {
+      if (saved === 'natal_dasha') return 'overlay';
+      if (saved === 'charts' || saved === 'monthly' || saved === 'overlay' || saved === 'ask_transit' || saved === 'natal_v1' || saved === 'general_question' || saved === 'report' || saved === 'api' || saved === 'settings') {
         return saved;
       }
     } catch {}
     return 'charts';
   });
   const [askTransitInitialSelection, setAskTransitInitialSelection] = useState<AskTransitInitialSelection | null>(null);
+  const [overlayInitialSelection, setOverlayInitialSelection] = useState<PdOverlayInitialSelection | null>(null);
 
   const [uiTheme, setUiTheme] = useState<'sapphire' | 'quartz'>(() => {
     try {
@@ -756,7 +758,7 @@ export default function App() {
             {[
               { id: 'charts', label: 'Chart', icon: Compass },
               { id: 'monthly', label: 'Monthly View', icon: CalendarDays },
-              { id: 'natal_dasha', label: 'Natal Dasha Promise', icon: BookOpen },
+              { id: 'overlay', label: 'Overlay', icon: Crosshair },
               { id: 'ask_transit', label: 'Ask About Transit', icon: Orbit },
               // === [ADDON: NATAL_V1_START] ===
               { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },
@@ -1813,13 +1815,16 @@ export default function App() {
           />
         )}
 
-        {/* TAB 2B: DEDICATED NATAL DASHA–BHUKTI PROMISE STUDIO (PURE NATAL, ZERO TRANSITS) */}
-        {activeTab === 'natal_dasha' && (
-          <NatalDashaPromiseView
-            key={`${activePersonId}-natal-dasha`}
+        {/* TAB 2B: PD OVERLAY WINDOW (MD / AD / PD LORD TRANSIT OVERLAYS) */}
+        {activeTab === 'overlay' && (
+          <PdOverlayPage
+            key={`${activePersonId}-overlay`}
             personId={activePersonId}
-            onSelectPerson={handleSelectPerson}
-            defaultProvider={incomingPredictionProvider}
+            profile={activeProfile}
+            symbolicLabel={activeSymbolicLabel}
+            placements={activeRecord.placements || sampleNatalPlacements}
+            initialSelection={overlayInitialSelection}
+            onClearInitialSelection={() => setOverlayInitialSelection(null)}
             onOpenAskTransit={sel => {
               setAskTransitInitialSelection(sel);
               setActiveTab('ask_transit');
@@ -1840,7 +1845,13 @@ export default function App() {
             placements={activeRecord.placements || sampleNatalPlacements}
             initialSelection={askTransitInitialSelection}
             onClearInitialSelection={() => setAskTransitInitialSelection(null)}
-            onOpenNatalDasha={() => setActiveTab('natal_dasha')}
+            onOpenOverlay={sel => {
+              setOverlayInitialSelection(sel);
+              setActiveTab('overlay');
+              try {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              } catch {}
+            }}
           />
         )}
 

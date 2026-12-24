@@ -339,12 +339,43 @@ html.theme-sapphire .bubble-3d-surface {
     0 10px 22px -6px rgba(14, 165, 233, 0.22);
 }
 
+/* V2 Rolling Divisional Chart Cards Marquee */
+@keyframes v2-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.v2-marquee-track {
+  animation-name: v2-marquee-scroll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.v2-marquee-mask {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .timeline-house-active-breathe,
   .moon-waxing-halo,
   .moon-waning-halo,
   .graha-beacon-pulse,
-  .bubble-3d-surface {
+  .bubble-3d-surface,
+  .v2-marquee-track {
     animation: none !important;
     transition: none !important;
   }

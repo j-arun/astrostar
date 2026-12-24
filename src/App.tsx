@@ -110,6 +110,7 @@ import {
 import { GeneralQuestionPage } from './components/GeneralQuestionPage';
 import { AskTransitInitialSelection, AskTransitPage } from './components/AskTransitPage';
 import { PdOverlayInitialSelection, PdOverlayPage } from './components/PdOverlayPage';
+import { V2ChartExperience } from './v2/V2ChartExperience';
 import {
   deleteAllProfileGeneralQuestions,
   deleteProfileGeneralQuestion,
@@ -166,28 +167,29 @@ export default function App() {
   const [askTransitInitialSelection, setAskTransitInitialSelection] = useState<AskTransitInitialSelection | null>(null);
   const [overlayInitialSelection, setOverlayInitialSelection] = useState<PdOverlayInitialSelection | null>(null);
 
-  const [uiTheme, setUiTheme] = useState<'sapphire' | 'quartz'>(() => {
+  const [appVersion, setAppVersion] = useState<'v1' | 'v2'>(() => {
     try {
-      const saved = typeof window !== 'undefined' ? localStorage.getItem('astro_ui_theme_v2') : null;
-      return saved === 'sapphire' ? 'sapphire' : 'quartz';
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('astro_app_version_v1') : null;
+      return saved === 'v2' ? 'v2' : 'v1';
     } catch {
-      return 'quartz';
+      return 'v1';
     }
   });
 
   useEffect(() => {
     try {
-      localStorage.setItem('astro_ui_theme_v2', uiTheme);
+      localStorage.setItem('astro_app_version_v1', appVersion);
     } catch {}
     const root = document.documentElement;
-    if (uiTheme === 'quartz') {
+    if (appVersion === 'v1') {
+      // V1 is permanently locked to the Quartz theme
       root.classList.remove('dark', 'theme-sapphire');
       root.classList.add('theme-quartz');
     } else {
       root.classList.add('dark', 'theme-sapphire');
       root.classList.remove('theme-quartz');
     }
-  }, [uiTheme]);
+  }, [appVersion]);
   // === [ADDON: NATAL_V1_END] ===
 
   useEffect(() => {
@@ -596,51 +598,39 @@ export default function App() {
             </span>
           </div>
 
-          {/* Right: Theme Switcher (Sapphire | Quartz) + Active Native ID + Mobile Menu */}
+          {/* Right: App Version Switcher (V1 | V2) + Active Native ID + Mobile Menu */}
           <div className="flex items-center justify-end gap-2 sm:gap-2.5 shrink-0">
-            {/* Switchable 3D Glass Theme Toggle */}
+            {/* Switchable V1 (Quartz Locked) | V2 (Enhanced) Toggle */}
             <div
-              className="glass-segmented hidden sm:flex items-center p-0.5 rounded-xl shrink-0"
+              className="glass-segmented flex items-center p-0.5 rounded-xl shrink-0"
               role="group"
-              aria-label="Theme Switcher"
+              aria-label="App Version Switcher"
             >
               <button
                 type="button"
-                onClick={() => setUiTheme('sapphire')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  uiTheme === 'sapphire'
-                    ? 'glass-nav-active text-amber-100'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-                title="Switch to Celestial Sapphire Glass (Dark)"
-              >
-                <Moon className="w-3 h-3" />
-                <span>Sapphire</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setUiTheme('quartz')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  uiTheme === 'quartz'
+                onClick={() => setAppVersion('v1')}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  appVersion === 'v1'
                     ? 'glass-nav-active text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
-                title="Switch to Frosted Quartz Glass (Light)"
+                title="Open V1 (Stable, locked to Quartz theme)"
               >
-                <Sun className="w-3 h-3" />
-                <span>Quartz</span>
+                V1
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppVersion('v2')}
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  appVersion === 'v2'
+                    ? 'glass-nav-active text-amber-100'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+                title="Open V2 (Enhanced UI & experience, shared data)"
+              >
+                V2
               </button>
             </div>
-
-            {/* Mobile compact theme button */}
-            <button
-              type="button"
-              onClick={() => setUiTheme(uiTheme === 'sapphire' ? 'quartz' : 'sapphire')}
-              className="sm:hidden glass-control p-2 rounded-xl text-amber-700 dark:text-amber-300 cursor-pointer shrink-0"
-              title={`Switch theme (Current: ${uiTheme === 'sapphire' ? 'Sapphire' : 'Quartz'})`}
-            >
-              {uiTheme === 'sapphire' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
 
             {/* === [ADDON: NATAL_V1_START] === */}
             {/* Active Native ID Dropdown with Symbolic Label */}
@@ -863,8 +853,23 @@ export default function App() {
           />
         )}
 
-        {/* TAB 1: D1 & D9 CHARTS VISUALIZER WITH INTEGRATED HOROSCOPE OVERVIEW */}
-        {activeTab === 'charts' && (
+        {/* TAB 1 (V2): ENHANCED 3-SECTION CHART VIEW (MASTER + ROLLING DIVISIONALS + OVERVIEW) */}
+        {activeTab === 'charts' && appVersion === 'v2' && (
+          <V2ChartExperience
+            key={`v2-${activePersonId}`}
+            profile={activeProfile}
+            symbolicLabel={activeSymbolicLabel}
+            placements={activeRecord.placements || sampleNatalPlacements}
+            enrichment={(activeRecord as any).enrichment}
+            onEditSymbolicLabel={() => {
+              setHeaderLabelDraft(activeSymbolicLabel);
+              setIsEditingHeaderLabel(true);
+            }}
+          />
+        )}
+
+        {/* TAB 1 (V1 — UNTOUCHED, QUARTZ LOCKED): D1 & D9 CHARTS VISUALIZER WITH INTEGRATED HOROSCOPE OVERVIEW */}
+        {activeTab === 'charts' && appVersion === 'v1' && (
           <div key={activePersonId} className="space-y-6">
             {/* Quick Section View Controls for South Indian Chart Visualizer */}
             <div className="glass-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl text-xs">

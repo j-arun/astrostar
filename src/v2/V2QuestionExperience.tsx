@@ -270,7 +270,7 @@ export const V2AskQuestionBubbleModal: React.FC<V2AskQuestionBubbleModalProps> =
                 ? 'Ask your 2-year contextual question...'
                 : 'Ask your lifetime Parashara question...'
             }
-            className="w-full rounded-2xl border border-sky-400/55 bg-[#060c1d]/82 px-4 py-3.5 text-sm sm:text-[15px] text-white placeholder:text-slate-400/80 focus:outline-none focus:ring-2 focus:ring-sky-400/45 focus:border-sky-300 resize-none leading-relaxed shadow-[inset_0_2px_10px_rgba(2,6,23,0.65)]"
+            className="w-full rounded-2xl border border-sky-400/55 bg-[#060c1d]/82 px-4 py-3.5 text-xs font-normal text-white placeholder:text-slate-400/80 focus:outline-none focus:ring-2 focus:ring-sky-400/45 focus:border-sky-300 resize-none leading-relaxed shadow-[inset_0_2px_10px_rgba(2,6,23,0.65)]"
           />
         </div>
 
@@ -557,7 +557,7 @@ export const V2CosmicOrbLoader: React.FC<V2CosmicOrbLoaderProps> = ({
       />
 
       {/* User's Question Text Floating Directly Over the Evolving Orb (Thin, Small, Non-Bold Only) */}
-      <p className="relative z-10 text-center text-sm sm:text-[15px] font-light text-white/90 tracking-wide max-w-lg leading-relaxed -mb-10 px-4 [text-wrap:balance]">
+      <p className="relative z-10 text-center text-xs font-light text-white/85 tracking-wide max-w-lg leading-relaxed -mb-10 px-4 [text-wrap:balance]">
         {questionText}
       </p>
 

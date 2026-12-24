@@ -1445,7 +1445,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                     ? 'Ask about immediate likelihood in the current Dasha-Bhukti and next 2 years...'
                     : 'Type your confidential or general question here...'
                 }
-                className="w-full rounded-xl border border-slate-300 dark:border-white/20 bg-white/95 dark:bg-slate-950/60 px-4 py-3.5 text-sm sm:text-base text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500/60 resize-y leading-relaxed"
+                className="w-full rounded-xl border border-slate-300 dark:border-white/20 bg-white/95 dark:bg-slate-950/60 px-4 py-3.5 text-xs font-normal text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500/60 resize-y leading-relaxed"
               />
               <div className="flex flex-wrap gap-2">
                 {(newQuestionMode === 'contextual' ? STARTER_CONTEXTUAL_QUESTIONS : STARTER_GENERAL_QUESTIONS).map(sample => (
@@ -1789,10 +1789,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                 </>
                               ) : (
                                 <span
-                                  className={`truncate ${
+                                  className={`truncate text-[11.5px] font-normal ${
                                     isRowSelected
-                                      ? 'font-semibold text-slate-950 dark:text-white'
-                                      : 'font-medium text-slate-800 dark:text-slate-100'
+                                      ? 'text-slate-950 dark:text-white'
+                                      : 'text-slate-700 dark:text-slate-200/90'
                                   }`}
                                 >
                                   {visibleRowItem.question}
@@ -2169,9 +2169,9 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                           </>
                         )}
                       </div>
-                      <h3 className="font-serif text-2xl sm:text-[1.7rem] font-semibold text-slate-900 dark:text-white leading-snug max-w-4xl [text-wrap:balance]">
+                      <p className="text-xs font-normal text-slate-700 dark:text-slate-200/90 leading-relaxed max-w-4xl">
                         {activeQuestionItem.question}
-                      </h3>
+                      </p>
                     </div>
 
                     {isContextualActive && activeSlotData?.success && contextualSummary ? (
@@ -3071,9 +3071,9 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                       : 'Why This Verdict · Delivery Windows & Natal Promise'}
                   </span>
                 </div>
-                <h4 className="font-serif text-base sm:text-lg font-semibold text-white truncate mt-0.5">
+                <p className="text-xs font-normal text-slate-200/90 truncate mt-0.5">
                   {activeQuestionItem.question}
-                </h4>
+                </p>
               </div>
               <button
                 type="button"

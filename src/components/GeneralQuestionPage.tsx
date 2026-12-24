@@ -57,8 +57,10 @@ import {
 import { downloadGeneralQuestionPdf } from '../services/assetAndGeneralPdfExport';
 import { renderEditorialMarkdown } from './ChartLifeHistorySection';
 import { QuestionVerdictChat } from './QuestionVerdictChat';
+import { V2AskQuestionBubbleModal, V2CosmicOrbLoader } from '../v2/V2QuestionExperience';
 
 interface GeneralQuestionPageProps {
+  appVersion?: 'v1' | 'v2';
   personId: string;
   profile: Partial<PersonMaster> & { person_id: string; person_name?: string };
   symbolicLabel?: string;
@@ -183,6 +185,7 @@ const COMPACT_REPORT_CLASS =
   '[&_table]:!text-[11.5px] [&_th]:!text-[11px] [&_td]:!py-1.5';
 
 export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
+  appVersion = 'v1',
   personId,
   profile,
   symbolicLabel,
@@ -196,6 +199,11 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   onDeleteAllQuestions,
   onNavigateToSettings
 }) => {
+  const isV2 = appVersion === 'v2';
+  const visibleLensOptions = useMemo(
+    () => (isV2 ? LENS_OPTIONS.filter(l => l.systemId === 'parashara_jaimini') : LENS_OPTIONS),
+    [isV2]
+  );
   const [loadedIntervals, setLoadedIntervals] = useState<DashaIntervalItem[] | undefined>(undefined);
   const [loadedEnrichment, setLoadedEnrichment] = useState<NatalV1EnrichmentInput | undefined>(enrichment);
   const [vaultStatus, setVaultStatus] = useState<ProfileVaultStatus | null>(null);
@@ -224,6 +232,17 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const [checkedNewLenses, setCheckedNewLenses] = useState<Set<GeneralQuestionSlotId>>(
     () => new Set<GeneralQuestionSlotId>(['gemini_pro'])
   );
+
+  // V2 Bubble Popup & Evolving Orb State (Parashara-only, default Gemini, default Normal open padlock)
+  const [showV2AskModal, setShowV2AskModal] = useState<boolean>(false);
+  const [v2Provider, setV2Provider] = useState<GeneralQuestionProviderId>('gemini_pro');
+  const [v2ActiveQuery, setV2ActiveQuery] = useState<{
+    text: string;
+    mode: QuestioningMode;
+    providerId: GeneralQuestionProviderId;
+    isProtected: boolean;
+  } | null>(null);
+  const [v2ElapsedSeconds, setV2ElapsedSeconds] = useState<number>(0);
 
   // Active report lens & reading focus
   const [activeSystem, setActiveSystem] = useState<GeneralQuestionSystemId>('parashara_jaimini');
@@ -587,19 +606,50 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
     };
   };
 
-  const handleAskFreshQuestion = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Force Parashara-only when switching into V2
+  useEffect(() => {
+    if (isV2 && activeSystem !== 'parashara_jaimini') {
+      setActiveSystem('parashara_jaimini');
+    }
+  }, [isV2, activeSystem]);
+
+  // Elapsed timer for V2 cosmic orb loader
+  useEffect(() => {
+    if (!v2ActiveQuery) {
+      setV2ElapsedSeconds(0);
+      return;
+    }
+    const startMs = Date.now();
+    const id = setInterval(() => {
+      setV2ElapsedSeconds(Math.floor((Date.now() - startMs) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [v2ActiveQuery]);
+
+  const executeFreshQuestion = async (
+    targetQueue: LensOption[],
+    options?: { isV2Run?: boolean }
+  ) => {
     const qText = newQuestionDraft.trim();
-    if (!qText || isBusy || isLoadingQuestions || checkedNewLenses.size === 0) return;
+    if (!qText || isBusy || isLoadingQuestions || targetQueue.length === 0) return;
     if (newQuestionProtect && !vaultStatus?.enabled) {
       setActionError('Pair Microsoft Authenticator for this profile in Settings before creating a Protected Question.');
       return;
     }
 
-    const queue = LENS_OPTIONS.filter(l => checkedNewLenses.has(l.slotId));
+    const queue = targetQueue;
     cancelAllRef.current = false;
     setActionError(null);
     setBatchProgress({ done: 0, total: queue.length, label: `${queue[0].systemLabel} · ${queue[0].providerLabel}` });
+    if (options?.isV2Run) {
+      setShowV2AskModal(false);
+      setV2ActiveQuery({
+        text: qText,
+        mode: newQuestionMode,
+        providerId: queue[0].providerId,
+        isProtected: newQuestionProtect
+      });
+    }
 
     const newId = `gq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const nowIso = new Date().toISOString();
@@ -716,7 +766,31 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
       abortRef.current = null;
       setRunningStage1Slot(null);
       setBatchProgress(null);
+      if (options?.isV2Run) {
+        setV2ActiveQuery(null);
+      }
     }
+  };
+
+  const handleAskFreshQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const queue = visibleLensOptions.filter(l => checkedNewLenses.has(l.slotId));
+    await executeFreshQuestion(queue, { isV2Run: false });
+  };
+
+  const handleSubmitV2Bubble = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const chosenSlot: GeneralQuestionSlotId = v2Provider === 'claude_fable' ? 'claude_fable' : 'gemini_pro';
+    const queue = visibleLensOptions.filter(l => l.slotId === chosenSlot);
+    if (queue.length === 0) return;
+    await executeFreshQuestion(queue, { isV2Run: true });
+  };
+
+  const openV2AskBubble = () => {
+    setActionError(null);
+    setNewQuestionProtect(false);
+    setV2Provider('gemini_pro');
+    setShowV2AskModal(true);
   };
 
   const handleRunMissingLensOnActive = async (lens: LensOption) => {
@@ -1137,7 +1211,9 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
             Questioning
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-            Ask lifetime General questions or immediate 2-year Contextual Yes/No checks, with per-question Microsoft Authenticator protection and break-glass recovery passphrase.
+            {isV2
+              ? 'Ask Parashara-only lifetime General questions or immediate 2-year Contextual checks using Gemini or Fable, with optional Authenticator encryption.'
+              : 'Ask lifetime General questions or immediate 2-year Contextual Yes/No checks, with per-question Microsoft Authenticator protection and break-glass recovery passphrase.'}
           </p>
         </div>
 
@@ -1158,19 +1234,25 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (isV2) {
+                  openV2AskBubble();
+                  return;
+                }
                 setPageMode('ask');
                 setActionError(null);
                 setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
                 setTimeout(() => composerRef.current?.focus(), 40);
               }}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                pageMode === 'ask'
+                pageMode === 'ask' && !isV2
                   ? 'bg-sky-600 text-white shadow-sm'
+                  : isV2
+                  ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sm'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
               }`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Ask Fresh Question</span>
+              <span>{isV2 ? 'Ask a Question' : 'Ask Fresh Question'}</span>
             </button>
           </div>
         </div>
@@ -1194,10 +1276,25 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
         </div>
       )}
 
+      {/* V2 Evolving Cosmic Geodesic Orb Loader (while answering a question) */}
+      {isV2 && v2ActiveQuery && (
+        <V2CosmicOrbLoader
+          questionText={v2ActiveQuery.text}
+          questionMode={v2ActiveQuery.mode}
+          providerId={v2ActiveQuery.providerId}
+          isProtected={v2ActiveQuery.isProtected}
+          elapsedSeconds={v2ElapsedSeconds}
+          onCancel={() => {
+            handleCancelAny();
+            setV2ActiveQuery(null);
+          }}
+        />
+      )}
+
       {/* =====================================================================
-          MODE A: ASK FRESH QUESTION
+          MODE A: ASK FRESH QUESTION (V1 Inline Composer Only)
          ===================================================================== */}
-      {pageMode === 'ask' && (
+      {!isV2 && pageMode === 'ask' && (
         <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl p-6 sm:p-9 max-w-4xl space-y-7">
           <div className="space-y-1.5">
             <h3 className="font-serif text-2xl sm:text-3xl font-semibold text-slate-900 dark:text-white [text-wrap:balance]">
@@ -1433,7 +1530,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
       {/* =====================================================================
           MODE B: TOP SAVED QUESTIONS LEDGER + SELECTED REPORT READER
          ===================================================================== */}
-      {pageMode === 'ledger' && (
+      {(isV2 ? !v2ActiveQuery : pageMode === 'ledger') && (
         <div className="space-y-6">
           {/* Top Section: Question Ledger Table with 4 Tick-Box Columns */}
           <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden">
@@ -1530,30 +1627,36 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                   {questions.length === 0 ? 'No questions asked yet' : 'No matching open questions'}
                 </p>
                 <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
-                  Start a General or Contextual question to evaluate probability across any of the four lenses.
+                  {isV2
+                    ? 'Ask a General or Contextual Parashara question with Gemini or Fable.'
+                    : 'Start a General or Contextual question to evaluate probability across any of the four lenses.'}
                 </p>
                 {questions.length === 0 && (
                   <button
                     type="button"
                     onClick={() => {
+                      if (isV2) {
+                        openV2AskBubble();
+                        return;
+                      }
                       setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
                       setPageMode('ask');
                     }}
                     className="mt-1 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Ask Fresh Question</span>
+                    <span>{isV2 ? 'Ask a Question' : 'Ask Fresh Question'}</span>
                   </button>
                 )}
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[840px]">
+                <table className={`w-full text-left border-collapse ${isV2 ? 'min-w-[680px]' : 'min-w-[840px]'}`}>
                   <thead>
                     <tr className="border-b border-slate-200/80 dark:border-white/10 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/60 dark:bg-white/[0.02]">
                       <th className="py-3 pl-5 sm:pl-6 pr-4">Question</th>
                       <th className="py-3 px-3 whitespace-nowrap">Mode</th>
-                      {LENS_OPTIONS.map(lens => (
+                      {visibleLensOptions.map(lens => (
                         <th key={lens.slotId} className="py-3 px-2.5 text-center whitespace-nowrap">
                           {lens.shortHeader}
                         </th>
@@ -1625,8 +1728,8 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                             )}
                           </td>
 
-                          {/* 4 Tick-Box Columns */}
-                          {LENS_OPTIONS.map(lens => {
+                          {/* Lens Tick-Box Columns (Parashara-only in V2) */}
+                          {visibleLensOptions.map(lens => {
                             const hasIt = resolvedSet.has(lens.slotId);
                             return (
                               <td key={lens.slotId} className="py-3.5 px-2.5 text-center">
@@ -1795,10 +1898,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
             ) : activeQuestionItem ? (
               /* Active Open / Unlocked Question Report Workspace */
               <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden">
-                {/* 4-Lens Switcher + Protection/Export Actions */}
+                {/* Lens Switcher (Parashara-only in V2) + Protection/Export Actions */}
                 <div className="px-5 sm:px-7 py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    {LENS_OPTIONS.map(lens => {
+                    {visibleLensOptions.map(lens => {
                       const isSelected = activeSlotId === lens.slotId;
                       const isReady = Boolean(activeQuestionItem.slots?.[lens.slotId]?.success);
                       const isRunningThis = runningStage1Slot === lens.slotId;
@@ -2787,6 +2890,26 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
             ) : null}
           </div>
         </div>
+      )}
+
+      {/* V2 Frosted Glass Bubble Popup for Asking a New Question (Parashara-only) */}
+      {isV2 && (
+        <V2AskQuestionBubbleModal
+          isOpen={showV2AskModal}
+          questionDraft={newQuestionDraft}
+          questionMode={newQuestionMode}
+          providerId={v2Provider}
+          isProtected={newQuestionProtect}
+          vaultEnabled={Boolean(vaultStatus?.enabled)}
+          errorMessage={actionError}
+          onChangeDraft={setNewQuestionDraft}
+          onChangeMode={setNewQuestionMode}
+          onChangeProvider={setV2Provider}
+          onToggleProtected={() => setNewQuestionProtect(p => !p)}
+          onClose={() => setShowV2AskModal(false)}
+          onSubmit={handleSubmitV2Bubble}
+          onNavigateToSettings={onNavigateToSettings}
+        />
       )}
     </div>
   );

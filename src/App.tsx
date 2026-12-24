@@ -1764,6 +1764,7 @@ export default function App() {
         {/* TAB: GENERAL QUESTION (DEDICATED 2-STAGE BLIND BLUEPRINT -> REAL-SKY VALIDATION PAGE) */}
         {activeTab === 'general_question' && (
           <GeneralQuestionPage
+            appVersion={appVersion}
             personId={activePersonId}
             profile={activeProfile}
             symbolicLabel={activeSymbolicLabel}

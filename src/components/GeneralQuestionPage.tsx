@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   Eye,
+  HelpCircle,
   KeyRound,
   Loader2,
   Lock,
@@ -236,6 +237,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   // V2 Bubble Popup, Sub-View & Evolving Orb State (Parashara-only, default Contextual, Gemini, Normal open padlock)
   const [v2SubView, setV2SubView] = useState<'home' | 'saved' | 'answer'>('home');
   const [showV2AskModal, setShowV2AskModal] = useState<boolean>(false);
+  const [showV2AskWhyModal, setShowV2AskWhyModal] = useState<boolean>(false);
   const [v2Provider, setV2Provider] = useState<GeneralQuestionProviderId>('gemini_pro');
   const [v2ActiveQuery, setV2ActiveQuery] = useState<{
     text: string;
@@ -289,6 +291,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
     setUnlockCredential('');
     setUnlockError(null);
     setConfirmUnprotect(false);
+    setShowV2AskWhyModal(false);
   };
 
   useEffect(() => {
@@ -325,6 +328,19 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
       setExpandedValidationId(null);
     }
   }, [questions, selectedQuestionId]);
+
+  useEffect(() => {
+    setShowV2AskWhyModal(false);
+  }, [selectedQuestionId, v2SubView]);
+
+  useEffect(() => {
+    if (!showV2AskWhyModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowV2AskWhyModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showV2AskWhyModal]);
 
   const selectedLedgerRow = useMemo(
     () => questions.find(q => q.id === selectedQuestionId) || null,
@@ -1599,10 +1615,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
           MODE B: TOP SAVED QUESTIONS LEDGER + SELECTED REPORT READER
          ===================================================================== */}
       {(isV2 ? !v2ActiveQuery && (v2SubView === 'saved' || v2SubView === 'answer') : pageMode === 'ledger') && (
-        <div className="space-y-6">
+        <div className={isV2 ? 'dark space-y-6 text-slate-100' : 'space-y-6'}>
           {/* Top Section: Question Ledger Table (Hidden in V2 'answer' view so only the answer is shown) */}
           {(!isV2 || v2SubView === 'saved') && (
-          <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden">
+          <section className={isV2 ? 'v2-twilight-canvas rounded-3xl overflow-hidden text-slate-100' : 'rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden'}>
             <div className="px-5 sm:px-6 py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1893,7 +1909,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
           <div ref={reportAreaRef} className="scroll-mt-20">
             {selectedLedgerRow && isSelectedProtected && !isSelectedUnlocked ? (
               /* Per-Question Authenticator Unlock Gate */
-              <section className="rounded-2xl border border-emerald-500/35 bg-white/85 dark:bg-slate-900/65 backdrop-blur-xl p-8 sm:p-12 text-center space-y-6">
+              <section className={isV2 ? 'v2-twilight-canvas rounded-3xl p-8 sm:p-12 text-center space-y-6 text-slate-100' : 'rounded-2xl border border-emerald-500/35 bg-white/85 dark:bg-slate-900/65 backdrop-blur-xl p-8 sm:p-12 text-center space-y-6'}>
                 <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-500/12 border border-emerald-500/30 flex items-center justify-center text-emerald-700 dark:text-emerald-300">
                   <Lock className="w-5 h-5" />
                 </div>
@@ -1974,7 +1990,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               </section>
             ) : activeQuestionItem ? (
               /* Active Open / Unlocked Question Report Workspace */
-              <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden">
+              <section className={isV2 ? 'v2-twilight-canvas rounded-3xl overflow-hidden text-slate-100' : 'rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden'}>
                 {/* Lens Switcher (Parashara-only in V2) + Protection/Export Actions */}
                 <div className="px-5 sm:px-7 py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -2129,8 +2145,8 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                 </div>
 
                 {/* Body */}
-                <div className="p-5 sm:p-8 space-y-8">
-                  <div className="space-y-6 pb-6 border-b border-slate-200/80 dark:border-white/10">
+                <div className={isV2 ? 'p-5 sm:p-8 space-y-6' : 'p-5 sm:p-8 space-y-8'}>
+                  <div className={isV2 && activeSlotData?.success && runningStage1Slot !== activeSlotId ? 'space-y-6' : 'space-y-6 pb-6 border-b border-slate-200/80 dark:border-white/10'}>
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         <span className={activeQuestionItem.isProtected ? 'font-semibold text-emerald-700 dark:text-emerald-300' : 'font-semibold text-sky-700 dark:text-sky-300'}>
@@ -2138,7 +2154,11 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                         </span>
                         <span aria-hidden="true">·</span>
                         <span className={isContextualActive ? 'font-semibold text-amber-700 dark:text-amber-300' : ''}>
-                          {isContextualActive
+                          {isV2
+                            ? isContextualActive
+                              ? `Contextual · 2-Yr (${contextualSummary?.askedDate || activeQuestionItem.askedDate || activeQuestionItem.createdAt.slice(0, 10)} → ${contextualSummary?.horizonEndDate || activeQuestionItem.horizonEndDate || '2 yrs'})`
+                              : 'General'
+                            : isContextualActive
                             ? `Contextual · 2-Yr Stack (${contextualSummary?.askedDate || activeQuestionItem.askedDate || activeQuestionItem.createdAt.slice(0, 10)} → ${contextualSummary?.horizonEndDate || activeQuestionItem.horizonEndDate || '2 yrs'}) · 8 Grahas (No Moon)`
                             : 'General · Zero transits in Stage 1'}
                         </span>
@@ -2156,28 +2176,34 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
                     {isContextualActive && activeSlotData?.success && contextualSummary ? (
                       <div className="space-y-5">
-                        {/* Action Bar with Revisit Score & Version Status */}
+                        {/* Action Bar with Revisit Score, Ask Why (V2) & Continue in Chat */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                            {contextualSummary.modelVersion === 'v2_two_stage' ? (
-                              <span className="font-semibold text-emerald-700 dark:text-emerald-300">
-                                Two-Stage Gate + Drishti Model (v2)
-                              </span>
-                            ) : (
-                              <span className="font-semibold text-amber-700 dark:text-amber-300">
-                                Legacy v1 Flat Score · Revisit to apply Two-Stage Gate &amp; Drishti
-                              </span>
-                            )}
-                            {contextualSummary.revisitedFromPct !== undefined && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums text-sky-700 dark:text-sky-300">
-                                  Revisited (final): {contextualSummary.revisitedFromPct}% ({contextualSummary.revisitedFromDecision}) → {contextualSummary.probabilityPct}% ({contextualSummary.decision})
+                          {isV2 ? (
+                            <div className="text-[11px] font-medium text-slate-300">
+                              Direct Answer &amp; Verdicts
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                              {contextualSummary.modelVersion === 'v2_two_stage' ? (
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                  Two-Stage Gate + Drishti Model (v2)
                                 </span>
-                              </>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
+                              ) : (
+                                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                  Legacy v1 Flat Score · Revisit to apply Two-Stage Gate &amp; Drishti
+                                </span>
+                              )}
+                              {contextualSummary.revisitedFromPct !== undefined && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums text-sky-700 dark:text-sky-300">
+                                    Revisited (final): {contextualSummary.revisitedFromPct}% ({contextualSummary.revisitedFromDecision}) → {contextualSummary.probabilityPct}% ({contextualSummary.decision})
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
                             {contextualSummary.modelVersion !== 'v2_two_stage' && !contextualSummary.revisitedAt && (
                               <button
                                 type="button"
@@ -2193,6 +2219,16 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                 <span>
                                   {runningStage1Slot === activeSlotId ? 'Revisiting...' : 'Revisit Score'}
                                 </span>
+                              </button>
+                            )}
+                            {isV2 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowV2AskWhyModal(true)}
+                                className="px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/16 text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer transition"
+                              >
+                                <HelpCircle className="w-3.5 h-3.5 text-sky-300" />
+                                <span>Ask Why</span>
                               </button>
                             )}
                             <button
@@ -2234,9 +2270,11 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                   {contextualSummary.probabilityPct}%
                                 </span>
                               </div>
-                              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                                {contextualSummary.currentDashaLabel}
-                              </div>
+                              {!isV2 && (
+                                <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                  {contextualSummary.currentDashaLabel}
+                                </div>
+                              )}
                               {contextualSummary.peakTriggerWindow && (
                                 <div className="text-[11px] text-amber-700 dark:text-amber-300 font-mono tabular-nums">
                                   Peak Window: {contextualSummary.peakTriggerWindow}
@@ -2272,7 +2310,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                   </span>
                                 </div>
                               </div>
-                              {(contextualSummary.stage1.aspectedByJupiterOnActive || contextualSummary.stage1.aspectedByLagnaLordOnActive) && (
+                              {!isV2 && (contextualSummary.stage1.aspectedByJupiterOnActive || contextualSummary.stage1.aspectedByLagnaLordOnActive) && (
                                 <div className="text-[11px] font-medium text-sky-700 dark:text-sky-300">
                                   {[
                                     contextualSummary.stage1.aspectedByJupiterOnActive ? 'Guru-Drishti/Link' : '',
@@ -2311,18 +2349,22 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                   {contextualSummary.stage2.deliveryLabel}
                                 </span>
                               </div>
-                              <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                                Slow (65%): {contextualSummary.stage2.slowGrahasPct}% · Inner (35%): {contextualSummary.stage2.innerGrahasPct}%
-                              </div>
-                              {contextualSummary.stage2.doubleLockActive && (
-                                <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                  +{contextualSummary.stage2.doubleLockBonusPts} Jupiter Double-Lock Bonus
-                                </div>
-                              )}
-                              {!contextualSummary.stage2.doubleLockActive && contextualSummary.stage2.jupiterGocharaScorePct !== undefined && (
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  Jupiter Gochara: {contextualSummary.stage2.jupiterGocharaScorePct}%
-                                </div>
+                              {!isV2 && (
+                                <>
+                                  <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                                    Slow (65%): {contextualSummary.stage2.slowGrahasPct}% · Inner (35%): {contextualSummary.stage2.innerGrahasPct}%
+                                  </div>
+                                  {contextualSummary.stage2.doubleLockActive && (
+                                    <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                      +{contextualSummary.stage2.doubleLockBonusPts} Jupiter Double-Lock Bonus
+                                    </div>
+                                  )}
+                                  {!contextualSummary.stage2.doubleLockActive && contextualSummary.stage2.jupiterGocharaScorePct !== undefined && (
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                      Jupiter Gochara: {contextualSummary.stage2.jupiterGocharaScorePct}%
+                                    </div>
+                                  )}
+                                </>
                               )}
                             </div>
                           </div>
@@ -2376,16 +2418,20 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
                             <div className="sm:pl-6 space-y-1">
                               <div className="text-xs text-slate-500 dark:text-slate-400">
-                                Running Dasha-Bhukti
+                                {isV2 ? 'Peak 2-Yr Window' : 'Running Dasha-Bhukti'}
                               </div>
-                              <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                                {contextualSummary.currentDashaLabel}
-                              </div>
-                              {contextualSummary.peakTriggerWindow && (
-                                <div className="text-xs text-amber-700 dark:text-amber-300 font-mono tabular-nums">
-                                  Peak 2-Yr Window: {contextualSummary.peakTriggerWindow}
+                              {!isV2 && (
+                                <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                                  {contextualSummary.currentDashaLabel}
                                 </div>
                               )}
+                              {contextualSummary.peakTriggerWindow ? (
+                                <div className="text-xs text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                                  {isV2 ? contextualSummary.peakTriggerWindow : `Peak 2-Yr Window: ${contextualSummary.peakTriggerWindow}`}
+                                </div>
+                              ) : isV2 ? (
+                                <div className="text-xs text-slate-400">See Ask Why for details</div>
+                              ) : null}
                             </div>
                           </div>
                         )}
@@ -2396,7 +2442,29 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                           </div>
                         )}
 
-                        {contextualSummary.summaryLine && (
+                        {isV2 && (() => {
+                          const directText = String(activeSlotData.finalVerdict || '').trim();
+                          const bottomLineText = String(contextualSummary.summaryLine || '').trim();
+                          const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+                          const showSeparateDirect =
+                            Boolean(directText) &&
+                            Boolean(bottomLineText) &&
+                            norm(directText) !== norm(bottomLineText) &&
+                            !directText.includes('|');
+                          if (!showSeparateDirect) return null;
+                          return (
+                            <div className="rounded-xl border border-white/15 bg-white/[0.06] px-4 py-3.5 space-y-1.5">
+                              <div className="text-[11px] font-bold tracking-wide text-sky-300">
+                                Direct Answer
+                              </div>
+                              <p className="text-[13.5px] leading-[1.65] text-slate-100 whitespace-pre-line">
+                                {directText}
+                              </p>
+                            </div>
+                          );
+                        })()}
+
+                        {(contextualSummary.summaryLine || (isV2 && activeSlotData.finalVerdict)) && (
                           <div
                             className={`rounded-xl border px-4 py-3.5 space-y-2 ${
                               contextualSummary.decision === 'YES'
@@ -2408,7 +2476,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                               2-Year Contextual Bottom Line ({contextualSummary.askedDate} → {contextualSummary.horizonEndDate})
                             </div>
                             <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100">
-                              {contextualSummary.summaryLine}
+                              {contextualSummary.summaryLine || activeSlotData.finalVerdict}
                             </p>
                           </div>
                         )}
@@ -2424,20 +2492,32 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                             <div className="rounded-xl border border-sky-500/30 bg-sky-50/75 dark:bg-sky-950/35 px-4 py-3.5 space-y-2">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="text-[11px] font-bold tracking-wide text-sky-800 dark:text-sky-300">
-                                  Final Verdict
+                                  {isV2 ? 'Direct Answer · Final Verdict' : 'Final Verdict'}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={scrollToVerdictChat}
-                                  className="px-2.5 py-1 rounded-lg border border-sky-500/35 bg-white/85 dark:bg-slate-900/70 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <MessageSquare className="w-3 h-3" />
-                                  <span>
-                                    {chatTurnCount > 0 ? `Continue in Chat (${chatTurnCount})` : 'Continue in Chat'}
-                                  </span>
-                                </button>
+                                <div className="flex items-center gap-2">
+                                  {isV2 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setShowV2AskWhyModal(true)}
+                                      className="px-2.5 py-1 rounded-lg border border-white/20 bg-white/10 hover:bg-white/16 text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer transition"
+                                    >
+                                      <HelpCircle className="w-3.5 h-3.5 text-sky-300" />
+                                      <span>Ask Why</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={scrollToVerdictChat}
+                                    className="px-2.5 py-1 rounded-lg border border-sky-500/35 bg-white/85 dark:bg-slate-900/70 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 inline-flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <MessageSquare className="w-3 h-3" />
+                                    <span>
+                                      {chatTurnCount > 0 ? `Continue in Chat (${chatTurnCount})` : 'Continue in Chat'}
+                                    </span>
+                                  </button>
+                                </div>
                               </div>
-                              <p className="text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100 whitespace-pre-line line-clamp-5">
+                              <p className={`text-[13px] leading-[1.6] text-slate-900 dark:text-slate-100 whitespace-pre-line ${isV2 ? '' : 'line-clamp-5'}`}>
                                 {verdictText}
                               </p>
                             </div>
@@ -2500,7 +2580,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                           </div>
                         )}
 
-                        {activeSlotData?.success && (
+                        {!isV2 && activeSlotData?.success && (
                           <div className="flex items-center gap-6 pt-2 -mb-6 overflow-x-auto">
                             {(
                               [
@@ -2541,7 +2621,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                           : 'Computing pure natal promise and up to 6 nearest high-possibility windows with zero live transits.'}
                       </p>
                     </div>
-                  ) : activeSlotData?.success && isContextualActive ? (
+                  ) : isV2 && activeSlotData?.success ? null : activeSlotData?.success && isContextualActive ? (
                     <div className="space-y-8">
                       {/* Weightage Breakdown Table */}
                       {contextualSummary && contextualSummary.factors.length > 0 && (
@@ -2967,6 +3047,438 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
             ) : null}
           </div>
           )}
+        </div>
+      )}
+
+      {/* V2 "Ask Why" Popup Modal: Astrological Breakdown, Active MD, Tables & Full Analysis */}
+      {isV2 && showV2AskWhyModal && activeQuestionItem && activeSlotData?.success && (
+        <div
+          className="dark fixed inset-0 z-[90] flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-md"
+          onClick={() => setShowV2AskWhyModal(false)}
+        >
+          <div
+            className="v2-twilight-canvas rounded-3xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden text-slate-100 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-5 sm:px-7 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-semibold text-sky-300 tracking-wide">
+                  <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isContextualActive
+                      ? 'Why This Verdict · Gate Breakdown & Full Analysis'
+                      : 'Why This Verdict · Delivery Windows & Natal Promise'}
+                  </span>
+                </div>
+                <h4 className="font-serif text-base sm:text-lg font-semibold text-white truncate mt-0.5">
+                  {activeQuestionItem.question}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowV2AskWhyModal(false)}
+                className="w-9 h-9 rounded-full border border-white/15 bg-white/8 hover:bg-white/16 flex items-center justify-center text-slate-200 cursor-pointer shrink-0 transition"
+                aria-label="Close Ask Why details"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Scrollable Body */}
+            <div className="overflow-y-auto px-5 sm:px-7 py-6 space-y-8">
+              {isContextualActive && contextualSummary ? (
+                <>
+                  {/* Active MD, Model & Drishti / Gochara Details */}
+                  <div className="rounded-2xl border border-white/12 bg-white/[0.04] p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="font-semibold text-white">
+                        Active Dasha-Bhukti: <span className="text-sky-300">{contextualSummary.currentDashaLabel}</span>
+                      </div>
+                      <span
+                        className={`font-semibold text-[11px] ${
+                          contextualSummary.modelVersion === 'v2_two_stage'
+                            ? 'text-emerald-300'
+                            : 'text-amber-300'
+                        }`}
+                      >
+                        {contextualSummary.modelVersion === 'v2_two_stage'
+                          ? 'Two-Stage Gate + Drishti Model (v2)'
+                          : 'Legacy v1 Flat Score'}
+                      </span>
+                    </div>
+
+                    {contextualSummary.revisitedFromPct !== undefined && (
+                      <div className="text-[11px] font-mono tabular-nums text-sky-300">
+                        Revisited (final): {contextualSummary.revisitedFromPct}% ({contextualSummary.revisitedFromDecision}) → {contextualSummary.probabilityPct}% ({contextualSummary.decision})
+                      </div>
+                    )}
+
+                    {contextualSummary.stage1 && contextualSummary.stage2 && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-300 font-mono tabular-nums">
+                        <span>
+                          Slow (65%): <strong className="text-white">{contextualSummary.stage2.slowGrahasPct}%</strong>
+                        </span>
+                        <span>
+                          Inner (35%): <strong className="text-white">{contextualSummary.stage2.innerGrahasPct}%</strong>
+                        </span>
+                        {contextualSummary.stage1.aspectedByJupiterOnActive && (
+                          <span className="font-sans font-semibold text-sky-300">Guru-Drishti/Link</span>
+                        )}
+                        {contextualSummary.stage1.aspectedByLagnaLordOnActive && (
+                          <span className="font-sans font-semibold text-sky-300">Lagna Lord Link</span>
+                        )}
+                        {contextualSummary.stage2.doubleLockActive && (
+                          <span className="font-sans font-semibold text-emerald-300">
+                            +{contextualSummary.stage2.doubleLockBonusPts} Jupiter Double-Lock Bonus
+                          </span>
+                        )}
+                        {!contextualSummary.stage2.doubleLockActive && contextualSummary.stage2.jupiterGocharaScorePct !== undefined && (
+                          <span>Jupiter Gochara: {contextualSummary.stage2.jupiterGocharaScorePct}%</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Two-Stage Gate & Delivery Breakdown Table */}
+                  {contextualSummary.factors.length > 0 && (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h4 className="font-serif text-xl font-semibold text-white">
+                          {contextualSummary.modelVersion === 'v2_two_stage'
+                            ? 'Two-Stage Gate & Delivery Breakdown'
+                            : 'Weightage Breakdown (Legacy v1)'}
+                        </h4>
+                        <span className="text-xs font-mono tabular-nums text-slate-400">
+                          {contextualSummary.stage1 && contextualSummary.stage2
+                            ? `Stage 1: ${contextualSummary.stage1.gatePassed ? 'PASS' : 'FAIL'} · Transit Delivery: ${contextualSummary.stage2.transitDeliveryPct}% (${contextualSummary.stage2.deliveryLabel})`
+                            : `Total Earned: ${contextualSummary.earnedWeightage} / ${contextualSummary.totalWeightageMax} (${contextualSummary.probabilityPct}%)`}
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-white/10">
+                        <table className="w-full text-left border-collapse min-w-[680px]">
+                          <thead>
+                            <tr className="border-b border-white/10 bg-white/[0.03] text-[11px] font-semibold text-slate-400">
+                              <th className="py-2.5 pl-4 pr-3">Pillar</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">
+                                {contextualSummary.modelVersion === 'v2_two_stage' ? 'Stage / Weight' : 'Scope'}
+                              </th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">
+                                {contextualSummary.modelVersion === 'v2_two_stage' ? 'Score' : 'Weightage Score'}
+                              </th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">Status</th>
+                              <th className="py-2.5 pl-3 pr-4">Astrological Basis</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/8 text-xs">
+                            {contextualSummary.factors.map((f, idx) => {
+                              const ratio = f.maxWeight > 0 ? Math.round((f.earnedWeight / f.maxWeight) * 100) : 0;
+                              return (
+                                <tr key={`${f.label}-${idx}`} className="bg-slate-950/30">
+                                  <td className="py-3 pl-4 pr-3 font-semibold text-white">
+                                    {f.label}
+                                  </td>
+                                  <td className="py-3 px-3 text-slate-300 whitespace-nowrap">
+                                    {f.category}
+                                  </td>
+                                  <td className="py-3 px-3 whitespace-nowrap">
+                                    <div className="flex items-center gap-2.5">
+                                      <span className="font-mono font-bold tabular-nums text-white w-14">
+                                        {f.earnedWeight} / {f.maxWeight}
+                                      </span>
+                                      <div className="w-20 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full ${
+                                            f.satisfied ? 'bg-emerald-500' : ratio >= 35 ? 'bg-amber-500' : 'bg-rose-500'
+                                          }`}
+                                          style={{ width: `${Math.min(100, Math.max(0, ratio))}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-3 whitespace-nowrap">
+                                    {f.satisfied ? (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-300">
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        Satisfied
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 font-semibold text-rose-300">
+                                        <XCircle className="w-3.5 h-3.5" />
+                                        Below Half
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3 pl-3 pr-4 text-slate-200 leading-relaxed">
+                                    {f.note || '—'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Full 2-Year Dasha & 8-Graha Editorial Report */}
+                  <article className="space-y-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h4 className="font-serif text-xl font-semibold text-white">
+                        2-Year Dasha &amp; 8-Graha Analysis (Moon Excluded)
+                      </h4>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400 tabular-nums">
+                        <span>Parashara / Jaimini</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Saturn..Sun (No Moon)</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">{activeSlotData.modelUsed}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {(activeSlotData.executionTimeMs / 1000).toFixed(1)}s
+                        </span>
+                      </div>
+                    </div>
+                    <div className="rounded-2xl border border-white/10 bg-slate-950/50 px-6 sm:px-9 py-6">
+                      <div className={`mx-auto max-w-[82ch] ${COMPACT_REPORT_CLASS}`}>
+                        {renderEditorialMarkdown(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown)}
+                      </div>
+                    </div>
+                  </article>
+                </>
+              ) : (
+                /* General Question Full Details Inside Ask Why Modal */
+                <div className="space-y-8">
+                  <div className="flex items-center gap-6 border-b border-white/10 overflow-x-auto">
+                    {(
+                      [
+                        { id: 'all', label: 'Combined View' },
+                        { id: 'delivery', label: `Delivery Capability (${parsedWindows.length})` },
+                        { id: 'promise', label: 'Natal Promise' }
+                      ] as Array<{ id: ReadingViewMode; label: string }>
+                    ).map(tab => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setReadingView(tab.id)}
+                        className={`pb-3 text-xs font-semibold border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                          readingView === tab.id
+                            ? 'border-sky-400 text-white'
+                            : 'border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {readingView !== 'promise' && parsedWindows.length > 0 && (
+                    <div className="space-y-5">
+                      <div className="flex flex-wrap items-end justify-between gap-4">
+                        <div className="space-y-1">
+                          <h4 className="font-serif text-xl font-semibold text-white">
+                            Delivery Capability Windows
+                          </h4>
+                          <p className="text-xs text-slate-300">
+                            Audit one focused window at a time for precision, or run all {parsedWindows.length} sequentially (one call per window).
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={handleValidateAllSequentially}
+                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-45 whitespace-nowrap shadow-sm"
+                        >
+                          {validatingAllProgress ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span className="tabular-nums">
+                                Auditing {validatingAllProgress.done}/{validatingAllProgress.total}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>Audit All {parsedWindows.length} (One-by-One)</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                        {parsedWindows.map(win => {
+                          const val = validationsMap[win.id];
+                          const isRunningThis = validatingWindowId === win.id;
+                          const isAuditOpen = expandedValidationId === win.id;
+                          const realPct = val?.adjustedPct ?? null;
+                          const alignmentTone =
+                            realPct === null
+                              ? ''
+                              : realPct >= 70
+                              ? 'text-emerald-300'
+                              : realPct >= 45
+                              ? 'text-amber-300'
+                              : 'text-rose-300';
+                          const barColor =
+                            realPct === null
+                              ? 'bg-sky-500'
+                              : realPct >= 70
+                              ? 'bg-emerald-500'
+                              : realPct >= 45
+                              ? 'bg-amber-500'
+                              : 'bg-rose-500';
+                          return (
+                            <div
+                              key={win.id}
+                              className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                                isAuditOpen
+                                  ? 'border-sky-500/70 bg-sky-950/35'
+                                  : 'border-white/12 bg-slate-950/35'
+                              }`}
+                            >
+                              <div className="space-y-3">
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                      Window 0{win.rank} · {formatWindowSpan(win.startDate, win.endDate)}
+                                    </div>
+                                    <div className="text-base font-bold text-white mt-0.5">
+                                      {win.mdLord} MD &rsaquo; {win.adLord} AD
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0 tabular-nums font-mono">
+                                    <div className="text-xs font-semibold text-amber-300">
+                                      Promise {win.idealPct}%
+                                    </div>
+                                    {realPct !== null && (
+                                      <div className={`text-sm font-bold ${alignmentTone}`}>
+                                        Delivery {realPct}%
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden relative">
+                                  <div
+                                    className="absolute inset-y-0 left-0 bg-amber-300/30 rounded-full"
+                                    style={{ width: `${Math.min(100, Math.max(0, win.idealPct))}%` }}
+                                  />
+                                  {realPct !== null && (
+                                    <div
+                                      className={`absolute inset-y-0 left-0 ${barColor} rounded-full`}
+                                      style={{ width: `${Math.min(100, Math.max(0, realPct))}%` }}
+                                    />
+                                  )}
+                                </div>
+                                <div className="space-y-1.5 text-[12.5px] text-slate-200 leading-relaxed">
+                                  <p>
+                                    <span className="font-semibold text-white">Transit Mesh: </span>
+                                    {win.requiredSlowPlanets || win.recipeSummary}
+                                  </p>
+                                  {win.retroVsDirectNote && (
+                                    <p className="text-slate-300">
+                                      <span className="font-semibold text-white">Direct / Retro: </span>
+                                      {win.retroVsDirectNote}
+                                    </p>
+                                  )}
+                                  {win.starLordCondition && (
+                                    <p className="text-slate-300">
+                                      <span className="font-semibold text-white">Star-Lord: </span>
+                                      {win.starLordCondition}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 pt-3 border-t border-white/10">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleValidateSingleWindow(win)}
+                                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                                >
+                                  {isRunningThis ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <ShieldCheck className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{isRunningThis ? 'Auditing...' : val ? 'Re-Audit' : 'Check Delivery'}</span>
+                                </button>
+                                {val && (
+                                  <button
+                                    type="button"
+                                    onClick={() => (isAuditOpen ? setExpandedValidationId(null) : openAuditPanel(win.id))}
+                                    className="px-3 py-1.5 rounded-lg border border-white/15 text-xs font-semibold text-slate-200 cursor-pointer"
+                                  >
+                                    {isAuditOpen ? 'Close Audit' : 'Read Audit'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {expandedWindow && expandedValidation && (
+                        <div className="rounded-2xl border border-sky-500/45 bg-slate-950/75 overflow-hidden">
+                          <div className="px-6 py-3.5 border-b border-white/10 bg-sky-950/30 flex items-center justify-between gap-3">
+                            <div>
+                              <div className="text-[11px] font-mono text-sky-300 tabular-nums">
+                                Delivery Audit · Window 0{expandedWindow.rank} · {formatWindowSpan(expandedWindow.startDate, expandedWindow.endDate)}
+                              </div>
+                              <h5 className="font-serif text-base font-semibold text-white">
+                                {expandedWindow.mdLord} MD &rsaquo; {expandedWindow.adLord} AD — Promise {expandedWindow.idealPct}%
+                                {expandedValidation.adjustedPct !== null ? ` → Delivery ${expandedValidation.adjustedPct}%` : ''}
+                              </h5>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedValidationId(null)}
+                              className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+                              aria-label="Close audit"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                          <div className="px-6 sm:px-9 py-6">
+                            <div className={`mx-auto max-w-[82ch] space-y-3 ${COMPACT_REPORT_CLASS}`}>
+                              {renderEditorialMarkdown(expandedValidation.answerMarkdown)}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {readingView !== 'delivery' && (
+                    <article className={`${readingView === 'all' ? 'pt-6 border-t border-white/10' : ''} space-y-4`}>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h4 className="font-serif text-xl font-semibold text-white">
+                          Natal Promise
+                        </h4>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400 tabular-nums">
+                          <span>Parashara / Jaimini</span>
+                          <span aria-hidden="true">·</span>
+                          <span>Zero transits</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono">{activeSlotData.modelUsed}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {(activeSlotData.executionTimeMs / 1000).toFixed(1)}s
+                          </span>
+                        </div>
+                      </div>
+                      <div className="rounded-2xl border border-white/10 bg-slate-950/50 px-6 sm:px-9 py-6">
+                        <div className={`mx-auto max-w-[82ch] ${COMPACT_REPORT_CLASS}`}>
+                          {renderEditorialMarkdown(activeSlotData.displayMarkdown || activeSlotData.answerMarkdown)}
+                        </div>
+                      </div>
+                    </article>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

@@ -556,34 +556,10 @@ export const V2CosmicOrbLoader: React.FC<V2CosmicOrbLoaderProps> = ({
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(620px_420px_at_18%_25%,rgba(56,189,248,0.16),transparent_60%),radial-gradient(540px_400px_at_88%_18%,rgba(245,158,11,0.13),transparent_60%)]"
       />
 
-      {/* Top Mode & Engine Capsule Pill */}
-      <div className="relative z-10 inline-flex items-center gap-2.5 px-4 py-2 rounded-full border border-white/18 bg-white/[0.08] backdrop-blur-xl shadow-lg mb-4">
-        <span
-          className={`w-6 h-6 rounded-full flex items-center justify-center ${
-            isProtected
-              ? 'bg-emerald-500/25 text-emerald-300'
-              : questionMode === 'contextual'
-              ? 'bg-amber-500/25 text-amber-300'
-              : 'bg-sky-500/25 text-sky-300'
-          }`}
-        >
-          {isProtected ? (
-            <Lock className="w-3.5 h-3.5" />
-          ) : questionMode === 'contextual' ? (
-            <Clock className="w-3.5 h-3.5" />
-          ) : (
-            <Compass className="w-3.5 h-3.5" />
-          )}
-        </span>
-        <span className="text-[11px] sm:text-xs font-extrabold tracking-[0.18em] text-white uppercase">
-          PARASHARA · {questionMode === 'contextual' ? 'CONTEXTUAL 2-YR' : 'GENERAL'}
-        </span>
-      </div>
-
-      {/* User's Question Text Floating Directly Above the Evolving Orb */}
-      <h3 className="relative z-10 text-center text-lg sm:text-2xl font-bold text-white tracking-tight max-w-xl leading-snug drop-shadow-[0_2px_16px_rgba(255,255,255,0.28)] -mb-8 px-4 [text-wrap:balance]">
+      {/* User's Question Text Floating Directly Over the Evolving Orb (Thin, Small, Non-Bold Only) */}
+      <p className="relative z-10 text-center text-sm sm:text-[15px] font-light text-white/90 tracking-wide max-w-lg leading-relaxed -mb-10 px-4 [text-wrap:balance]">
         {questionText}
-      </h3>
+      </p>
 
       {/* Central Evolving Geodesic Sphere Stage */}
       <div className="relative z-0 flex items-center justify-center my-1">

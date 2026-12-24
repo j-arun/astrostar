@@ -361,6 +361,73 @@ html.theme-sapphire .bubble-3d-surface {
   mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
 }
 
+/* V2 Atmospheric Twilight Blue Glass Theme (inspired by attached weather glass UI) */
+.v2-twilight-canvas {
+  background:
+    radial-gradient(240px 240px at 88% 14%, rgba(214, 228, 255, 0.22), transparent 70%),
+    radial-gradient(120px 120px at 78% 28%, rgba(226, 236, 255, 0.14), transparent 72%),
+    radial-gradient(420px 320px at 14% 10%, rgba(114, 146, 219, 0.34), transparent 68%),
+    radial-gradient(500px 360px at 50% 95%, rgba(42, 62, 118, 0.55), transparent 72%),
+    linear-gradient(160deg, #3f5897 0%, #4d67a8 46%, #2f437a 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 24px 48px -18px rgba(15, 23, 56, 0.58);
+}
+
+.v2-main-chart-stage {
+  background:
+    radial-gradient(200px 180px at 84% 12%, rgba(250, 204, 21, 0.14), transparent 70%),
+    radial-gradient(260px 220px at 15% 88%, rgba(56, 189, 248, 0.18), transparent 72%),
+    linear-gradient(155deg, rgba(23, 36, 76, 0.86) 0%, rgba(36, 56, 108, 0.78) 54%, rgba(20, 31, 66, 0.90) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 14px 30px -14px rgba(10, 17, 42, 0.65);
+}
+
+.v2-house-tile {
+  background: linear-gradient(165deg, rgba(91, 117, 184, 0.28) 0%, rgba(41, 60, 112, 0.42) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.v2-house-tile:hover {
+  background: linear-gradient(165deg, rgba(110, 138, 208, 0.36) 0%, rgba(52, 74, 132, 0.48) 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.v2-house-tile-lagna {
+  background: linear-gradient(155deg, rgba(246, 196, 69, 0.22) 0%, rgba(56, 189, 248, 0.20) 52%, rgba(32, 49, 98, 0.56) 100%);
+  border: 1px solid rgba(138, 212, 255, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.v2-rolling-tile {
+  background: linear-gradient(180deg, rgba(39, 57, 108, 0.56) 0%, rgba(31, 47, 90, 0.72) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.v2-rolling-tile:hover {
+  background: linear-gradient(180deg, rgba(58, 81, 144, 0.64) 0%, rgba(42, 62, 114, 0.78) 100%);
+  border-color: rgba(255, 255, 255, 0.30);
+}
+
+.v2-rolling-tile-active {
+  background: linear-gradient(180deg, rgba(245, 190, 74, 0.24) 0%, rgba(45, 67, 126, 0.80) 48%, rgba(28, 43, 86, 0.90) 100%);
+  border: 1px solid rgba(252, 211, 77, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 12px 24px -10px rgba(245, 158, 11, 0.38);
+}
+
+.v2-solar-orb {
+  background: radial-gradient(circle at 35% 32%, #ffe066 0%, #f5b638 48%, #d9771d 100%);
+  box-shadow: 0 6px 18px -4px rgba(245, 158, 11, 0.55);
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

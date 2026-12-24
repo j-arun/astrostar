@@ -231,14 +231,17 @@ export const V2AskQuestionBubbleModal: React.FC<V2AskQuestionBubbleModalProps> =
             </div>
           </div>
 
-          {/* Crisp Two-Liner Explainer for General vs Contextual */}
-          <div className="rounded-xl border border-white/10 bg-[#070e1f]/60 px-3.5 py-2.5 space-y-1 text-[11.5px] leading-snug">
-            <p className={questionMode === 'general' ? 'text-sky-100' : 'text-slate-400'}>
-              <span className="font-bold text-sky-300">General:</span> Checks lifetime Dasha-Bhukti promise first (no transits), then validates key windows with real sky transits.
-            </p>
-            <p className={questionMode === 'contextual' ? 'text-amber-100' : 'text-slate-400'}>
-              <span className="font-bold text-amber-300">Contextual:</span> Checks the next 2 years from today across active Dasha + 8 transiting planets (no Moon) for a Yes/No score.
-            </p>
+          {/* Single Explanation for the Chosen Mode Only */}
+          <div className="rounded-xl border border-white/10 bg-[#070e1f]/60 px-3.5 py-2.5 text-[11.5px] leading-snug">
+            {questionMode === 'contextual' ? (
+              <p className="text-amber-100">
+                <span className="font-bold text-amber-300">Contextual:</span> Checks the next 2 years from today across active Dasha + 8 transiting planets (no Moon) for a Yes/No score.
+              </p>
+            ) : (
+              <p className="text-sky-100">
+                <span className="font-bold text-sky-300">General:</span> Checks lifetime Dasha-Bhukti promise first (no transits), then validates key windows with real sky transits.
+              </p>
+            )}
           </div>
         </div>
 
@@ -298,28 +301,22 @@ export const V2AskQuestionBubbleModal: React.FC<V2AskQuestionBubbleModalProps> =
         )}
 
         {/* Footer Buttons: Cancel & Glowing Ask Pill */}
-        <div className="relative z-10 flex items-center justify-between gap-3 pt-1">
-          <span className="text-[11px] text-slate-400 hidden sm:inline">
-            Parashara · {isProtected ? 'Encrypted via Authenticator' : 'Open ledger'}
-          </span>
-
-          <div className="flex items-center gap-2.5 ml-auto">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-2xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-slate-100 text-xs sm:text-sm font-semibold transition cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!questionDraft.trim() || cannotSubmitProtected}
-              className="px-5 py-2 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-500 hover:from-sky-400 hover:to-blue-400 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-[0_10px_28px_-6px_rgba(56,189,248,0.65)] transition cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Ask</span>
-            </button>
-          </div>
+        <div className="relative z-10 flex items-center justify-end gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-2xl border border-white/15 bg-white/[0.06] hover:bg-white/[0.12] text-slate-100 text-xs sm:text-sm font-semibold transition cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={!questionDraft.trim() || cannotSubmitProtected}
+            className="px-5 py-2 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-500 hover:from-sky-400 hover:to-blue-400 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-[0_10px_28px_-6px_rgba(56,189,248,0.65)] transition cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Ask</span>
+          </button>
         </div>
       </form>
     </div>
@@ -552,7 +549,7 @@ export const V2CosmicOrbLoader: React.FC<V2CosmicOrbLoaderProps> = ({
   }, [isGemini]);
 
   return (
-    <div className="relative rounded-[28px] border border-white/14 bg-gradient-to-br from-[#0e1930]/92 via-[#15203b]/90 to-[#1f1e36]/92 backdrop-blur-2xl shadow-[0_30px_80px_-20px_rgba(2,6,23,0.85)] min-h-[520px] flex flex-col items-center justify-center px-6 py-10 overflow-hidden">
+    <div className="v2-twilight-canvas relative rounded-3xl min-h-[540px] flex flex-col items-center justify-center px-6 py-10 overflow-hidden">
       {/* Subtle warm-right / cool-left cosmic gradient backdrop matching reference */}
       <div
         aria-hidden="true"

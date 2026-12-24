@@ -227,13 +227,14 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
   // Fresh question composer state
   const [newQuestionDraft, setNewQuestionDraft] = useState<string>('');
-  const [newQuestionMode, setNewQuestionMode] = useState<QuestioningMode>('general');
+  const [newQuestionMode, setNewQuestionMode] = useState<QuestioningMode>(() => (isV2 ? 'contextual' : 'general'));
   const [newQuestionProtect, setNewQuestionProtect] = useState<boolean>(false);
   const [checkedNewLenses, setCheckedNewLenses] = useState<Set<GeneralQuestionSlotId>>(
     () => new Set<GeneralQuestionSlotId>(['gemini_pro'])
   );
 
-  // V2 Bubble Popup & Evolving Orb State (Parashara-only, default Gemini, default Normal open padlock)
+  // V2 Bubble Popup, Sub-View & Evolving Orb State (Parashara-only, default Contextual, Gemini, Normal open padlock)
+  const [v2SubView, setV2SubView] = useState<'home' | 'saved' | 'answer'>('home');
   const [showV2AskModal, setShowV2AskModal] = useState<boolean>(false);
   const [v2Provider, setV2Provider] = useState<GeneralQuestionProviderId>('gemini_pro');
   const [v2ActiveQuery, setV2ActiveQuery] = useState<{
@@ -751,6 +752,9 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
         setSelectedProvider(firstLens.providerId);
         setSelectedQuestionId(workingItem.id);
         setPageMode('ledger');
+        if (options?.isV2Run) {
+          setV2SubView('answer');
+        }
         setNewQuestionDraft('');
         setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
         if (workingItem.isProtected && activeToken) {
@@ -788,6 +792,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
 
   const openV2AskBubble = () => {
     setActionError(null);
+    setNewQuestionMode('contextual');
     setNewQuestionProtect(false);
     setV2Provider('gemini_pro');
     setShowV2AskModal(true);
@@ -1194,71 +1199,64 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
   const profileDescriptor = symbolicLabel ? `${personId} · ${symbolicLabel}` : personId;
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-16">
-      {/* Masthead */}
-      <header className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-slate-300/60 dark:border-white/10">
-        <div className="space-y-1.5 min-w-0">
-          <div className="text-xs font-medium text-sky-700 dark:text-sky-300 tracking-wide">
-            {profileDescriptor}
-            <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
-            <span>General &amp; Contextual</span>
-            <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
-            <span className={vaultStatus?.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}>
-              {vaultStatus?.enabled ? 'Authenticator paired' : 'Authenticator not paired'}
-            </span>
+    <div className={isV2 ? 'w-full max-w-[1180px] mx-auto space-y-5 pb-12' : 'w-full max-w-[1440px] mx-auto space-y-6 pb-16'}>
+      {/* V1 Masthead (Unchanged) */}
+      {!isV2 && (
+        <header className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b border-slate-300/60 dark:border-white/10">
+          <div className="space-y-1.5 min-w-0">
+            <div className="text-xs font-medium text-sky-700 dark:text-sky-300 tracking-wide">
+              {profileDescriptor}
+              <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+              <span>General &amp; Contextual</span>
+              <span className="mx-2 text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+              <span className={vaultStatus?.enabled ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}>
+                {vaultStatus?.enabled ? 'Authenticator paired' : 'Authenticator not paired'}
+              </span>
+            </div>
+            <h2 className="font-serif text-3xl sm:text-[2.2rem] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
+              Questioning
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+              Ask lifetime General questions or immediate 2-year Contextual Yes/No checks, with per-question Microsoft Authenticator protection and break-glass recovery passphrase.
+            </p>
           </div>
-          <h2 className="font-serif text-3xl sm:text-[2.2rem] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight [text-wrap:balance]">
-            Questioning
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-            {isV2
-              ? 'Ask Parashara-only lifetime General questions or immediate 2-year Contextual checks using Gemini or Fable, with optional Authenticator encryption.'
-              : 'Ask lifetime General questions or immediate 2-year Contextual Yes/No checks, with per-question Microsoft Authenticator protection and break-glass recovery passphrase.'}
-          </p>
-        </div>
 
-        {/* Two-Mode Switcher */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="p-1 rounded-xl bg-slate-200/75 dark:bg-slate-950/60 flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => setPageMode('ledger')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                pageMode === 'ledger'
-                  ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-              }`}
-            >
-              Saved Questions ({questions.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (isV2) {
-                  openV2AskBubble();
-                  return;
-                }
-                setPageMode('ask');
-                setActionError(null);
-                setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
-                setTimeout(() => composerRef.current?.focus(), 40);
-              }}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                pageMode === 'ask' && !isV2
-                  ? 'bg-sky-600 text-white shadow-sm'
-                  : isV2
-                  ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{isV2 ? 'Ask a Question' : 'Ask Fresh Question'}</span>
-            </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="p-1 rounded-xl bg-slate-200/75 dark:bg-slate-950/60 flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setPageMode('ledger')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                  pageMode === 'ledger'
+                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                Saved Questions ({questions.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPageMode('ask');
+                  setActionError(null);
+                  setCheckedNewLenses(new Set<GeneralQuestionSlotId>(['gemini_pro']));
+                  setTimeout(() => composerRef.current?.focus(), 40);
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  pageMode === 'ask'
+                    ? 'bg-sky-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Ask Fresh Question</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
-      {actionError && (
+      {actionError && !showV2AskModal && (
         <div className="px-4 py-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200 text-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1289,6 +1287,76 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
             setV2ActiveQuery(null);
           }}
         />
+      )}
+
+      {/* V2 Minimal Default Landing Screen (matches V2 Chart twilight canvas, only Ask a Question centered + Saved Questions top-right) */}
+      {isV2 && !v2ActiveQuery && v2SubView === 'home' && (
+        <div className="v2-twilight-canvas relative rounded-3xl overflow-hidden min-h-[540px] flex flex-col p-5 sm:p-6">
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => setV2SubView('saved')}
+              className="px-4 py-2 rounded-xl bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.16] text-xs font-semibold text-white transition cursor-pointer whitespace-nowrap flex items-center gap-2 backdrop-blur-md"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-[#9ce0ff]" />
+              <span>Saved Questions ({questions.length})</span>
+            </button>
+          </div>
+
+          <div className="flex-1 flex flex-col items-center justify-center gap-6 -mt-8">
+            <div className="v2-solar-orb w-16 h-16 rounded-full flex items-center justify-center shadow-[0_0_50px_rgba(255,224,130,0.35)]">
+              <Sparkles className="w-7 h-7 text-[#1e2d5c]" />
+            </div>
+
+            <button
+              type="button"
+              onClick={openV2AskBubble}
+              className="px-8 py-4 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-500 hover:from-sky-400 hover:to-blue-400 text-white text-base font-bold flex items-center gap-2.5 shadow-[0_16px_44px_-10px_rgba(56,189,248,0.65)] border border-sky-200/35 transition cursor-pointer active:scale-95"
+            >
+              <Plus className="w-5 h-5" />
+              <span>Ask a Question</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* V2 Same-Pane Sub-View Header Bar (when viewing Saved Questions or an Answer) */}
+      {isV2 && !v2ActiveQuery && (v2SubView === 'saved' || v2SubView === 'answer') && (
+        <div className="v2-twilight-canvas rounded-2xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setV2SubView(v2SubView === 'answer' ? 'saved' : 'home')}
+              className="px-3 py-1.5 rounded-xl bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.15] text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>{v2SubView === 'answer' ? 'Saved Questions' : 'Back'}</span>
+            </button>
+            <h2 className="text-sm sm:text-base font-bold text-white tracking-tight ml-1">
+              {v2SubView === 'saved' ? `Saved Questions (${questions.length})` : 'Answer'}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {v2SubView === 'answer' && (
+              <button
+                type="button"
+                onClick={() => setV2SubView('saved')}
+                className="px-3.5 py-1.5 rounded-xl bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.15] text-xs font-semibold text-white cursor-pointer transition whitespace-nowrap"
+              >
+                Saved Questions ({questions.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openV2AskBubble}
+              className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Ask a Question</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* =====================================================================
@@ -1530,9 +1598,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
       {/* =====================================================================
           MODE B: TOP SAVED QUESTIONS LEDGER + SELECTED REPORT READER
          ===================================================================== */}
-      {(isV2 ? !v2ActiveQuery : pageMode === 'ledger') && (
+      {(isV2 ? !v2ActiveQuery && (v2SubView === 'saved' || v2SubView === 'answer') : pageMode === 'ledger') && (
         <div className="space-y-6">
-          {/* Top Section: Question Ledger Table with 4 Tick-Box Columns */}
+          {/* Top Section: Question Ledger Table (Hidden in V2 'answer' view so only the answer is shown) */}
+          {(!isV2 || v2SubView === 'saved') && (
           <section className="rounded-2xl border border-slate-300/70 dark:border-white/12 bg-white/82 dark:bg-slate-900/55 backdrop-blur-xl overflow-hidden">
             <div className="px-5 sm:px-6 py-4 border-b border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5">
@@ -1683,7 +1752,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                       return (
                         <tr
                           key={row.id}
-                          onClick={() => handleSelectRow(row)}
+                          onClick={() => {
+                            handleSelectRow(row);
+                            if (isV2) setV2SubView('answer');
+                          }}
                           className={`transition-colors cursor-pointer ${
                             isRowSelected
                               ? 'bg-sky-500/10 dark:bg-sky-400/12'
@@ -1785,7 +1857,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
                                 <>
                                   <button
                                     type="button"
-                                    onClick={() => handleSelectRow(row)}
+                                    onClick={() => {
+                                      handleSelectRow(row);
+                                      if (isV2) setV2SubView('answer');
+                                    }}
                                     className="px-2.5 py-1 rounded-lg border border-slate-300/80 dark:border-white/15 text-[11px] font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer"
                                   >
                                     {isRowProtected && !isRowUnlocked ? 'Unlock' : 'Open'}
@@ -1811,8 +1886,10 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               </div>
             )}
           </section>
+          )}
 
-          {/* Bottom Area: Unlock Gate OR Full Report Reader */}
+          {/* Bottom Area: Unlock Gate OR Full Report Reader (Hidden in V2 'saved' list until user clicks a question) */}
+          {(!isV2 || v2SubView === 'answer') && (
           <div ref={reportAreaRef} className="scroll-mt-20">
             {selectedLedgerRow && isSelectedProtected && !isSelectedUnlocked ? (
               /* Per-Question Authenticator Unlock Gate */
@@ -2889,6 +2966,7 @@ export const GeneralQuestionPage: React.FC<GeneralQuestionPageProps> = ({
               </section>
             ) : null}
           </div>
+          )}
         </div>
       )}
 

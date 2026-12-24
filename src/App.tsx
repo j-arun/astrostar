@@ -754,7 +754,7 @@ export default function App() {
               // === [ADDON: NATAL_V1_START] ===
               { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },
               // === [ADDON: NATAL_V1_END] ===
-              { id: 'general_question', label: 'Questioning', icon: HelpCircle },
+              { id: 'general_question', label: appVersion === 'v2' ? 'Ask a Question' : 'Questioning', icon: HelpCircle },
               { id: 'report', label: 'Prediction Studio', icon: FileText },
               { id: 'api', label: 'Query Studio', icon: Server },
               { id: 'settings', label: 'Settings', icon: Settings },

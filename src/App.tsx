@@ -111,6 +111,7 @@ import { GeneralQuestionPage } from './components/GeneralQuestionPage';
 import { AskTransitInitialSelection, AskTransitPage } from './components/AskTransitPage';
 import { PdOverlayInitialSelection, PdOverlayPage } from './components/PdOverlayPage';
 import { V2ChartExperience } from './v2/V2ChartExperience';
+import { V2MonthlyTransitView } from './v2/V2MonthlyTransitView';
 import {
   deleteAllProfileGeneralQuestions,
   deleteProfileGeneralQuestion,
@@ -1800,8 +1801,16 @@ export default function App() {
           />
         )}
 
-        {/* TAB 2: MONTHLY VIEW (D1 DUAL-LAYER TRANSIT & RAYCASTER MATRIX) */}
-        {activeTab === 'monthly' && (
+        {/* TAB 2: MONTHLY VIEW (V2 READ-ONLY TRANSIT & OVERLAYS vs V1 UNTOUCHED) */}
+        {activeTab === 'monthly' && appVersion === 'v2' && (
+          <V2MonthlyTransitView
+            key={`${activePersonId}-monthly-v2`}
+            personId={activePersonId}
+            symbolicLabel={activeSymbolicLabel}
+          />
+        )}
+
+        {activeTab === 'monthly' && appVersion === 'v1' && (
           <MonthlyTransitView
             key={`${activePersonId}-grid`}
             personId={activePersonId}

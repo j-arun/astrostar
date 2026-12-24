@@ -93,17 +93,28 @@ const MiniSouthIndianPreview: React.FC<{ chart: V2DivisionalChartModel; isActive
         if (!cell) return null;
         const occ = chart.bySign[cell.signIndex] || [];
         const isLagna = cell.signIndex === chart.lagnaSignIndex;
+        const hasMoon = occ.some(o => o.name === 'Moon');
         const nonLagna = occ.filter(o => !o.isLagna);
 
         return (
           <div
             key={`${chart.code}-${cell.signIndex}`}
-            className={`rounded-[3px] flex flex-col items-center justify-center leading-none overflow-hidden border ${
+            className={`relative rounded-[3px] flex flex-col items-center justify-center leading-none overflow-hidden border ${
               isLagna
                 ? 'bg-[#8ad4ff]/25 border-[#8ad4ff]/70'
+                : hasMoon
+                ? 'bg-sky-200/15 border-sky-200/45'
                 : 'bg-white/[0.08] border-white/[0.10]'
             }`}
           >
+            {hasMoon && (
+              <span
+                className="absolute top-[1px] right-[1.5px] text-[6px] leading-none text-sky-100 drop-shadow-[0_0_2px_rgba(186,230,253,0.85)]"
+                aria-label="Moon sign"
+              >
+                ☽
+              </span>
+            )}
             {nonLagna.length > 0 ? (
               <span className={`text-[6.5px] font-mono font-bold ${isLagna ? 'text-[#ffe082]' : 'text-white/90'}`}>
                 {nonLagna.slice(0, 2).map(p => p.shortCode).join('')}
@@ -208,21 +219,37 @@ export const V2ChartExperience: React.FC<V2ChartExperienceProps> = ({
     if (!activeChart) return null;
     const occ: V2PlanetEntry[] = activeChart.bySign[signIndex] || [];
     const isLagna = signIndex === activeChart.lagnaSignIndex;
+    const hasMoon = occ.some(o => o.name === 'Moon');
     const houseNum = ((signIndex - activeChart.lagnaSignIndex + 12) % 12) + 1;
 
     return (
       <div
         key={`m-${activeChart.code}-${signIndex}`}
         className={`rounded-xl p-2 flex flex-col min-h-[70px] sm:min-h-[76px] transition-colors ${
-          isLagna ? 'v2-house-tile-lagna' : 'v2-house-tile'
+          isLagna
+            ? 'v2-house-tile-lagna'
+            : hasMoon
+            ? 'v2-house-tile ring-1 ring-sky-200/45'
+            : 'v2-house-tile'
         }`}
       >
-        <div className="flex items-baseline justify-between gap-1 pb-1 border-b border-white/[0.10]">
+        <div className="flex items-center justify-between gap-1 pb-1 border-b border-white/[0.10]">
           <span className={`text-[10px] font-semibold truncate ${isLagna ? 'text-[#ffe082]' : 'text-sky-100/90'}`}>
             {fullSign}
           </span>
-          <span className="text-[9px] font-mono text-white/55 tabular-nums shrink-0">
-            H{houseNum}
+          <span className="flex items-center gap-1 shrink-0">
+            {hasMoon && (
+              <span
+                className="text-[11px] leading-none text-sky-100 drop-shadow-[0_0_4px_rgba(186,230,253,0.9)]"
+                title="Moon (Janma / Chart Rashi)"
+                aria-label="Moon placed here"
+              >
+                ☽
+              </span>
+            )}
+            <span className="text-[9px] font-mono text-white/55 tabular-nums">
+              H{houseNum}
+            </span>
           </span>
         </div>
 

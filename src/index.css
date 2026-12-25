@@ -361,6 +361,28 @@ html.theme-sapphire .bubble-3d-surface {
   mask-image: linear-gradient(to right, transparent 0%, black 4%, black 96%, transparent 100%);
 }
 
+/* V2 Vertical Moon Transit Ticker Panel */
+@keyframes v2-vertical-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, -50%, 0);
+  }
+}
+
+.v2-vertical-marquee-track {
+  animation-name: v2-vertical-marquee-scroll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.v2-vertical-marquee-mask {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 3%, black 97%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 3%, black 97%, transparent 100%);
+}
+
 /* V2 Atmospheric Twilight Blue Glass Theme (inspired by attached weather glass UI) */
 .v2-twilight-canvas {
   background:
@@ -442,7 +464,8 @@ html.theme-sapphire .bubble-3d-surface {
   .moon-waning-halo,
   .graha-beacon-pulse,
   .bubble-3d-surface,
-  .v2-marquee-track {
+  .v2-marquee-track,
+  .v2-vertical-marquee-track {
     animation: none !important;
     transition: none !important;
   }

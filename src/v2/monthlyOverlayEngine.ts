@@ -1,5 +1,12 @@
 import { getVimshottariDashaForDate } from '../data/dashaCalculator';
-import { getGrahaTransitPosition, RASHI_LIST_META } from '../data/transitEphemeris';
+import {
+  findGrahaNatalStarHitsInMonth,
+  getGrahaTransitPosition,
+  getNakshatraLordByName,
+  RASHI_LIST_META,
+  toCanonicalNakshatraName,
+  type GrahaStarHitWindow
+} from '../data/transitEphemeris';
 import {
   cleanNatalPlanetName,
   cleanNatalSignName,
@@ -44,6 +51,11 @@ export interface MonthlyOverlayCardItem {
   days: number;
   isFullMonth: boolean;
   hasRetrograde: boolean;
+  natalNakshatra?: string;
+  natalPada?: number;
+  natalNakshatraLord?: string;
+  starHits: GrahaStarHitWindow[];
+  padaHits: GrahaStarHitWindow[];
 }
 
 export interface MonthlyOverlayBundle {
@@ -93,6 +105,21 @@ export function computeMonthlyOverlaysBundle(params: {
   const { year, month, profile, placements, dashaRecords } = params;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const refs = resolveNatalReferenceSigns(profile, placements);
+
+  // Map clean natal planet name -> { nakshatra, pada, starLord }
+  const natalStarByPlanet: Record<string, { nakshatra: string; pada?: number; starLord: string }> = {};
+  for (const p of placements || []) {
+    const bodyName = cleanNatalPlanetName((p as any).body_name || '');
+    const rawStar = String((p as any).nakshatra_name || (p as any).star_name || '').trim();
+    if (!bodyName || !rawStar) continue;
+    const canonical = toCanonicalNakshatraName(rawStar);
+    const padaNum = Number((p as any).pada);
+    natalStarByPlanet[bodyName] = {
+      nakshatra: canonical,
+      pada: padaNum >= 1 && padaNum <= 4 ? padaNum : undefined,
+      starLord: getNakshatraLordByName(canonical)
+    };
+  }
 
   const mdSpans: MonthlyDashaSpan[] = [];
   const adSpans: MonthlyDashaSpan[] = [];
@@ -161,6 +188,7 @@ export function computeMonthlyOverlaysBundle(params: {
 
     const houseFromLagna = ((natalSignIndex - refs.lagnaSignIndex + 12) % 12) + 1;
     const houseFromMoon = ((natalSignIndex - refs.moonSignIndex + 12) % 12) + 1;
+    const natalStar = natalStarByPlanet[lord];
     list.push({
       id: `${role}-${graha}-${lord}-${natalSignIndex}-${day}`,
       role,
@@ -176,7 +204,12 @@ export function computeMonthlyOverlaysBundle(params: {
       endDay: day,
       days: 1,
       isFullMonth: daysInMonth === 1,
-      hasRetrograde: isRetrograde
+      hasRetrograde: isRetrograde,
+      natalNakshatra: natalStar?.nakshatra,
+      natalPada: natalStar?.pada,
+      natalNakshatraLord: natalStar?.starLord,
+      starHits: [],
+      padaHits: []
     });
   };
 
@@ -211,6 +244,26 @@ export function computeMonthlyOverlaysBundle(params: {
       }
     }
   }
+
+  // Compute exact natal Nakshatra & Pada hit windows (cached per graha + lord pair)
+  const hitCache = new Map<string, { nakshatraHits: GrahaStarHitWindow[]; padaHits: GrahaStarHitWindow[] }>();
+  const attachStarHits = (list: MonthlyOverlayCardItem[]) => {
+    for (const item of list) {
+      if (!item.natalNakshatra) continue;
+      const cacheKey = `${item.graha}|${item.natalNakshatra}|${item.natalPada ?? ''}`;
+      let cached = hitCache.get(cacheKey);
+      if (!cached) {
+        cached = findGrahaNatalStarHitsInMonth(item.graha, year, month, item.natalNakshatra, item.natalPada);
+        hitCache.set(cacheKey, cached);
+      }
+      item.starHits = cached.nakshatraHits;
+      item.padaHits = cached.padaHits;
+    }
+  };
+
+  attachStarHits(overlayBuckets.MD);
+  attachStarHits(overlayBuckets.AD);
+  attachStarHits(overlayBuckets.PD);
 
   const sortOverlays = (list: MonthlyOverlayCardItem[]) =>
     list.sort((a, b) => {

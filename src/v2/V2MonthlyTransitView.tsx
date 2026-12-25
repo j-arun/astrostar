@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
-  Clock,
-  Info,
   Pause,
   Play,
   RotateCcw,
@@ -24,7 +22,6 @@ import { ingestedPersonsRegistry } from '../data/apiService';
 import storedPersonsData from '../data/stored_persons.json';
 import { getVimshottariDashaForDate } from '../data/dashaCalculator';
 import {
-  calculateMonthlyMoonSpans,
   calculateSittingGrahasInHouseTimeline,
   getGrahaTransitPosition,
   getMoonPhaseForDate,
@@ -39,6 +36,7 @@ import {
   type MonthlyOverlayCardItem,
   type OverlayRole
 } from './monthlyOverlayEngine';
+import { V2MoonTransitTickerPanel } from './V2MoonTransitTickerPanel';
 
 export interface V2MonthlyTransitViewProps {
   personId: string;
@@ -113,6 +111,61 @@ function formatDaySpanShort(monthIdx: number, startDay: number, endDay: number, 
   return `${mon} ${startDay}–${endDay}`;
 }
 
+const PLANET_CODE_3: Record<string, string> = {
+  Sun: 'SUN',
+  Moon: 'MON',
+  Mars: 'MAR',
+  Mercury: 'MER',
+  Jupiter: 'JUP',
+  Venus: 'VEN',
+  Saturn: 'SAT',
+  Rahu: 'RAH',
+  Ketu: 'KET'
+};
+
+function getThreeLetterPlanetCode(lord: string): string {
+  const clean = cleanNatalPlanetName(lord) || lord;
+  return PLANET_CODE_3[clean] || clean.slice(0, 3).toUpperCase();
+}
+
+function formatOrdinalDay(day: number): string {
+  const mod100 = day % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1:
+      return `${day}st`;
+    case 2:
+      return `${day}nd`;
+    case 3:
+      return `${day}rd`;
+    default:
+      return `${day}th`;
+  }
+}
+
+function formatDashaRoleStamp(spans: MonthlyDashaSpan[]): string {
+  if (spans.length === 0) return '—';
+  if (spans.length === 1) return getThreeLetterPlanetCode(spans[0].lord);
+  return spans
+    .map((sp, idx) => {
+      const code = getThreeLetterPlanetCode(sp.lord);
+      return idx < spans.length - 1 ? `${code} (to ${formatOrdinalDay(sp.endDay)})` : code;
+    })
+    .join(' → ');
+}
+
+function formatDashaRoleTooltip(role: string, spans: MonthlyDashaSpan[], monthName: string): string {
+  if (spans.length === 0) return `${role}: —`;
+  if (spans.length === 1) return `${role}: ${spans[0].lord}`;
+  return `${role}: ${spans
+    .map((sp, idx) =>
+      idx < spans.length - 1
+        ? `${sp.lord} up to ${formatOrdinalDay(sp.endDay)}`
+        : `${sp.lord} (remaining ${monthName})`
+    )
+    .join(', then ')}`;
+}
+
 interface OverlayMovingStripProps {
   role: OverlayRole;
   monthIndex: number;
@@ -121,6 +174,27 @@ interface OverlayMovingStripProps {
   items: MonthlyOverlayCardItem[];
   onSelectOverlay: (item: MonthlyOverlayCardItem) => void;
 }
+
+const ROLE_ACTIVE_CARD_CLS: Record<OverlayRole, { card: string; switchBg: string; box: string; accent: string }> = {
+  MD: {
+    card: 'bg-gradient-to-br from-[#4d3f1d]/95 via-[#2e3561]/95 to-[#1f2c58]/95 border border-[#ffd56b]/90 ring-2 ring-[#ffd56b]/55 shadow-[0_0_26px_rgba(255,213,107,0.34),inset_0_1px_0_rgba(255,255,255,0.35)]',
+    switchBg: 'bg-[#ffd56b]',
+    box: 'bg-[#ffd56b]/15 border-[#ffd56b]/45 text-[#fff1c2]',
+    accent: 'text-[#ffe082]'
+  },
+  AD: {
+    card: 'bg-gradient-to-br from-[#1b4a72]/95 via-[#253a6e]/95 to-[#1c2b59]/95 border border-[#8ad4ff]/90 ring-2 ring-[#8ad4ff]/55 shadow-[0_0_26px_rgba(138,212,255,0.34),inset_0_1px_0_rgba(255,255,255,0.35)]',
+    switchBg: 'bg-[#8ad4ff]',
+    box: 'bg-[#8ad4ff]/15 border-[#8ad4ff]/45 text-[#dff3ff]',
+    accent: 'text-[#9ce0ff]'
+  },
+  PD: {
+    card: 'bg-gradient-to-br from-[#164b47]/95 via-[#213a67]/95 to-[#1b2a54]/95 border border-emerald-300/90 ring-2 ring-emerald-300/55 shadow-[0_0_26px_rgba(110,231,183,0.32),inset_0_1px_0_rgba(255,255,255,0.35)]',
+    switchBg: 'bg-emerald-300',
+    box: 'bg-emerald-400/15 border-emerald-300/45 text-emerald-100',
+    accent: 'text-emerald-200'
+  }
+};
 
 const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
   role,
@@ -131,15 +205,18 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
   onSelectOverlay
 }) => {
   const meta = ROLE_META[role];
+  const activeStyle = ROLE_ACTIVE_CARD_CLS[role];
   const [isRolling, setIsRolling] = useState<boolean>(true);
   const [isHoverPaused, setIsHoverPaused] = useState<boolean>(false);
+  const [triggeredIds, setTriggeredIds] = useState<Record<string, boolean>>({});
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const primaryLordSummary = spans
     .map(s => (s.natalSignName ? `${s.lord} (${s.natalSignName})` : s.lord))
     .join(' · ');
 
-  const shouldMarquee = items.length >= 2 && isRolling;
+  const anyTriggered = items.some(it => Boolean(triggeredIds[it.id]));
+  const shouldMarquee = items.length >= 2 && isRolling && !anyTriggered;
   const repeatCount = items.length >= 4 ? 2 : items.length >= 2 ? 4 : 1;
   const displayCards = shouldMarquee
     ? Array.from({ length: repeatCount }).flatMap((_, copyIdx) =>
@@ -147,15 +224,20 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
       )
     : items.map(item => ({ item, copyIdx: 0 }));
 
-  const durationSec = Math.max(18, items.length * 6.5);
+  const durationSec = Math.max(22, items.length * 8);
 
   const scrollByDir = (dir: -1 | 1) => {
     const el = scrollerRef.current;
-    if (el) el.scrollBy({ left: dir * 240, behavior: 'smooth' });
+    if (el) el.scrollBy({ left: dir * 284, behavior: 'smooth' });
+  };
+
+  const toggleCardTrigger = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    setTriggeredIds(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
-    <div className="v2-main-chart-stage rounded-2xl p-3 sm:p-3.5 space-y-2">
+    <div className="v2-main-chart-stage rounded-2xl p-3 sm:p-4 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
           <div className="relative text-xs font-bold text-white pb-1 shrink-0">
@@ -168,16 +250,25 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
           <span className={`text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded border ${meta.badgeCls}`}>
             {items.length} {items.length === 1 ? 'overlay' : 'overlays'}
           </span>
+          {anyTriggered && (
+            <span className="text-[10px] font-semibold text-[#ffe082]">
+              · Natal star trigger ON
+            </span>
+          )}
         </div>
 
         {items.length >= 2 && (
           <button
             type="button"
             onClick={() => setIsRolling(r => !r)}
-            className="px-2 py-1 rounded-lg bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.14] text-[10.5px] font-semibold text-white flex items-center gap-1 cursor-pointer transition whitespace-nowrap"
+            className="px-2.5 py-1 rounded-lg bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.14] text-[10.5px] font-semibold text-white flex items-center gap-1 cursor-pointer transition whitespace-nowrap"
           >
-            {isRolling ? <Pause className="w-3 h-3 text-[#ffd56b]" /> : <Play className="w-3 h-3 text-emerald-300" />}
-            <span>{isRolling ? 'Pause' : 'Roll'}</span>
+            {isRolling && !anyTriggered ? (
+              <Pause className="w-3 h-3 text-[#ffd56b]" />
+            ) : (
+              <Play className="w-3 h-3 text-emerald-300" />
+            )}
+            <span>{isRolling && !anyTriggered ? 'Pause' : anyTriggered ? 'Paused' : 'Roll'}</span>
           </button>
         )}
       </div>
@@ -193,18 +284,18 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
               <button
                 type="button"
                 onClick={() => scrollByDir(-1)}
-                className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-5 h-10 rounded-md bg-[#181d29]/80 hover:bg-[#181d29]/95 border border-white/15 flex items-center justify-center text-white cursor-pointer transition"
+                className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-6 h-12 rounded-md bg-[#181d29]/80 hover:bg-[#181d29]/95 border border-white/15 flex items-center justify-center text-white cursor-pointer transition"
                 aria-label={`Scroll ${meta.title} left`}
               >
-                <ChevronLeft className="w-3 h-3" />
+                <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => scrollByDir(1)}
-                className="absolute right-0 top-1/2 -translate-y-1/2 z-10 w-5 h-10 rounded-md bg-[#181d29]/80 hover:bg-[#181d29]/95 border border-white/15 flex items-center justify-center text-white cursor-pointer transition"
+                className="absolute right-0 top-1/2 -translate-y-1/2 z-10 w-6 h-12 rounded-md bg-[#181d29]/80 hover:bg-[#181d29]/95 border border-white/15 flex items-center justify-center text-white cursor-pointer transition"
                 aria-label={`Scroll ${meta.title} right`}
               >
-                <ChevronRight className="w-3 h-3" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </>
           )}
@@ -213,10 +304,10 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
             ref={scrollerRef}
             onMouseEnter={() => setIsHoverPaused(true)}
             onMouseLeave={() => setIsHoverPaused(false)}
-            className={`overflow-x-auto no-scrollbar py-1 ${items.length >= 2 ? 'px-6 v2-marquee-mask' : 'px-0.5'}`}
+            className={`overflow-x-auto no-scrollbar py-1.5 ${items.length >= 2 ? 'px-7 v2-marquee-mask' : 'px-0.5'}`}
           >
             <div
-              className={`flex gap-2.5 w-max ${shouldMarquee ? 'v2-marquee-track' : ''}`}
+              className={`flex gap-3 w-max ${shouldMarquee ? 'v2-marquee-track' : ''}`}
               style={
                 shouldMarquee
                   ? {
@@ -226,47 +317,177 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
                   : undefined
               }
             >
-              {displayCards.map(({ item, copyIdx }) => (
-                <button
-                  key={`${item.id}-${copyIdx}`}
-                  type="button"
-                  aria-hidden={copyIdx > 0}
-                  tabIndex={copyIdx > 0 ? -1 : 0}
-                  onClick={() => onSelectOverlay(item)}
-                  className={`w-[186px] shrink-0 rounded-xl p-2.5 text-left v2-rolling-tile ${meta.cardGlowCls} hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col gap-1.5`}
-                  title={`Click to jump to ${MONTH_NAMES[monthIndex]} ${item.startDay} and highlight ${item.graha}'s Drishti`}
-                >
-                  <div className="flex items-center justify-between gap-2 leading-none">
-                    <span className={`text-xs font-bold flex items-center gap-1.5 ${GRAHA_ACCENT_TEXT[item.graha] || 'text-white'}`}>
-                      <span className="text-sm leading-none">{GRAHA_SYMBOL[item.graha] || '•'}</span>
-                      <span>{item.graha}</span>
-                      {item.hasRetrograde && (
-                        <sup className="text-[8px] font-bold text-[#ffd56b]">R</sup>
+              {displayCards.map(({ item, copyIdx }) => {
+                const isTriggered = Boolean(triggeredIds[item.id]);
+                const targetJumpDay =
+                  isTriggered && item.starHits.length > 0 ? item.starHits[0].startDay : item.startDay;
+
+                return (
+                  <div
+                    key={`${item.id}-${copyIdx}`}
+                    role="button"
+                    aria-hidden={copyIdx > 0}
+                    tabIndex={copyIdx > 0 ? -1 : 0}
+                    onClick={() => onSelectOverlay({ ...item, startDay: targetJumpDay })}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectOverlay({ ...item, startDay: targetJumpDay });
+                      }
+                    }}
+                    className={`w-[264px] shrink-0 rounded-2xl p-3.5 text-left transition-all duration-200 cursor-pointer flex flex-col gap-2 ${
+                      isTriggered
+                        ? activeStyle.card
+                        : `v2-rolling-tile ${meta.cardGlowCls} hover:-translate-y-0.5`
+                    }`}
+                    title={`Click to jump to ${MONTH_NAMES[monthIndex]} ${targetJumpDay} and highlight ${item.graha}'s Drishti`}
+                  >
+                    {/* Header Row: Transiting Graha + Days Pill + Natal Star Trigger Switch */}
+                    <div className="flex items-center justify-between gap-2 leading-none">
+                      <span
+                        className={`text-sm font-bold flex items-center gap-1.5 ${
+                          isTriggered ? 'text-white' : GRAHA_ACCENT_TEXT[item.graha] || 'text-white'
+                        }`}
+                      >
+                        <span className="text-base leading-none">{GRAHA_SYMBOL[item.graha] || '•'}</span>
+                        <span>{item.graha}</span>
+                        {item.hasRetrograde && (
+                          <sup className="text-[9px] font-bold text-[#ffd56b]">R</sup>
+                        )}
+                      </span>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded border ${meta.badgeCls}`}
+                        >
+                          {item.days}d
+                        </span>
+
+                        {/* Small Trigger Switch for exact natal star hit timestamp */}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isTriggered}
+                          aria-label={`Toggle exact natal star trigger for ${item.graha} over ${item.lord}`}
+                          title={
+                            isTriggered
+                              ? 'Switch off to return to normal view'
+                              : `Switch on to see when ${item.graha} crosses ${item.lord}'s natal star${
+                                  item.natalNakshatra ? ` (${item.natalNakshatra})` : ''
+                                }`
+                          }
+                          onClick={e => toggleCardTrigger(e, item.id)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                            isTriggered
+                              ? `${activeStyle.switchBg} border-white/60 shadow-[0_0_10px_rgba(255,255,255,0.35)]`
+                              : 'bg-white/[0.14] border-white/25 hover:bg-white/[0.22]'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform duration-200 ${
+                              isTriggered ? 'translate-x-[17px]' : 'translate-x-[2px]'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Body: Over MD/AD/PD Lord + Natal Star badge */}
+                    <div className="flex items-center justify-between gap-2 text-xs leading-snug">
+                      <span className={isTriggered ? 'text-white font-medium' : 'text-white/95'}>
+                        Over{' '}
+                        <span className={`font-bold ${meta.pillTextCls}`}>
+                          {item.role} · {item.lord}
+                        </span>
+                      </span>
+                      {item.natalNakshatra && (
+                        <span
+                          className={`text-[10px] truncate ${
+                            isTriggered ? 'text-white font-semibold' : 'text-sky-100/70'
+                          }`}
+                        >
+                          ★ {item.natalNakshatra}
+                          {item.natalPada ? ` P${item.natalPada}` : ''}
+                        </span>
                       )}
-                    </span>
-                    <span className={`text-[9.5px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded border ${meta.badgeCls}`}>
-                      {item.days}d
-                    </span>
-                  </div>
+                    </div>
 
-                  <div className="text-[10.5px] text-white/95 leading-snug">
-                    Over <span className={`font-semibold ${meta.pillTextCls}`}>{item.role} · {item.lord}</span>
-                  </div>
+                    {/* Sign & Bhava Span */}
+                    <div
+                      className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[10.5px] tabular-nums ${
+                        isTriggered
+                          ? 'border-white/25 text-white/95'
+                          : 'border-white/[0.10] text-sky-100/75'
+                      }`}
+                    >
+                      <span className="truncate font-mono">
+                        {formatDaySpanShort(monthIndex, item.startDay, item.endDay, daysInMonth)}
+                      </span>
+                      <span className="shrink-0 font-mono font-semibold text-white/90">
+                        H{item.houseFromLagna} · M{item.houseFromMoon}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-white/[0.10] text-[9.5px] text-sky-100/75 tabular-nums">
-                    <span className="truncate font-mono">
-                      {formatDaySpanShort(monthIndex, item.startDay, item.endDay, daysInMonth)}
-                    </span>
-                    <span className="shrink-0 font-mono text-white/85">
-                      H{item.houseFromLagna} · M{item.houseFromMoon}
-                    </span>
-                  </div>
+                    <div
+                      className={`text-[10.5px] truncate ${
+                        isTriggered ? 'text-white/85' : 'text-sky-100/65'
+                      }`}
+                    >
+                      {item.natalSignName} · {item.houseFromLagnaName}
+                    </div>
 
-                  <div className="text-[9.5px] text-sky-100/65 truncate">
-                    {item.natalSignName} · {item.houseFromLagnaName}
+                    {/* Revealed Exact Natal Star Hit Timestamps when Switch is ON */}
+                    {isTriggered && (
+                      <div className={`mt-0.5 rounded-xl border px-2.5 py-2 space-y-1.5 text-[10px] ${activeStyle.box}`}>
+                        <div className="flex items-center justify-between gap-1 font-bold tracking-wide uppercase text-[9.5px]">
+                          <span className={activeStyle.accent}>
+                            ★ Exact Natal Star Trigger
+                          </span>
+                          <span className="text-[9px] font-mono opacity-80">IST</span>
+                        </div>
+
+                        {!item.natalNakshatra ? (
+                          <p className="text-[10px] opacity-85 leading-snug">
+                            Natal nakshatra data unavailable for {item.lord}.
+                          </p>
+                        ) : item.starHits.length === 0 ? (
+                          <p className="text-[10px] opacity-90 leading-snug">
+                            {item.graha} passes through {item.natalSignName} this month, without crossing natal{' '}
+                            <strong>{item.natalNakshatra}</strong>.
+                          </p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {item.starHits.map((hit, idx) => (
+                              <div key={`star-${idx}`} className="font-mono text-[10px] leading-snug tabular-nums">
+                                <span className="font-sans font-semibold text-white">
+                                  On {item.natalNakshatra}
+                                  {item.natalNakshatraLord ? ` (${item.natalNakshatraLord})` : ''}:
+                                </span>
+                                <div className="text-white/95 mt-0.5">
+                                  {hit.isFullMonth
+                                    ? `All ${MONTH_NAMES[monthIndex].slice(0, 3)}`
+                                    : `${hit.compactRange}${hit.clippedStart ? ' (from prev mo)' : ''}${hit.clippedEnd ? ' (into next mo)' : ''}`}
+                                </div>
+                              </div>
+                            ))}
+
+                            {item.padaHits.length > 0 && item.natalPada && (
+                              <div className="pt-1 border-t border-white/15 font-mono text-[9.5px] leading-snug tabular-nums">
+                                <span className="font-sans font-bold text-white">
+                                  Exact P{item.natalPada}:{' '}
+                                </span>
+                                <span className="text-white/90">
+                                  {item.padaHits.map(ph => ph.compactRange).join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -293,13 +514,14 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
   } | null>(null);
 
   const [selectedHouseSign, setSelectedHouseSign] = useState<number | null>(null);
-  const [showMoonScheduleModal, setShowMoonScheduleModal] = useState<boolean>(false);
+  const [showMoonPanel, setShowMoonPanel] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         setSelectedHouseSign(null);
-        setShowMoonScheduleModal(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -464,11 +686,6 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
     [monthlyGrahaSpans]
   );
 
-  const monthlyMoonSpans = useMemo(
-    () => calculateMonthlyMoonSpans(selectedYear, selectedMonth, natalLagnaIdx),
-    [selectedYear, selectedMonth, natalLagnaIdx]
-  );
-
   const selectedHouseTimeline = useMemo(() => {
     if (selectedHouseSign === null) return null;
     const signDef = SOUTH_INDIAN_SIGNS.find(s => s.index === selectedHouseSign);
@@ -582,13 +799,20 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
     return activeRaycast.aspectTargets.find(t => t.targetSignIndex === signIndex) || null;
   };
 
-  const mdLordClean = cleanNatalPlanetName(activeDashaHierarchy.mahadasha) || activeDashaHierarchy.mahadasha;
-  const adLordClean = cleanNatalPlanetName(activeDashaHierarchy.antardasha) || activeDashaHierarchy.antardasha;
   const pdLordClean = cleanNatalPlanetName(activeDashaHierarchy.pratyantardasha) || activeDashaHierarchy.pratyantardasha;
 
-  const currentMdSign = overlayBundle.planetSignIndices[mdLordClean];
-  const currentAdSign = overlayBundle.planetSignIndices[adLordClean];
-  const currentPdSign = overlayBundle.planetSignIndices[pdLordClean];
+  const mdStamp = useMemo(() => formatDashaRoleStamp(overlayBundle.mdSpans), [overlayBundle.mdSpans]);
+  const adStamp = useMemo(() => formatDashaRoleStamp(overlayBundle.adSpans), [overlayBundle.adSpans]);
+  const pdStamp = useMemo(() => formatDashaRoleStamp(overlayBundle.pdSpans), [overlayBundle.pdSpans]);
+  const dashaStampTooltip = useMemo(
+    () =>
+      [
+        formatDashaRoleTooltip('MD', overlayBundle.mdSpans, MONTH_NAMES[selectedMonth]),
+        formatDashaRoleTooltip('AD', overlayBundle.adSpans, MONTH_NAMES[selectedMonth]),
+        formatDashaRoleTooltip('PD', overlayBundle.pdSpans, MONTH_NAMES[selectedMonth])
+      ].join(' | '),
+    [overlayBundle.mdSpans, overlayBundle.adSpans, overlayBundle.pdSpans, selectedMonth]
+  );
 
   return (
     <div className="max-w-[1220px] mx-auto space-y-4">
@@ -610,15 +834,20 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
                     {MONTH_NAMES[selectedMonth]} {selectedYear}
                   </h1>
                   <span
-                    className={`text-[10.5px] font-semibold px-2 py-0.5 rounded border ${
+                    title={dashaStampTooltip}
+                    className={`inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10.5px] font-mono font-bold tracking-wide px-2.5 py-0.5 rounded-lg border tabular-nums ${
                       isCurrentMonth
-                        ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/45'
+                        ? 'bg-emerald-400/18 text-emerald-100 border-emerald-300/45'
                         : isPastMonth
-                        ? 'bg-white/[0.10] text-sky-100/80 border-white/[0.18]'
-                        : 'bg-[#8ad4ff]/20 text-[#bce7ff] border-[#8ad4ff]/45'
+                        ? 'bg-white/[0.10] text-sky-100/90 border-white/[0.18]'
+                        : 'bg-[#8ad4ff]/18 text-[#bce7ff] border-[#8ad4ff]/45'
                     }`}
                   >
-                    {isCurrentMonth ? 'Current Month' : isPastMonth ? 'Past Month' : 'Upcoming Month'}
+                    <span className="text-[#ffe082]">{mdStamp}</span>
+                    <span className="opacity-50">-</span>
+                    <span className="text-[#9ce0ff]">{adStamp}</span>
+                    <span className="opacity-50">-</span>
+                    <span className="text-emerald-200">{pdStamp}</span>
                   </span>
                 </div>
                 <p className="text-[11px] text-sky-100/75 mt-1 tabular-nums flex flex-wrap items-center gap-x-2">
@@ -698,6 +927,20 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
                   <span>Current</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShowMoonPanel(prev => !prev)}
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                  showMoonPanel
+                    ? 'bg-white text-slate-950 border-white shadow-sm'
+                    : 'bg-white/[0.10] hover:bg-white/[0.18] border-white/[0.18] text-sky-100'
+                }`}
+                title={showMoonPanel ? 'Hide Moon Transits panel' : 'Show Moon Transits panel'}
+              >
+                <span className="text-xs leading-none">☽</span>
+                <span>Moon</span>
+              </button>
             </div>
           </div>
 
@@ -801,11 +1044,11 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
         )}
 
         {/* ================================================================= */}
-        {/* MAIN AREA: D1 DUAL-LAYER CHART (LEFT) + DASHA SUMMARY (RIGHT)     */}
+        {/* MAIN AREA: D1 DUAL-LAYER CHART (LEFT) + KEY SHIFTS (RIGHT)        */}
         {/* ================================================================= */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* MAJOR AREA: D1 TRANSIT CHART */}
-          <div className="lg:col-span-8 min-w-0">
+          <div className="lg:col-span-9 min-w-0">
             <div className="v2-main-chart-stage rounded-2xl p-2 sm:p-3">
               <div className="grid grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2">
                 {[0, 1, 2, 3].map(rowIdx =>
@@ -813,7 +1056,6 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
                     // Center 2x2: Live Graha Spotlight
                     if ((rowIdx === 1 || rowIdx === 2) && (colIdx === 1 || colIdx === 2)) {
                       if (rowIdx === 1 && colIdx === 1) {
-                        const moonLive = transitPlacements.find(t => t.graha_key === 'Moon');
                         const innerKeys = ['Mercury', 'Mars', 'Venus'] as const;
                         return (
                           <div
@@ -828,41 +1070,6 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
                                 {MONTH_NAMES[selectedMonth].slice(0, 3)} {selectedDay}, {selectedYear}
                               </span>
                             </div>
-
-                            {moonLive && (
-                              <button
-                                type="button"
-                                onClick={() => setShowMoonScheduleModal(true)}
-                                className={`w-full text-left rounded-lg px-2.5 py-1.5 border transition cursor-pointer ${
-                                  activeMoonPhase.phase === 'Waxing'
-                                    ? 'bg-white/95 text-slate-950 border-white'
-                                    : 'bg-[#0f172a] text-white border-sky-200/35'
-                                }`}
-                                title="Click to view Moon's monthly schedule"
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="text-[10.5px] font-bold flex items-center gap-1.5">
-                                    <span>{activeMoonPhase.phase === 'Waxing' ? '☽' : '☾'}</span>
-                                    <span>Moon · {activeMoonPhase.phase}</span>
-                                  </span>
-                                  <span className="text-[9.5px] font-mono font-bold tabular-nums opacity-85">
-                                    H{moonLive.relative_to_natal_lagna.house_number} {moonLive.transit_rashi_name.split(' ')[0]}
-                                  </span>
-                                </div>
-                                <div className="flex items-center justify-between gap-1 text-[9.5px] opacity-80 mt-0.5 tabular-nums">
-                                  <span className="truncate">
-                                    ★ {moonLive.graha_pada_chara.nakshatra_name} P{moonLive.graha_pada_chara.pada}{' '}
-                                    {getTwoLetterLordCode(
-                                      moonLive.graha_pada_chara.nakshatra_lord ||
-                                        getNakshatraLordByName(moonLive.graha_pada_chara.nakshatra_name)
-                                    )}
-                                  </span>
-                                  <span className="shrink-0 font-mono">
-                                    {activeMoonPhase.illuminationPct}%
-                                  </span>
-                                </div>
-                              </button>
-                            )}
 
                             <div className="space-y-1 flex-1 flex flex-col justify-center">
                               {innerKeys.map(gKey => {
@@ -984,23 +1191,6 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
                                 ☽
                               </span>
                             )}
-                            {moonTransitInSign && (
-                              <button
-                                type="button"
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  setShowMoonScheduleModal(true);
-                                }}
-                                className={`text-[7.5px] font-bold px-1 py-0.5 rounded leading-none cursor-pointer ${
-                                  activeMoonPhase.phase === 'Waxing'
-                                    ? 'bg-white text-slate-950'
-                                    : 'bg-[#0f172a] text-white border border-sky-200/40'
-                                }`}
-                                title={`Transiting Moon (${activeMoonPhase.phase}) — click for monthly schedule`}
-                              >
-                                {activeMoonPhase.phase === 'Waxing' ? 'Wax' : 'Wan'}
-                              </button>
-                            )}
                             {isLagnaHouse && (
                               <span className="text-[7.5px] font-bold px-1 py-0.5 rounded bg-[#8ad4ff]/25 text-[#bce7ff] leading-none">
                                 Lag
@@ -1120,126 +1310,8 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
             </div>
           </div>
 
-          {/* RIGHT-HAND SIDE: ACTIVE DASHA PERIOD SUMMARY & KEY SHIFTS */}
-          <aside className="lg:col-span-4 space-y-3">
-            {/* Active Dasha Period Card */}
-            <div className="v2-main-chart-stage rounded-2xl p-3.5 space-y-3">
-              <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/[0.10]">
-                <div>
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-100/75">
-                    <Clock className="w-3.5 h-3.5 text-[#ffd56b]" />
-                    <span>Active Dasha Period</span>
-                  </div>
-                  <p className="text-xs text-white/95 mt-1 leading-snug">
-                    {MONTH_NAMES[selectedMonth]} {selectedDay}, {selectedYear} falls under{' '}
-                    <strong className="text-[#ffe082]">{mdLordClean}</strong> /{' '}
-                    <strong className="text-[#9ce0ff]">{adLordClean}</strong> /{' '}
-                    <strong className="text-emerald-200">{pdLordClean}</strong>.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-2 text-[11px]">
-                {[
-                  {
-                    role: 'MD' as OverlayRole,
-                    label: 'Mahadasha (MD)',
-                    lord: mdLordClean,
-                    signIdx: currentMdSign,
-                    dateSpan:
-                      activeDashaHierarchy.mdStartDate && activeDashaHierarchy.mdEndDate
-                        ? `${activeDashaHierarchy.mdStartDate} → ${activeDashaHierarchy.mdEndDate}`
-                        : null
-                  },
-                  {
-                    role: 'AD' as OverlayRole,
-                    label: 'Antardasha (AD)',
-                    lord: adLordClean,
-                    signIdx: currentAdSign,
-                    dateSpan:
-                      activeDashaHierarchy.adStartDate && activeDashaHierarchy.adEndDate
-                        ? `${activeDashaHierarchy.adStartDate} → ${activeDashaHierarchy.adEndDate}`
-                        : null
-                  },
-                  {
-                    role: 'PD' as OverlayRole,
-                    label: 'Pratyantardasha (PD)',
-                    lord: pdLordClean,
-                    signIdx: currentPdSign,
-                    dateSpan: `${activeDashaHierarchy.startDate} → ${activeDashaHierarchy.endDate} (${activeDashaHierarchy.totalDays}d)`
-                  }
-                ].map(row => {
-                  const meta = ROLE_META[row.role];
-                  const signDef = row.signIdx
-                    ? SOUTH_INDIAN_SIGNS.find(s => s.index === row.signIdx)
-                    : undefined;
-                  const hL = row.signIdx ? ((row.signIdx - natalLagnaIdx + 12) % 12) + 1 : null;
-                  const hM = row.signIdx ? ((row.signIdx - natalRashiIdx + 12) % 12) + 1 : null;
-                  return (
-                    <div
-                      key={row.role}
-                      className="rounded-xl bg-white/[0.06] border border-white/[0.11] px-3 py-2 flex items-start justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[9.5px] uppercase tracking-wider text-sky-100/60 font-semibold">
-                          {row.label}
-                        </div>
-                        <div className={`text-sm font-bold leading-tight mt-0.5 ${meta.pillTextCls}`}>
-                          {row.lord}
-                        </div>
-                        {row.dateSpan && (
-                          <div className="text-[9.5px] font-mono text-sky-100/65 tabular-nums mt-0.5">
-                            {row.dateSpan}
-                          </div>
-                        )}
-                      </div>
-                      {signDef && hL && hM && (
-                        <div className="text-right shrink-0 text-[10px] tabular-nums">
-                          <div className="font-semibold text-white">
-                            {signDef.eng.split(' ')[0]}
-                          </div>
-                          <div className="font-mono text-sky-100/70">
-                            H{hL} · M{hM}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Mid-month PD transitions (if more than 1 PD falls in the selected month) */}
-              {overlayBundle.pdSpans.length > 1 && (
-                <div className="pt-2 border-t border-white/[0.10] space-y-1.5">
-                  <div className="text-[9.5px] uppercase tracking-wider text-sky-100/60 font-semibold">
-                    PD Changes in {MONTH_NAMES[selectedMonth]}
-                  </div>
-                  <div className="space-y-1">
-                    {overlayBundle.pdSpans.map(sp => {
-                      const activeHere = selectedDay >= sp.startDay && selectedDay <= sp.endDay;
-                      return (
-                        <button
-                          key={`${sp.lord}-${sp.startDay}`}
-                          type="button"
-                          onClick={() => setSelectedDay(sp.startDay)}
-                          className={`w-full text-left px-2 py-1 rounded-lg text-[10.5px] flex items-center justify-between gap-2 tabular-nums cursor-pointer transition ${
-                            activeHere
-                              ? 'bg-emerald-400/20 border border-emerald-300/45 text-emerald-100 font-semibold'
-                              : 'bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-sky-100/80'
-                          }`}
-                        >
-                          <span>{sp.lord} PD</span>
-                          <span className="font-mono text-[9.5px]">
-                            {MONTH_NAMES[selectedMonth].slice(0, 3)} {sp.startDay}–{sp.endDay}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
+          {/* RIGHT-HAND SIDE: KEY SHIFTS & RETROGRADES */}
+          <aside className="lg:col-span-3 space-y-3">
             {/* Key Ingresses & Motion Shifts */}
             <div className="v2-main-chart-stage rounded-2xl p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.10]">
@@ -1256,7 +1328,7 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
                   Steady month — no major sign ingresses or retrograde stations.
                 </p>
               ) : (
-                <div className="space-y-1 max-h-[168px] overflow-y-auto pr-0.5">
+                <div className="space-y-1 max-h-[420px] overflow-y-auto pr-0.5">
                   {monthlyKeyIngresses.map(sp => (
                     <button
                       key={`${sp.graha_key}-${sp.sign_index}-${sp.start_day}`}
@@ -1281,14 +1353,6 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
                   ))}
                 </div>
               )}
-            </div>
-
-            {/* Minimal Legend */}
-            <div className="rounded-xl bg-[#182652]/50 border border-white/[0.10] px-3 py-2 text-[10px] text-sky-100/75 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span><strong className="text-white">Lag</strong> Birth Lagna</span>
-              <span><strong className="text-sky-100">☽</strong> Natal Moon</span>
-              <span><strong className="text-[#ffe082]">Tr</strong> Transit ({MONTH_NAMES[selectedMonth].slice(0, 3)} {selectedDay})</span>
-              <span className="inline-flex items-center gap-1"><Info className="w-3 h-3" /> Click house or planet</span>
             </div>
           </aside>
         </div>
@@ -1400,79 +1464,18 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
         );
       })()}
 
-      {/* READ-ONLY MOON MONTHLY SCHEDULE MODAL */}
-      {showMoonScheduleModal && (
-        <div
-          className="fixed inset-0 z-[100] bg-[#121c3a]/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowMoonScheduleModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Moon monthly schedule"
-        >
-          <div
-            className="v2-twilight-canvas rounded-2xl w-full max-w-md border border-white/20 overflow-hidden shadow-2xl"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="px-4 py-3 border-b border-white/15 flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-white">
-                  ☽ Moon Schedule · {MONTH_NAMES[selectedMonth]} {selectedYear}
-                </h3>
-                <p className="text-[10.5px] text-sky-100/75">
-                  Click any span to move the chart to that day
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowMoonScheduleModal(false)}
-                className="w-7 h-7 rounded-lg bg-white/[0.10] hover:bg-white/[0.18] flex items-center justify-center text-white cursor-pointer"
-                aria-label="Close Moon schedule"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="p-3 space-y-1.5 max-h-[420px] overflow-y-auto text-[11px]">
-              {monthlyMoonSpans.map(sp => {
-                const isSelectedSpan = selectedDay >= sp.startDay && selectedDay <= sp.endDay;
-                return (
-                  <button
-                    key={`${sp.signIndex}-${sp.startDay}`}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDay(sp.startDay);
-                      setShowMoonScheduleModal(false);
-                    }}
-                    className={`w-full text-left rounded-xl p-2.5 border flex items-center justify-between gap-2 cursor-pointer transition tabular-nums ${
-                      isSelectedSpan
-                        ? 'bg-[#8ad4ff]/25 border-[#8ad4ff]/65 text-white'
-                        : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.10] text-sky-50'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold">
-                        {MONTH_NAMES[selectedMonth].slice(0, 3)} {sp.startDay}
-                        {sp.endDay !== sp.startDay ? `–${sp.endDay}` : ''} · {sp.signName.split(' ')[0]} (H{sp.houseNumber})
-                      </div>
-                      <div className="text-[10px] text-sky-100/70 truncate">
-                        {sp.nakshatras.join(' → ')}
-                      </div>
-                    </div>
-                    <span
-                      className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                        sp.moonPhase === 'Waxing'
-                          ? 'bg-white text-slate-950'
-                          : 'bg-[#0f172a] text-white border border-sky-200/35'
-                      }`}
-                    >
-                      {sp.moonPhase}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* FULL-HEIGHT RIGHT-SIDE HIDE/SHOW MOON TRANSITS PANEL */}
+      <V2MoonTransitTickerPanel
+        year={selectedYear}
+        month={selectedMonth}
+        daysInMonth={daysInMonth}
+        selectedDay={selectedDay}
+        natalLagnaIdx={natalLagnaIdx}
+        natalRashiIdx={natalRashiIdx}
+        isOpen={showMoonPanel}
+        onToggleOpen={setShowMoonPanel}
+        onSelectDay={setSelectedDay}
+      />
     </div>
   );
 };

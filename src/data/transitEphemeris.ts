@@ -1624,6 +1624,156 @@ export function getMoonPadasForIstDay(
   return padas;
 }
 
+export interface GrahaStarHitWindow {
+  startUtcMs: number;
+  endUtcMs: number;
+  startDay: number;
+  endDay: number;
+  fromIstFull: string;
+  toIstFull: string;
+  compactRange: string;
+  clippedStart: boolean;
+  clippedEnd: boolean;
+  isFullMonth: boolean;
+}
 
+function getGrahaNakPadaAtMs(planetKey: string, utcMs: number): { nakIdx: number; pada: number } {
+  const jd = dateToJD(new Date(utcMs));
+  const ayanamsha = calculateLahiriAyanamsha(jd);
+  const sidereal = normalize360(getPlanetTropicalLongitude(planetKey, jd) - ayanamsha);
+  const nakSpan = 40.0 / 3.0;
+  const nakIdx = Math.floor(sidereal / nakSpan) % 27;
+  const padaSpan = 10.0 / 3.0;
+  const pada = Math.floor((sidereal % nakSpan) / padaSpan) + 1;
+  return { nakIdx, pada };
+}
 
+function binaryRefineCrossing(
+  loOutside: number,
+  hiInside: number,
+  predicate: (ms: number) => boolean
+): number {
+  let lo = loOutside;
+  let hi = hiInside;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    if (predicate(mid)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return Math.round(hi / 60000) * 60000;
+}
 
+function collectMatchWindows(
+  monthStartUtcMs: number,
+  monthEndUtcMs: number,
+  stepMs: number,
+  predicate: (ms: number) => boolean
+): GrahaStarHitWindow[] {
+  const windows: GrahaStarHitWindow[] = [];
+  let inMatch = predicate(monthStartUtcMs);
+  let activeStartMs = inMatch ? monthStartUtcMs : 0;
+  let clippedStart = inMatch;
+  let prevMs = monthStartUtcMs;
+
+  for (let ms = monthStartUtcMs + stepMs; ms <= monthEndUtcMs; ms += stepMs) {
+    const curMatch = predicate(ms);
+    if (!inMatch && curMatch) {
+      activeStartMs = binaryRefineCrossing(prevMs, ms, predicate);
+      clippedStart = false;
+      inMatch = true;
+    } else if (inMatch && !curMatch) {
+      const endMs = binaryRefineCrossing(ms, prevMs, predicate);
+      const fromIst = formatUtcMsToIst(activeStartMs);
+      const toIst = formatUtcMsToIst(Math.max(activeStartMs, endMs));
+      windows.push({
+        startUtcMs: activeStartMs,
+        endUtcMs: endMs,
+        startDay: fromIst.istDay,
+        endDay: toIst.istDay,
+        fromIstFull: fromIst.fullLabel,
+        toIstFull: toIst.fullLabel,
+        compactRange:
+          fromIst.dateLabel === toIst.dateLabel
+            ? `${fromIst.dateLabel}, ${fromIst.timeLabel} – ${toIst.timeLabel}`
+            : `${fromIst.fullLabel} → ${toIst.fullLabel}`,
+        clippedStart,
+        clippedEnd: false,
+        isFullMonth: false
+      });
+      inMatch = false;
+    }
+    prevMs = ms;
+  }
+
+  if (inMatch) {
+    const fromIst = formatUtcMsToIst(activeStartMs);
+    const toIst = formatUtcMsToIst(monthEndUtcMs - 60000);
+    windows.push({
+      startUtcMs: activeStartMs,
+      endUtcMs: monthEndUtcMs - 60000,
+      startDay: fromIst.istDay,
+      endDay: toIst.istDay,
+      fromIstFull: fromIst.fullLabel,
+      toIstFull: toIst.fullLabel,
+      compactRange:
+        fromIst.dateLabel === toIst.dateLabel
+          ? `${fromIst.dateLabel}, ${fromIst.timeLabel} – ${toIst.timeLabel}`
+          : `${fromIst.fullLabel} → ${toIst.fullLabel}`,
+      clippedStart,
+      clippedEnd: true,
+      isFullMonth: clippedStart
+    });
+  }
+
+  return windows;
+}
+
+/**
+ * Finds exact IST entry/exit windows in the selected calendar month when a transiting graha
+ * passes directly over a natal Nakshatra (and optionally exact natal Pada).
+ */
+export function findGrahaNatalStarHitsInMonth(
+  planetKey: string,
+  year: number,
+  month: number, // 0..11
+  targetNakshatraName?: string,
+  targetPada?: number
+): { nakshatraHits: GrahaStarHitWindow[]; padaHits: GrahaStarHitWindow[] } {
+  if (!targetNakshatraName) return { nakshatraHits: [], padaHits: [] };
+  const canonical = toCanonicalNakshatraName(targetNakshatraName);
+  const targetNakIdx = NAKSHATRAS.findIndex(
+    n => n.toLowerCase() === canonical.toLowerCase() || toCanonicalNakshatraName(n).toLowerCase() === canonical.toLowerCase()
+  );
+  if (targetNakIdx === -1) return { nakshatraHits: [], padaHits: [] };
+
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const monthStartUtcMs = Date.UTC(year, month, 1, 0, 0, 0) - IST_OFFSET_MS;
+  const monthEndUtcMs = monthStartUtcMs + daysInMonth * 24 * 3600 * 1000;
+  const STEP_MS = 2 * 3600 * 1000; // 2-hour sampling + binary refinement to nearest minute
+
+  const nakshatraHits = collectMatchWindows(
+    monthStartUtcMs,
+    monthEndUtcMs,
+    STEP_MS,
+    ms => getGrahaNakPadaAtMs(planetKey, ms).nakIdx === targetNakIdx
+  );
+
+  const validPada = targetPada && targetPada >= 1 && targetPada <= 4 ? targetPada : undefined;
+  const padaHits =
+    validPada && nakshatraHits.length > 0
+      ? collectMatchWindows(
+          monthStartUtcMs,
+          monthEndUtcMs,
+          STEP_MS,
+          ms => {
+            const d = getGrahaNakPadaAtMs(planetKey, ms);
+            return d.nakIdx === targetNakIdx && d.pada === validPada;
+          }
+        )
+      : [];
+
+  return { nakshatraHits, padaHits };
+}

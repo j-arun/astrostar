@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
   Sparkles,
   Target,
+  Volume2,
   X
 } from 'lucide-react';
 import {
@@ -38,6 +40,16 @@ import {
 } from './monthlyOverlayEngine';
 import { V2MoonTransitTickerPanel } from './V2MoonTransitTickerPanel';
 import { V2MonthlyShiftsPanel } from './V2MonthlyShiftsPanel';
+import {
+  computeIncomingAspectsOnSign,
+  getOverlayPredictionProvider,
+  pickReferenceUtcMsForOverlay,
+  runOverlaySpeakerVerdict
+} from './overlaySpeakerService';
+import {
+  V2OverlaySpeakerBubble,
+  type OverlaySpeakerBubbleState
+} from './V2OverlaySpeakerBubble';
 
 export interface V2MonthlyTransitViewProps {
   personId: string;
@@ -169,11 +181,18 @@ function formatDashaRoleTooltip(role: string, spans: MonthlyDashaSpan[], monthNa
 
 interface OverlayMovingStripProps {
   role: OverlayRole;
+  year: number;
   monthIndex: number;
   daysInMonth: number;
   spans: MonthlyDashaSpan[];
   items: MonthlyOverlayCardItem[];
+  natalD1Placements: any[];
+  natalLagnaIdx: number;
+  natalRashiIdx: number;
+  activeSpeakerId: string | null;
+  activeSpeakerStatus: 'loading' | 'speaking' | 'done' | 'error' | null;
   onSelectOverlay: (item: MonthlyOverlayCardItem) => void;
+  onSpeakOverlay: (item: MonthlyOverlayCardItem, starMoonOn: boolean, trioOn: boolean) => void;
 }
 
 const ROLE_ACTIVE_CARD_CLS: Record<OverlayRole, { card: string; switchBg: string; box: string; accent: string }> = {
@@ -199,24 +218,32 @@ const ROLE_ACTIVE_CARD_CLS: Record<OverlayRole, { card: string; switchBg: string
 
 const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
   role,
+  year,
   monthIndex,
   daysInMonth,
   spans,
   items,
-  onSelectOverlay
+  natalD1Placements,
+  natalLagnaIdx,
+  natalRashiIdx,
+  activeSpeakerId,
+  activeSpeakerStatus,
+  onSelectOverlay,
+  onSpeakOverlay
 }) => {
   const meta = ROLE_META[role];
   const activeStyle = ROLE_ACTIVE_CARD_CLS[role];
   const [isRolling, setIsRolling] = useState<boolean>(true);
   const [isHoverPaused, setIsHoverPaused] = useState<boolean>(false);
-  const [triggeredIds, setTriggeredIds] = useState<Record<string, boolean>>({});
+  const [starMoonIds, setStarMoonIds] = useState<Record<string, boolean>>({});
+  const [trioIds, setTrioIds] = useState<Record<string, boolean>>({});
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const primaryLordSummary = spans
     .map(s => (s.natalSignName ? `${s.lord} (${s.natalSignName})` : s.lord))
     .join(' · ');
 
-  const anyTriggered = items.some(it => Boolean(triggeredIds[it.id]));
+  const anyTriggered = items.some(it => Boolean(starMoonIds[it.id]) || Boolean(trioIds[it.id]));
   const shouldMarquee = items.length >= 2 && isRolling && !anyTriggered;
   const repeatCount = items.length >= 4 ? 2 : items.length >= 2 ? 4 : 1;
   const displayCards = shouldMarquee
@@ -229,12 +256,17 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
 
   const scrollByDir = (dir: -1 | 1) => {
     const el = scrollerRef.current;
-    if (el) el.scrollBy({ left: dir * 284, behavior: 'smooth' });
+    if (el) el.scrollBy({ left: dir * 304, behavior: 'smooth' });
   };
 
-  const toggleCardTrigger = (e: React.MouseEvent, id: string) => {
+  const toggleStarMoon = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    setTriggeredIds(prev => ({ ...prev, [id]: !prev[id] }));
+    setStarMoonIds(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleTrio = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    setTrioIds(prev => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
@@ -253,7 +285,7 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
           </span>
           {anyTriggered && (
             <span className="text-[10px] font-semibold text-[#ffe082]">
-              · Natal star trigger ON
+              · Check switch ON
             </span>
           )}
         </div>
@@ -319,9 +351,39 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
               }
             >
               {displayCards.map(({ item, copyIdx }) => {
-                const isTriggered = Boolean(triggeredIds[item.id]);
+                const starMoonOn = Boolean(starMoonIds[item.id]);
+                const trioOn = Boolean(trioIds[item.id]);
+                const isExpanded = starMoonOn || trioOn;
+                const hasTrioHit = item.trioHits.length > 0;
+                const isTrioGlow = trioOn && hasTrioHit;
+
+                const isSpeakerLoading = activeSpeakerId === item.id && activeSpeakerStatus === 'loading';
+                const isSpeakerPlaying = activeSpeakerId === item.id && activeSpeakerStatus === 'speaking';
+
                 const targetJumpDay =
-                  isTriggered && item.starHits.length > 0 ? item.starHits[0].startDay : item.startDay;
+                  trioOn && item.trioHits.length > 0
+                    ? item.trioHits[0].startDay
+                    : starMoonOn && item.moonAssociations.length > 0
+                    ? Math.min(
+                        daysInMonth,
+                        Math.max(1, new Date(item.moonAssociations[0].startUtcMs + 5.5 * 3600 * 1000).getUTCDate())
+                      )
+                    : isExpanded && item.starHits.length > 0
+                    ? item.starHits[0].startDay
+                    : item.startDay;
+
+                // Lazily compute incoming aspects ONLY when expanded
+                const incomingAspects = isExpanded
+                  ? computeIncomingAspectsOnSign({
+                      targetSignIndex: item.natalSignIndex,
+                      refUtcMs: pickReferenceUtcMsForOverlay(item, year, monthIndex, starMoonOn, trioOn),
+                      placements: natalD1Placements,
+                      natalLagnaIdx,
+                      natalRashiIdx,
+                      excludeTransitGraha: item.graha,
+                      excludeNatalLord: item.lord
+                    })
+                  : [];
 
                 return (
                   <div
@@ -336,18 +398,20 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
                         onSelectOverlay({ ...item, startDay: targetJumpDay });
                       }
                     }}
-                    className={`w-[264px] shrink-0 rounded-2xl p-3.5 text-left transition-all duration-200 cursor-pointer flex flex-col gap-2 ${
-                      isTriggered
+                    className={`w-[288px] shrink-0 rounded-2xl p-3.5 text-left transition-all duration-200 cursor-pointer flex flex-col gap-2 ${
+                      isTrioGlow
+                        ? 'bg-gradient-to-br from-[#5c4514]/95 via-[#2e3866]/95 to-[#163d4a]/95 border border-[#ffe082] ring-2 ring-[#ffe082]/75 shadow-[0_0_32px_rgba(255,213,107,0.45),inset_0_1px_0_rgba(255,255,255,0.45)]'
+                        : isExpanded
                         ? activeStyle.card
                         : `v2-rolling-tile ${meta.cardGlowCls} hover:-translate-y-0.5`
                     }`}
                     title={`Click to jump to ${MONTH_NAMES[monthIndex]} ${targetJumpDay} and highlight ${item.graha}'s Drishti`}
                   >
-                    {/* Header Row: Transiting Graha + Days Pill + Natal Star Trigger Switch */}
+                    {/* Header Row: Transiting Graha + Days Pill + Speaker Button */}
                     <div className="flex items-center justify-between gap-2 leading-none">
                       <span
                         className={`text-sm font-bold flex items-center gap-1.5 ${
-                          isTriggered ? 'text-white' : GRAHA_ACCENT_TEXT[item.graha] || 'text-white'
+                          isExpanded ? 'text-white' : GRAHA_ACCENT_TEXT[item.graha] || 'text-white'
                         }`}
                       >
                         <span className="text-base leading-none">{GRAHA_SYMBOL[item.graha] || '•'}</span>
@@ -357,45 +421,41 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
                         )}
                       </span>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <span
                           className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded border ${meta.badgeCls}`}
                         >
                           {item.days}d
                         </span>
 
-                        {/* Small Trigger Switch for exact natal star hit timestamp */}
                         <button
                           type="button"
-                          role="switch"
-                          aria-checked={isTriggered}
-                          aria-label={`Toggle exact natal star trigger for ${item.graha} over ${item.lord}`}
-                          title={
-                            isTriggered
-                              ? 'Switch off to return to normal view'
-                              : `Switch on to see when ${item.graha} crosses ${item.lord}'s natal star${
-                                  item.natalNakshatra ? ` (${item.natalNakshatra})` : ''
-                                }`
-                          }
-                          onClick={e => toggleCardTrigger(e, item.id)}
-                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
-                            isTriggered
-                              ? `${activeStyle.switchBg} border-white/60 shadow-[0_0_10px_rgba(255,255,255,0.35)]`
-                              : 'bg-white/[0.14] border-white/25 hover:bg-white/[0.22]'
+                          onClick={e => {
+                            e.stopPropagation();
+                            onSpeakOverlay(item, starMoonOn, trioOn);
+                          }}
+                          aria-label={`Speak prediction for ${item.graha} over ${item.lord}`}
+                          title="Speak overlay verdict with current switches and incoming aspects"
+                          className={`w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer transition ${
+                            isSpeakerPlaying
+                              ? 'bg-[#ffd56b] text-slate-950 border-white shadow-[0_0_14px_rgba(255,213,107,0.85)] animate-pulse'
+                              : isSpeakerLoading
+                              ? 'bg-sky-400/30 text-sky-100 border-sky-300/60'
+                              : 'bg-white/[0.12] hover:bg-white/[0.24] text-sky-100 border-white/25'
                           }`}
                         >
-                          <span
-                            className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform duration-200 ${
-                              isTriggered ? 'translate-x-[17px]' : 'translate-x-[2px]'
-                            }`}
-                          />
+                          {isSpeakerLoading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
 
                     {/* Body: Over MD/AD/PD Lord + Natal Star badge */}
                     <div className="flex items-center justify-between gap-2 text-xs leading-snug">
-                      <span className={isTriggered ? 'text-white font-medium' : 'text-white/95'}>
+                      <span className={isExpanded ? 'text-white font-medium' : 'text-white/95'}>
                         Over{' '}
                         <span className={`font-bold ${meta.pillTextCls}`}>
                           {item.role} · {item.lord}
@@ -404,7 +464,7 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
                       {item.natalNakshatra && (
                         <span
                           className={`text-[10px] truncate ${
-                            isTriggered ? 'text-white font-semibold' : 'text-sky-100/70'
+                            isExpanded ? 'text-white font-semibold' : 'text-sky-100/70'
                           }`}
                         >
                           ★ {item.natalNakshatra}
@@ -416,7 +476,7 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
                     {/* Sign & Bhava Span */}
                     <div
                       className={`flex items-center justify-between gap-2 pt-1.5 border-t text-[10.5px] tabular-nums ${
-                        isTriggered
+                        isExpanded
                           ? 'border-white/25 text-white/95'
                           : 'border-white/[0.10] text-sky-100/75'
                       }`}
@@ -431,59 +491,250 @@ const OverlayMovingStrip: React.FC<OverlayMovingStripProps> = ({
 
                     <div
                       className={`text-[10.5px] truncate ${
-                        isTriggered ? 'text-white/85' : 'text-sky-100/65'
+                        isExpanded ? 'text-white/85' : 'text-sky-100/65'
                       }`}
                     >
                       {item.natalSignName} · {item.houseFromLagnaName}
                     </div>
 
-                    {/* Revealed Exact Natal Star Hit Timestamps when Switch is ON */}
-                    {isTriggered && (
-                      <div className={`mt-0.5 rounded-xl border px-2.5 py-2 space-y-1.5 text-[10px] ${activeStyle.box}`}>
-                        <div className="flex items-center justify-between gap-1 font-bold tracking-wide uppercase text-[9.5px]">
-                          <span className={activeStyle.accent}>
-                            ★ Exact Natal Star Trigger
-                          </span>
-                          <span className="text-[9px] font-mono opacity-80">IST</span>
-                        </div>
+                    {/* Two Clean Toggle Switches: Star + Moon | Trio */}
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.12]">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={starMoonOn}
+                          aria-label={`Toggle Star + Moon check for ${item.graha} over ${item.lord}`}
+                          onClick={e => toggleStarMoon(e, item.id)}
+                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                            starMoonOn
+                              ? `${activeStyle.switchBg} border-white/60 shadow-[0_0_8px_rgba(255,255,255,0.3)]`
+                              : 'bg-white/[0.14] border-white/25 hover:bg-white/[0.22]'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform duration-200 ${
+                              starMoonOn ? 'translate-x-[13px]' : 'translate-x-[1px]'
+                            }`}
+                          />
+                        </button>
+                        <span className={`text-[10px] font-semibold ${starMoonOn ? 'text-white' : 'text-sky-100/75'}`}>
+                          Star + Moon
+                        </span>
+                      </div>
 
-                        {!item.natalNakshatra ? (
-                          <p className="text-[10px] opacity-85 leading-snug">
-                            Natal nakshatra data unavailable for {item.lord}.
-                          </p>
-                        ) : item.starHits.length === 0 ? (
-                          <p className="text-[10px] opacity-90 leading-snug">
-                            {item.graha} passes through {item.natalSignName} this month, without crossing natal{' '}
-                            <strong>{item.natalNakshatra}</strong>.
-                          </p>
-                        ) : (
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-[10px] font-semibold ${trioOn ? 'text-[#ffe082]' : 'text-sky-100/75'}`}>
+                          Trio
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={trioOn}
+                          aria-label={`Toggle same-star Trio combo check for ${item.graha}, Moon, and ${item.lord}`}
+                          onClick={e => toggleTrio(e, item.id)}
+                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                            trioOn
+                              ? 'bg-[#ffd56b] border-white/70 shadow-[0_0_10px_rgba(255,213,107,0.6)]'
+                              : 'bg-white/[0.14] border-white/25 hover:bg-white/[0.22]'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform duration-200 ${
+                              trioOn ? 'translate-x-[13px]' : 'translate-x-[1px]'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Expanded Details Panel (Star+Moon and/or Trio + Incoming Aspects) */}
+                    {isExpanded && (
+                      <div className={`mt-0.5 rounded-xl border px-2.5 py-2 space-y-2 text-[10px] ${activeStyle.box}`}>
+                        {/* Switch 1: Star + Moon (Nakshatra-level, no Pada gate) */}
+                        {starMoonOn && (
                           <div className="space-y-1.5">
-                            {item.starHits.map((hit, idx) => (
-                              <div key={`star-${idx}`} className="font-mono text-[10px] leading-snug tabular-nums">
-                                <span className="font-sans font-semibold text-white">
-                                  On {item.natalNakshatra}
-                                  {item.natalNakshatraLord ? ` (${item.natalNakshatraLord})` : ''}:
-                                </span>
-                                <div className="text-white/95 mt-0.5">
-                                  {hit.isFullMonth
-                                    ? `All ${MONTH_NAMES[monthIndex].slice(0, 3)}`
-                                    : `${hit.compactRange}${hit.clippedStart ? ' (from prev mo)' : ''}${hit.clippedEnd ? ' (into next mo)' : ''}`}
-                                </div>
-                              </div>
-                            ))}
+                            <div className="flex items-center justify-between gap-1 font-bold tracking-wide uppercase text-[9.5px]">
+                              <span className={activeStyle.accent}>
+                                ★ Star + Moon (Nakshatra)
+                              </span>
+                              <span className="text-[9px] font-mono opacity-80">IST</span>
+                            </div>
 
-                            {item.padaHits.length > 0 && item.natalPada && (
-                              <div className="pt-1 border-t border-white/15 font-mono text-[9.5px] leading-snug tabular-nums">
-                                <span className="font-sans font-bold text-white">
-                                  Exact P{item.natalPada}:{' '}
+                            {!item.natalNakshatra ? (
+                              <p className="text-[10px] opacity-85 leading-snug">
+                                Natal nakshatra data unavailable for {item.lord}.
+                              </p>
+                            ) : item.starHits.length === 0 ? (
+                              <p className="text-[10px] opacity-90 leading-snug">
+                                Normal trigger — Moon and {item.graha} sit separately ({item.graha} does not cross natal{' '}
+                                <strong>{item.natalNakshatra}</strong> this month).
+                              </p>
+                            ) : (
+                              <>
+                                {item.starHits.map((hit, idx) => (
+                                  <div key={`star-${idx}`} className="font-mono text-[10px] leading-snug tabular-nums">
+                                    <span className="font-sans font-semibold text-white">
+                                      On {item.natalNakshatra}
+                                      {item.natalNakshatraLord ? ` (${item.natalNakshatraLord})` : ''}:
+                                    </span>
+                                    <div className="text-white/95 mt-0.5">
+                                      {hit.isFullMonth
+                                        ? `All ${MONTH_NAMES[monthIndex].slice(0, 3)}`
+                                        : `${hit.compactRange}${hit.clippedStart ? ' (from prev mo)' : ''}${hit.clippedEnd ? ' (into next mo)' : ''}`}
+                                    </div>
+                                  </div>
+                                ))}
+
+                                {item.moonAssociations.length === 0 ? (
+                                  <div className="rounded-lg px-2 py-1.5 bg-white/[0.06] border border-white/15 text-[9.5px] text-sky-100/85 leading-snug">
+                                    Normal trigger — Moon and {item.graha} sit separately (no Moon sit / 7th aspect in this crossing).
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1">
+                                    {item.moonAssociations.map((m, mIdx) => (
+                                      <div
+                                        key={`moon-assoc-${mIdx}`}
+                                        className="rounded-lg px-2 py-1.5 border bg-sky-300/15 border-sky-200/45 text-white text-[9.5px] leading-snug"
+                                      >
+                                        <div className="flex items-center justify-between gap-1 font-semibold">
+                                          <span className="inline-flex items-center gap-1">
+                                            <span
+                                              className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-full text-[9px] leading-none ${
+                                                m.phase === 'Waxing'
+                                                  ? 'bg-white text-slate-950'
+                                                  : 'bg-[#0b1224] text-sky-100 border border-sky-200/40'
+                                              }`}
+                                              title={`${m.phase} Moon`}
+                                            >
+                                              {m.phase === 'Waxing' ? '☽' : '☾'}
+                                            </span>
+                                            <span>{m.label}</span>
+                                          </span>
+                                          <span className="text-[9px] font-mono text-sky-200/85">
+                                            {m.moonSignName}
+                                          </span>
+                                        </div>
+                                        <div className="font-mono text-[9.5px] text-white/95 tabular-nums mt-0.5">
+                                          {m.compactRange}
+                                        </div>
+                                        <div className="truncate mt-0.5 text-[9px] text-sky-100/85">
+                                          {m.nakshatras.join(' → ')}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Switch 2: Trio (Same-Star Triple Lock) */}
+                        {trioOn && (
+                          <div className={starMoonOn ? 'pt-1.5 border-t border-white/15 space-y-1.5' : 'space-y-1.5'}>
+                            <div className="flex items-center justify-between gap-1 font-bold tracking-wide uppercase text-[9.5px]">
+                              <span className="text-[#ffe082]">
+                                ✦ Trio · Same Star Lock
+                              </span>
+                              {hasTrioHit ? (
+                                <span className="px-1.5 py-0.5 rounded bg-[#ffd56b] text-slate-950 text-[8.5px] font-extrabold">
+                                  TRIO
                                 </span>
-                                <span className="text-white/90">
-                                  {item.padaHits.map(ph => ph.compactRange).join(' · ')}
-                                </span>
+                              ) : (
+                                <span className="text-[9px] font-normal normal-case text-sky-100/70">No hit</span>
+                              )}
+                            </div>
+
+                            {hasTrioHit ? (
+                              <div className="space-y-1">
+                                {item.trioHits.map((tw, tIdx) => (
+                                  <div
+                                    key={`trio-${tIdx}`}
+                                    className="rounded-lg px-2.5 py-2 border border-[#ffe082]/75 bg-gradient-to-r from-[#ffd56b]/25 via-[#8ad4ff]/15 to-[#ffd56b]/25 text-white shadow-[0_0_14px_rgba(255,213,107,0.28)]"
+                                  >
+                                    <div className="flex items-center justify-between gap-1 text-[9.5px] font-bold">
+                                      <span className="inline-flex items-center gap-1">
+                                        <span
+                                          className={`inline-flex items-center justify-center w-3.5 h-3.5 rounded-full text-[9px] leading-none ${
+                                            tw.phase === 'Waxing'
+                                              ? 'bg-white text-slate-950'
+                                              : 'bg-[#0b1224] text-sky-100 border border-sky-200/40'
+                                          }`}
+                                          title={`${tw.phase} Moon`}
+                                        >
+                                          {tw.phase === 'Waxing' ? '☽' : '☾'}
+                                        </span>
+                                        <span>
+                                          {item.graha} + Moon + {item.lord}
+                                        </span>
+                                      </span>
+                                    </div>
+                                    <div className="text-[9.5px] text-[#ffe082] font-semibold mt-0.5">
+                                      All in ★ {tw.nakshatraName}
+                                    </div>
+                                    <div className="font-mono text-[9.5px] text-white tabular-nums mt-0.5">
+                                      {tw.compactRange} IST
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="rounded-lg px-2 py-1.5 bg-white/[0.06] border border-white/15 text-[9.5px] text-sky-100/85 leading-snug">
+                                No Trio — Moon is in a different Nakshatra during {item.graha}&apos;s crossing.
                               </div>
                             )}
                           </div>
                         )}
+
+                        {/* Keep glittering Exact P# highlight when available */}
+                        {item.padaHits.length > 0 && item.natalPada && (
+                          <div className="v2-exact-pada-glitter rounded-lg px-2.5 py-2 leading-snug">
+                            <div className="relative z-10 flex items-center gap-1.5 mb-0.5">
+                              <Sparkles className="w-3.5 h-3.5 text-[#fff0a6] shrink-0 drop-shadow-[0_0_6px_rgba(255,240,166,0.9)]" />
+                              <span className="text-[10px] font-sans font-extrabold uppercase tracking-wider text-[#fff4c2] drop-shadow-[0_0_8px_rgba(255,224,130,0.75)]">
+                                Exact P{item.natalPada}
+                              </span>
+                            </div>
+                            <div className="relative z-10 font-mono text-[10.5px] font-bold text-white tabular-nums drop-shadow-[0_0_8px_rgba(255,255,255,0.5)]">
+                              {item.padaHits.map(ph => ph.compactRange).join(' · ')}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Incoming Aspects / Drishti on Combo House */}
+                        <div className="pt-1.5 border-t border-white/15 space-y-1">
+                          <div className="text-[9px] font-bold uppercase tracking-wide text-sky-100/85">
+                            Aspects on {item.natalSignName}
+                          </div>
+                          {incomingAspects.length === 0 ? (
+                            <div className="text-[9px] text-sky-100/65">
+                              No incoming aspects on this sign.
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {incomingAspects.slice(0, 8).map((asp, aIdx) => (
+                                <span
+                                  key={`asp-${aIdx}`}
+                                  className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
+                                    asp.isKeySlow
+                                      ? asp.layer === 'T'
+                                        ? 'bg-[#ffd56b]/22 border-[#ffd56b]/55 text-[#fff2c2] font-bold'
+                                        : 'bg-purple-400/20 border-purple-300/45 text-purple-100 font-semibold'
+                                      : 'bg-white/[0.08] border-white/15 text-sky-100/85'
+                                  }`}
+                                >
+                                  {asp.label}
+                                </span>
+                              ))}
+                              {incomingAspects.length > 8 && (
+                                <span className="text-[9px] font-mono text-sky-100/65 px-1 py-0.5">
+                                  +{incomingAspects.length - 8}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -520,6 +771,42 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
   );
   const [showShiftsPanel, setShowShiftsPanel] = useState<boolean>(false);
 
+  // Speaker readout bubble + Web Speech audio state
+  const [speakerBubble, setSpeakerBubble] = useState<OverlaySpeakerBubbleState | null>(null);
+  const [activeSpeakerId, setActiveSpeakerId] = useState<string | null>(null);
+  const speakerAbortRef = useRef<AbortController | null>(null);
+  const speakerFadeTimerRef = useRef<number | null>(null);
+  const speakerClearTimerRef = useRef<number | null>(null);
+  const speakerFallbackTimerRef = useRef<number | null>(null);
+
+  const clearSpeakerTimers = () => {
+    if (speakerFadeTimerRef.current !== null) {
+      window.clearTimeout(speakerFadeTimerRef.current);
+      speakerFadeTimerRef.current = null;
+    }
+    if (speakerClearTimerRef.current !== null) {
+      window.clearTimeout(speakerClearTimerRef.current);
+      speakerClearTimerRef.current = null;
+    }
+    if (speakerFallbackTimerRef.current !== null) {
+      window.clearTimeout(speakerFallbackTimerRef.current);
+      speakerFallbackTimerRef.current = null;
+    }
+  };
+
+  const stopSpeakerAndClose = () => {
+    clearSpeakerTimers();
+    if (speakerAbortRef.current) {
+      speakerAbortRef.current.abort();
+      speakerAbortRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setActiveSpeakerId(null);
+    setSpeakerBubble(null);
+  };
+
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
@@ -527,7 +814,14 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      clearSpeakerTimers();
+      if (speakerAbortRef.current) speakerAbortRef.current.abort();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, []);
 
   const activeRecord = useMemo(() => {
@@ -794,6 +1088,143 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
       layer: 'transit',
       aspectTargets
     });
+  };
+
+  const scheduleBubbleAutoFade = (delayMs: number) => {
+    clearSpeakerTimers();
+    speakerFadeTimerRef.current = window.setTimeout(() => {
+      setSpeakerBubble(prev => (prev ? { ...prev, fadingOut: true } : null));
+      speakerClearTimerRef.current = window.setTimeout(() => {
+        setSpeakerBubble(null);
+        setActiveSpeakerId(null);
+      }, 550);
+    }, delayMs);
+  };
+
+  const handleSpeakOverlay = async (
+    item: MonthlyOverlayCardItem,
+    starMoonOn: boolean,
+    trioOn: boolean
+  ) => {
+    // Toggle off if tapping the same card while speaking
+    if (activeSpeakerId === item.id && speakerBubble && (speakerBubble.status === 'speaking' || speakerBubble.status === 'loading')) {
+      stopSpeakerAndClose();
+      return;
+    }
+
+    stopSpeakerAndClose();
+    const provider = getOverlayPredictionProvider();
+    const controller = new AbortController();
+    speakerAbortRef.current = controller;
+
+    const refUtcMs = pickReferenceUtcMsForOverlay(item, selectedYear, selectedMonth, starMoonOn, trioOn);
+    const incomingAspects = computeIncomingAspectsOnSign({
+      targetSignIndex: item.natalSignIndex,
+      refUtcMs,
+      placements: natalD1Placements,
+      natalLagnaIdx,
+      natalRashiIdx,
+      excludeTransitGraha: item.graha,
+      excludeNatalLord: item.lord
+    });
+    const aspectSummary =
+      incomingAspects.length > 0
+        ? incomingAspects.slice(0, 6).map(a => a.label).join(', ')
+        : 'None on this sign';
+
+    const title = `${item.graha} over ${item.role} · ${item.lord}`;
+    const initialMode = trioOn
+      ? item.trioHits.length > 0
+        ? 'Trio Same-Star Combo'
+        : 'No Trio · Star Check'
+      : starMoonOn
+      ? item.moonAssociations.length > 0
+        ? 'Star + Moon Link'
+        : item.starHits.length > 0
+        ? 'Star Trigger · No Moon'
+        : 'Sign Only · No Star Hit'
+      : 'Sign Overlay';
+
+    setActiveSpeakerId(item.id);
+    setSpeakerBubble({
+      status: 'loading',
+      title,
+      modeLabel: initialMode,
+      provider,
+      text: '',
+      aspectSummary
+    });
+
+    const result = await runOverlaySpeakerVerdict({
+      item,
+      monthName: MONTH_NAMES[selectedMonth],
+      year: selectedYear,
+      starMoonOn,
+      trioOn,
+      incomingAspects,
+      providerId: provider,
+      abortSignal: controller.signal
+    });
+
+    if (controller.signal.aborted) return;
+
+    if (!result.success) {
+      setSpeakerBubble({
+        status: 'error',
+        title,
+        modeLabel: result.modeLabel,
+        provider: result.providerUsed,
+        text: result.error || 'Could not generate overlay readout.',
+        aspectSummary
+      });
+      scheduleBubbleAutoFade(4200);
+      return;
+    }
+
+    const words = result.text.split(/\s+/).filter(Boolean).length;
+    const canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+    setSpeakerBubble({
+      status: canSpeak ? 'speaking' : 'done',
+      title,
+      modeLabel: result.modeLabel,
+      provider: result.providerUsed,
+      text: result.text,
+      aspectSummary
+    });
+
+    if (canSpeak) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(result.text);
+        utter.lang = 'en-US';
+        utter.rate = 1.0;
+        utter.pitch = 1.0;
+        utter.onend = () => {
+          if (controller.signal.aborted) return;
+          setSpeakerBubble(prev => (prev ? { ...prev, status: 'done' } : null));
+          scheduleBubbleAutoFade(2200);
+        };
+        utter.onerror = () => {
+          if (controller.signal.aborted) return;
+          setSpeakerBubble(prev => (prev ? { ...prev, status: 'done' } : null));
+          scheduleBubbleAutoFade(2200);
+        };
+        window.speechSynthesis.speak(utter);
+
+        // Fallback auto-fade in case browser audio is blocked or muted
+        speakerFallbackTimerRef.current = window.setTimeout(() => {
+          if (controller.signal.aborted) return;
+          setSpeakerBubble(prev => (prev ? { ...prev, status: 'done' } : null));
+          scheduleBubbleAutoFade(2200);
+        }, Math.max(9500, words * 520));
+      } catch {
+        setSpeakerBubble(prev => (prev ? { ...prev, status: 'done' } : null));
+        scheduleBubbleAutoFade(Math.max(7000, words * 380));
+      }
+    } else {
+      scheduleBubbleAutoFade(Math.max(7000, words * 380));
+    }
   };
 
   const getAspectInfo = (signIndex: number) => {
@@ -1333,27 +1764,48 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
         <div className="space-y-3 pt-1">
           <OverlayMovingStrip
             role="MD"
+            year={selectedYear}
             monthIndex={selectedMonth}
             daysInMonth={daysInMonth}
             spans={overlayBundle.mdSpans}
             items={overlayBundle.mdOverlays}
+            natalD1Placements={natalD1Placements}
+            natalLagnaIdx={natalLagnaIdx}
+            natalRashiIdx={natalRashiIdx}
+            activeSpeakerId={activeSpeakerId}
+            activeSpeakerStatus={speakerBubble?.status || null}
             onSelectOverlay={handleSelectOverlayCard}
+            onSpeakOverlay={handleSpeakOverlay}
           />
           <OverlayMovingStrip
             role="AD"
+            year={selectedYear}
             monthIndex={selectedMonth}
             daysInMonth={daysInMonth}
             spans={overlayBundle.adSpans}
             items={overlayBundle.adOverlays}
+            natalD1Placements={natalD1Placements}
+            natalLagnaIdx={natalLagnaIdx}
+            natalRashiIdx={natalRashiIdx}
+            activeSpeakerId={activeSpeakerId}
+            activeSpeakerStatus={speakerBubble?.status || null}
             onSelectOverlay={handleSelectOverlayCard}
+            onSpeakOverlay={handleSpeakOverlay}
           />
           <OverlayMovingStrip
             role="PD"
+            year={selectedYear}
             monthIndex={selectedMonth}
             daysInMonth={daysInMonth}
             spans={overlayBundle.pdSpans}
             items={overlayBundle.pdOverlays}
+            natalD1Placements={natalD1Placements}
+            natalLagnaIdx={natalLagnaIdx}
+            natalRashiIdx={natalRashiIdx}
+            activeSpeakerId={activeSpeakerId}
+            activeSpeakerStatus={speakerBubble?.status || null}
             onSelectOverlay={handleSelectOverlayCard}
+            onSpeakOverlay={handleSpeakOverlay}
           />
         </div>
       </div>
@@ -1460,6 +1912,12 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
         isOpen={showMoonPanel}
         onToggleOpen={setShowMoonPanel}
         onSelectDay={setSelectedDay}
+      />
+
+      {/* AUTO-FADING FLOATING SPEAKER VERDICT BUBBLE */}
+      <V2OverlaySpeakerBubble
+        state={speakerBubble}
+        onStopAndClose={stopSpeakerAndClose}
       />
     </div>
   );

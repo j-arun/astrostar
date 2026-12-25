@@ -1,11 +1,15 @@
 import { getVimshottariDashaForDate } from '../data/dashaCalculator';
 import {
   findGrahaNatalStarHitsInMonth,
+  findMoonAssociationsInWindow,
+  findSameStarTrioWindows,
   getGrahaTransitPosition,
   getNakshatraLordByName,
   RASHI_LIST_META,
   toCanonicalNakshatraName,
-  type GrahaStarHitWindow
+  type GrahaStarHitWindow,
+  type MoonAssociationWindow,
+  type SameStarTrioWindow
 } from '../data/transitEphemeris';
 import {
   cleanNatalPlanetName,
@@ -56,6 +60,8 @@ export interface MonthlyOverlayCardItem {
   natalNakshatraLord?: string;
   starHits: GrahaStarHitWindow[];
   padaHits: GrahaStarHitWindow[];
+  moonAssociations: MoonAssociationWindow[];
+  trioHits: SameStarTrioWindow[];
 }
 
 export interface MonthlyOverlayBundle {
@@ -209,7 +215,9 @@ export function computeMonthlyOverlaysBundle(params: {
       natalPada: natalStar?.pada,
       natalNakshatraLord: natalStar?.starLord,
       starHits: [],
-      padaHits: []
+      padaHits: [],
+      moonAssociations: [],
+      trioHits: []
     });
   };
 
@@ -258,6 +266,28 @@ export function computeMonthlyOverlaysBundle(params: {
       }
       item.starHits = cached.nakshatraHits;
       item.padaHits = cached.padaHits;
+
+      // Compute Moon conjunction / 7th-aspect associations & same-star Trio windows overlapping the star crossing window(s)
+      const moonAssoc: MoonAssociationWindow[] = [];
+      const trioWins: SameStarTrioWindow[] = [];
+      for (const hit of cached.nakshatraHits) {
+        const segs = findMoonAssociationsInWindow(
+          hit.startUtcMs,
+          hit.endUtcMs,
+          item.natalSignIndex,
+          cached.padaHits
+        );
+        for (const s of segs) moonAssoc.push(s);
+
+        const trios = findSameStarTrioWindows(
+          hit.startUtcMs,
+          hit.endUtcMs,
+          item.natalNakshatra
+        );
+        for (const tw of trios) trioWins.push(tw);
+      }
+      item.moonAssociations = moonAssoc;
+      item.trioHits = trioWins;
     }
   };
 

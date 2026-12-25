@@ -13,7 +13,8 @@ import {
   Clock,
   ArrowRight,
   Database,
-  CheckCircle2
+  CheckCircle2,
+  Volume2
 } from 'lucide-react';
 import {
   AstroPromptVersion,
@@ -33,6 +34,11 @@ import storedPersonsData from '../data/stored_persons.json';
 import { ingestedPersonsRegistry } from '../data/apiService';
 // === [ADDON: NATAL_V1_END] ===
 import { ProfileAuthenticatorSettings } from './ProfileAuthenticatorSettings';
+import {
+  getOverlayPredictionProvider,
+  setOverlayPredictionProvider,
+  type OverlayPredictionProvider
+} from '../v2/overlaySpeakerService';
 
 interface SettingsStudioProps {
   activePersonId?: string;
@@ -45,6 +51,20 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
   const [inspectVersion, setInspectVersion] = useState<AstroPromptVersion>(() => getActivePromptVersion());
   const [copied, setCopied] = useState<boolean>(false);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
+  const [overlayProvider, setOverlayProvider] = useState<OverlayPredictionProvider>(() =>
+    getOverlayPredictionProvider()
+  );
+
+  const handleSelectOverlayProvider = (provider: OverlayPredictionProvider) => {
+    setOverlayProvider(provider);
+    setOverlayPredictionProvider(provider);
+    setSaveBanner(
+      `V2 Overlay Prediction (Speaker) switched to ${provider === 'gemini_pro' ? 'Gemini (Default)' : 'Fable'}.`
+    );
+    setTimeout(() => {
+      setSaveBanner(null);
+    }, 4000);
+  };
 
   // Ollama Timeout settings from localStorage
   const [ollamaTimeoutEnabled, setOllamaTimeoutEnabled] = useState<boolean>(() => {
@@ -280,6 +300,51 @@ export default function SettingsStudio({ activePersonId = '001ME', onNavigateToR
 
       {/* PROFILE SECURITY: MICROSOFT AUTHENTICATOR & RECOVERY PASSPHRASE */}
       <ProfileAuthenticatorSettings activePersonId={activePersonId} />
+
+      {/* V2 OVERLAY PREDICTION ENGINE (SPEAKER) */}
+      <div className="glass-panel rounded-2xl overflow-hidden">
+        <div className="glass-header-slab p-5 sm:p-6 flex items-start justify-between flex-wrap gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Volume2 className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+              <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                Overlay Prediction Engine (V2 Speaker)
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 max-w-3xl">
+              Choose which AI engine delivers the spoken readout and bubble verdict when you tap the speaker icon on a V2 MD/AD/PD overlay card. Defaults to Gemini.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSelectOverlayProvider('gemini_pro')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                overlayProvider === 'gemini_pro'
+                  ? 'bg-sky-500 text-white border-sky-400 shadow-sm ring-1 ring-sky-300/60'
+                  : 'glass-control text-slate-700 dark:text-slate-200 border-transparent hover:border-sky-400/50'
+              }`}
+            >
+              {overlayProvider === 'gemini_pro' && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+              <span>Gemini (Default)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectOverlayProvider('claude_fable')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                overlayProvider === 'claude_fable'
+                  ? 'bg-purple-500 text-white border-purple-400 shadow-sm ring-1 ring-purple-300/60'
+                  : 'glass-control text-slate-700 dark:text-slate-200 border-transparent hover:border-purple-400/50'
+              }`}
+            >
+              {overlayProvider === 'claude_fable' && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+              <span>Fable</span>
+            </button>
+          </div>
+        </div>
+      </div>
 
       {/* SECTION 1: PROMPT VERSION SELECTOR */}
       <div className="glass-panel rounded-2xl overflow-hidden">

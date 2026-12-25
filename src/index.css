@@ -383,6 +383,62 @@ html.theme-sapphire .bubble-3d-surface {
   mask-image: linear-gradient(to bottom, transparent 0%, black 3%, black 97%, transparent 100%);
 }
 
+/* V2 Glittering Highlight for Exact Natal Pada Timestamp */
+@keyframes v2-glitter-sweep {
+  0% {
+    background-position: -180% 0;
+  }
+  100% {
+    background-position: 220% 0;
+  }
+}
+
+@keyframes v2-glitter-glow {
+  0%, 100% {
+    box-shadow:
+      0 0 10px rgba(255, 224, 130, 0.35),
+      0 0 22px rgba(186, 230, 253, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 16px rgba(255, 235, 160, 0.65),
+      0 0 32px rgba(255, 255, 255, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  }
+}
+
+.v2-exact-pada-glitter {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 213, 107, 0.24) 0%,
+    rgba(255, 255, 255, 0.20) 35%,
+    rgba(138, 212, 255, 0.24) 65%,
+    rgba(255, 213, 107, 0.26) 100%
+  );
+  border: 1px solid rgba(255, 235, 168, 0.82);
+  animation: v2-glitter-glow 2.6s ease-in-out infinite;
+}
+
+.v2-exact-pada-glitter::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.42) 45%,
+    rgba(255, 240, 178, 0.55) 50%,
+    rgba(255, 255, 255, 0.30) 55%,
+    transparent 80%
+  );
+  background-size: 200% 100%;
+  animation: v2-glitter-sweep 2.8s linear infinite;
+}
+
 /* V2 Atmospheric Twilight Blue Glass Theme (inspired by attached weather glass UI) */
 .v2-twilight-canvas {
   background:
@@ -465,7 +521,9 @@ html.theme-sapphire .bubble-3d-surface {
   .graha-beacon-pulse,
   .bubble-3d-surface,
   .v2-marquee-track,
-  .v2-vertical-marquee-track {
+  .v2-vertical-marquee-track,
+  .v2-exact-pada-glitter,
+  .v2-exact-pada-glitter::after {
     animation: none !important;
     transition: none !important;
   }

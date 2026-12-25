@@ -1777,3 +1777,190 @@ export function findGrahaNatalStarHitsInMonth(
 
   return { nakshatraHits, padaHits };
 }
+
+export interface MoonAssociationWindow {
+  type: 'conjunction' | 'aspect_7th';
+  label: string;
+  moonSignIndex: number;
+  moonSignName: string;
+  phase: 'Waxing' | 'Waning';
+  nakshatras: string[];
+  startUtcMs: number;
+  endUtcMs: number;
+  compactRange: string;
+  overlapsExactPada: boolean;
+}
+
+function getMoonSignAndNakAtMs(utcMs: number): { signIdx: number; nakIdx: number } {
+  const jd = dateToJD(new Date(utcMs));
+  const ayanamsha = calculateLahiriAyanamsha(jd);
+  const sidereal = normalize360(getPlanetTropicalLongitude('Moon', jd) - ayanamsha);
+  const signIdx = Math.floor(sidereal / 30.0) + 1;
+  const nakIdx = Math.floor(sidereal / (40.0 / 3.0)) % 27;
+  return { signIdx, nakIdx };
+}
+
+/**
+ * Checks a specific transit window [windowStartUtcMs, windowEndUtcMs] for transiting Moon
+ * sitting in (conjunction) or casting its full 7th aspect onto `targetSignIndex`.
+ */
+export function findMoonAssociationsInWindow(
+  windowStartUtcMs: number,
+  windowEndUtcMs: number,
+  targetSignIndex: number,
+  exactPadaWindows: Array<{ startUtcMs: number; endUtcMs: number }> = []
+): MoonAssociationWindow[] {
+  if (!windowEndUtcMs || windowEndUtcMs <= windowStartUtcMs) return [];
+
+  const oppositeSignIdx = ((targetSignIndex + 5) % 12) + 1;
+  const STEP_MS = 3600 * 1000; // 1 hour
+  const results: MoonAssociationWindow[] = [];
+
+  const classify = (utcMs: number): 'conjunction' | 'aspect_7th' | null => {
+    const { signIdx } = getMoonSignAndNakAtMs(utcMs);
+    if (signIdx === targetSignIndex) return 'conjunction';
+    if (signIdx === oppositeSignIdx) return 'aspect_7th';
+    return null;
+  };
+
+  let curType = classify(windowStartUtcMs);
+  let activeStart = curType ? windowStartUtcMs : 0;
+  let prevMs = windowStartUtcMs;
+
+  const pushSegment = (type: 'conjunction' | 'aspect_7th', startMs: number, endMs: number) => {
+    const safeEnd = Math.max(startMs, endMs);
+    const midMs = (startMs + safeEnd) / 2;
+    const moonSignIndex = type === 'conjunction' ? targetSignIndex : oppositeSignIdx;
+    const moonSignName = (RASHI_LIST_META[moonSignIndex - 1]?.eng || `Sign ${moonSignIndex}`).split(' ')[0];
+    const phase = getMoonPhaseForDate(new Date(midMs)).phase;
+
+    // Collect distinct Nakshatras the Moon touches inside [startMs, safeEnd]
+    const nakSet: string[] = [];
+    const nakStep = Math.max(60 * 60 * 1000, (safeEnd - startMs) / 24);
+    for (let t = startMs; t <= safeEnd; t += nakStep) {
+      const name = NAKSHATRAS[getMoonSignAndNakAtMs(t).nakIdx];
+      if (name && !nakSet.includes(name)) nakSet.push(name);
+    }
+    const endName = NAKSHATRAS[getMoonSignAndNakAtMs(safeEnd).nakIdx];
+    if (endName && !nakSet.includes(endName)) nakSet.push(endName);
+
+    const fromIst = formatUtcMsToIst(startMs);
+    const toIst = formatUtcMsToIst(safeEnd);
+    const compactRange =
+      fromIst.dateLabel === toIst.dateLabel
+        ? `${fromIst.dateLabel}, ${fromIst.timeLabel} – ${toIst.timeLabel}`
+        : `${fromIst.fullLabel} → ${toIst.fullLabel}`;
+
+    const overlapsExactPada = exactPadaWindows.some(
+      pw => startMs < pw.endUtcMs && safeEnd > pw.startUtcMs
+    );
+
+    results.push({
+      type,
+      label: type === 'conjunction' ? 'Moon Sit / Conj' : 'Moon 7th Aspect',
+      moonSignIndex,
+      moonSignName,
+      phase,
+      nakshatras: nakSet,
+      startUtcMs: startMs,
+      endUtcMs: safeEnd,
+      compactRange,
+      overlapsExactPada
+    });
+  };
+
+  for (let ms = windowStartUtcMs + STEP_MS; ms <= windowEndUtcMs; ms += STEP_MS) {
+    const nextType = classify(ms);
+    if (nextType !== curType) {
+      if (curType !== null) {
+        const endMs = binaryRefineCrossing(ms, prevMs, t => classify(t) === curType);
+        pushSegment(curType, activeStart, Math.min(windowEndUtcMs, endMs));
+      }
+      if (nextType !== null) {
+        const startMs = binaryRefineCrossing(prevMs, ms, t => classify(t) === nextType);
+        activeStart = Math.max(windowStartUtcMs, startMs);
+      }
+      curType = nextType;
+    }
+    prevMs = ms;
+  }
+
+  if (curType !== null) {
+    pushSegment(curType, activeStart, windowEndUtcMs);
+  }
+
+  return results;
+}
+
+export interface SameStarTrioWindow {
+  nakshatraName: string;
+  phase: 'Waxing' | 'Waning';
+  startUtcMs: number;
+  endUtcMs: number;
+  startDay: number;
+  compactRange: string;
+}
+
+/**
+ * Inside a transiting graha's natal Nakshatra crossing window [windowStartUtcMs, windowEndUtcMs],
+ * finds exact IST sub-windows where transiting Moon ALSO sits in that exact same Nakshatra —
+ * forming a triple combo: Transit Graha + Transit Moon + Natal Lord in the same star.
+ */
+export function findSameStarTrioWindows(
+  windowStartUtcMs: number,
+  windowEndUtcMs: number,
+  targetNakshatraName?: string
+): SameStarTrioWindow[] {
+  if (!targetNakshatraName || !windowEndUtcMs || windowEndUtcMs <= windowStartUtcMs) return [];
+  const canonical = toCanonicalNakshatraName(targetNakshatraName);
+  const targetNakIdx = NAKSHATRAS.findIndex(
+    n => n.toLowerCase() === canonical.toLowerCase() || toCanonicalNakshatraName(n).toLowerCase() === canonical.toLowerCase()
+  );
+  if (targetNakIdx === -1) return [];
+
+  const STEP_MS = 3600 * 1000; // 1 hour
+  const matches = (t: number) => getMoonSignAndNakAtMs(t).nakIdx === targetNakIdx;
+  const results: SameStarTrioWindow[] = [];
+
+  let inMatch = matches(windowStartUtcMs);
+  let activeStart = inMatch ? windowStartUtcMs : 0;
+  let prevMs = windowStartUtcMs;
+
+  const pushWindow = (startMs: number, endMs: number) => {
+    const safeEnd = Math.max(startMs, endMs);
+    const midMs = (startMs + safeEnd) / 2;
+    const phase = getMoonPhaseForDate(new Date(midMs)).phase;
+    const fromIst = formatUtcMsToIst(startMs);
+    const toIst = formatUtcMsToIst(safeEnd);
+    results.push({
+      nakshatraName: NAKSHATRAS[targetNakIdx],
+      phase,
+      startUtcMs: startMs,
+      endUtcMs: safeEnd,
+      startDay: fromIst.istDay,
+      compactRange:
+        fromIst.dateLabel === toIst.dateLabel
+          ? `${fromIst.dateLabel}, ${fromIst.timeLabel} – ${toIst.timeLabel}`
+          : `${fromIst.fullLabel} → ${toIst.fullLabel}`
+    });
+  };
+
+  for (let ms = windowStartUtcMs + STEP_MS; ms <= windowEndUtcMs; ms += STEP_MS) {
+    const cur = matches(ms);
+    if (!inMatch && cur) {
+      activeStart = Math.max(windowStartUtcMs, binaryRefineCrossing(prevMs, ms, matches));
+      inMatch = true;
+    } else if (inMatch && !cur) {
+      const endMs = Math.min(windowEndUtcMs, binaryRefineCrossing(ms, prevMs, matches));
+      pushWindow(activeStart, endMs);
+      inMatch = false;
+    }
+    prevMs = ms;
+  }
+
+  if (inMatch) {
+    pushWindow(activeStart, windowEndUtcMs);
+  }
+
+  return results;
+}

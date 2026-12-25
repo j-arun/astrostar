@@ -78,8 +78,15 @@ import {
   GatePerspective,
   ManufacturedEventItem,
   ActiveTransitGrahaDetail,
-  NakshatraGateInfo
+  NakshatraGateInfo,
+  EventClarificationTurn,
+  EventThreadProvider
 } from '../services/eventManufacturingBuilder';
+import {
+  EventClarificationContext,
+  resolveEventThreadProvider
+} from '../services/eventClarificationService';
+import { EventClarificationThread } from './EventClarificationThread';
 import {
   MonthlyInterpretationRecord,
   MonthlyInterpretationRecordMeta,
@@ -1265,15 +1272,25 @@ Return ONLY a valid JSON object matching this schema:
       modelLabel: string,
       elapsedMs: number
     ) => {
+      const initiatingProvider = resolveEventThreadProvider(modelLabel, selectedProvider);
+      const taggedEvents = parsedEvents.map(ev => ({
+        ...ev,
+        initiatedByProvider: ev.initiatedByProvider || initiatingProvider
+      }));
+      const taggedInferred = parsedInferred.map(ev => ({
+        ...ev,
+        initiatedByProvider: ev.initiatedByProvider || initiatingProvider
+      }));
+
       if (targetMode === 'classic') {
-        setClassicEvents(parsedEvents);
-        setClassicInferredEvents(parsedInferred);
+        setClassicEvents(taggedEvents);
+        setClassicInferredEvents(taggedInferred);
         setClassicNarrative(parsedNarrative);
         setClassicScenarios(scenariosToUse);
         setClassicModel(modelLabel);
         setClassicExecMs(elapsedMs);
       } else {
-        setStandardEvents(parsedEvents);
+        setStandardEvents(taggedEvents);
         setStandardModel(modelLabel);
         setStandardExecMs(elapsedMs);
       }
@@ -1290,8 +1307,8 @@ Return ONLY a valid JSON object matching this schema:
         model: modelLabel,
         executionTimeMs: elapsedMs,
         dashaLabel,
-        events: parsedEvents,
-        inferredEvents: targetMode === 'classic' ? parsedInferred : [],
+        events: taggedEvents,
+        inferredEvents: targetMode === 'classic' ? taggedInferred : [],
         scenarioNarrative: targetMode === 'classic' ? parsedNarrative : '',
         scenarios: targetMode === 'classic' ? scenariosToUse : []
       })
@@ -1522,6 +1539,103 @@ Return ONLY a valid JSON object matching this schema:
     if (selectedProvider === 'local_qwen') return 'Qwen';
     return 'LLM';
   }, [selectedProvider]);
+
+  // Shared context passed into per-event clarification threads
+  const clarificationContext: EventClarificationContext = useMemo(() => {
+    const monthLabel = `${MONTH_NAMES[selectedMonth]} ${selectedYear}`;
+    const dashaLabel = `MD ${activeDashaHierarchy.mahadasha.split(' ')[0]} / AD ${activeDashaHierarchy.antardasha.split(' ')[0]} / PD ${toCleanEnglishPlanet(selectedHandKey)}`;
+    return {
+      personName: activeProfile?.person_name || 'Native',
+      birthLagna: RASHI_LIST_META[natalLagnaIdx - 1]?.eng || activeProfile?.birth_lagna || 'Sagittarius',
+      janmaRashi: RASHI_LIST_META[natalRashiIdx - 1]?.eng || activeProfile?.birth_rashi || 'Scorpio',
+      monthLabel,
+      dashaLabel,
+      engineMode,
+      submittedScenarios: engineMode === 'classic' ? classicScenarios : undefined,
+      adChamberSummary: `${adChamberDynamics.adCleanName} in ${adChamberDynamics.adNatalRashiName} (H${adChamberDynamics.adNatalHouseFromLagna}) — ${adChamberDynamics.polarityLabel} (${adChamberDynamics.netScore} pts)`
+    };
+  }, [
+    selectedMonth,
+    selectedYear,
+    activeDashaHierarchy.mahadasha,
+    activeDashaHierarchy.antardasha,
+    selectedHandKey,
+    activeProfile?.person_name,
+    activeProfile?.birth_lagna,
+    activeProfile?.birth_rashi,
+    natalLagnaIdx,
+    natalRashiIdx,
+    engineMode,
+    classicScenarios,
+    adChamberDynamics.adCleanName,
+    adChamberDynamics.adNatalRashiName,
+    adChamberDynamics.adNatalHouseFromLagna,
+    adChamberDynamics.polarityLabel,
+    adChamberDynamics.netScore
+  ]);
+
+  const handleEventThreadUpdated = (
+    eventKind: 'manifested' | 'inferred',
+    eventId: string,
+    provider: EventThreadProvider,
+    nextThread: EventClarificationTurn[]
+  ) => {
+    const patchEvent = (ev: ManufacturedEventItem): ManufacturedEventItem =>
+      ev.id === eventId
+        ? {
+            ...ev,
+            initiatedByProvider: ev.initiatedByProvider || provider,
+            clarificationThread: nextThread
+          }
+        : ev;
+
+    let nextEvents = engineMode === 'classic' ? classicEvents : standardEvents;
+    let nextInferred = engineMode === 'classic' ? classicInferredEvents : [];
+
+    if (eventKind === 'inferred' && engineMode === 'classic') {
+      nextInferred = classicInferredEvents.map(patchEvent);
+      setClassicInferredEvents(nextInferred);
+    } else if (engineMode === 'classic') {
+      nextEvents = classicEvents.map(patchEvent);
+      setClassicEvents(nextEvents);
+    } else {
+      nextEvents = standardEvents.map(patchEvent);
+      setStandardEvents(nextEvents);
+    }
+
+    const monthLabel = `${MONTH_NAMES[selectedMonth]} ${selectedYear}`;
+    const dashaLabel = `MD ${activeDashaHierarchy.mahadasha.split(' ')[0]} / AD ${activeDashaHierarchy.antardasha.split(' ')[0]} / PD ${toCleanEnglishPlanet(selectedHandKey)}`;
+    const activeModelLabel = engineMode === 'classic' ? classicModel : standardModel;
+    const activeExecMs = engineMode === 'classic' ? classicExecMs : standardExecMs;
+
+    void saveProfileMonthlyInterpretation({
+      personId,
+      year: selectedYear,
+      month: selectedMonth,
+      monthLabel,
+      mode: engineMode,
+      model: activeModelLabel,
+      executionTimeMs: activeExecMs,
+      dashaLabel,
+      events: nextEvents,
+      inferredEvents: engineMode === 'classic' ? nextInferred : [],
+      scenarioNarrative: engineMode === 'classic' ? classicNarrative : '',
+      scenarios: engineMode === 'classic' ? classicScenarios : []
+    })
+      .then(res => {
+        if (res?.success) {
+          if (Array.isArray(res.items)) {
+            setSavedMonthlyRecords(res.items);
+          }
+          if (res.unlockToken && res.savedRecord?.id) {
+            setUnlockedTokens(prev => ({ ...prev, [res.savedRecord!.id]: res.unlockToken! }));
+          }
+        }
+      })
+      .catch(() => {
+        // Keep thread visible in memory even if background save fails
+      });
+  };
 
   // Generate complete report data payload for export
   const getReportPayload = (): EventEngineReportData => {
@@ -2954,6 +3068,18 @@ Return ONLY a valid JSON object matching this schema:
                     <span>{event.gateTrigger}</span>
                   </div>
                 )}
+
+                {/* Per-Event Clarification Thread (locked to Gemini or Fable) */}
+                <EventClarificationThread
+                  event={event}
+                  eventKind="manifested"
+                  context={clarificationContext}
+                  parentModelLabel={lastSynthesizedModel}
+                  fallbackProvider={selectedProvider}
+                  onThreadUpdated={(evId, provider, nextThread) =>
+                    handleEventThreadUpdated('manifested', evId, provider, nextThread)
+                  }
+                />
               </div>
             ))}
           </div>
@@ -3085,6 +3211,18 @@ Return ONLY a valid JSON object matching this schema:
                       <span>{event.gateTrigger}</span>
                     </div>
                   )}
+
+                  {/* Per-Event Clarification Thread (locked to Gemini or Fable) */}
+                  <EventClarificationThread
+                    event={event}
+                    eventKind="inferred"
+                    context={clarificationContext}
+                    parentModelLabel={lastSynthesizedModel}
+                    fallbackProvider={selectedProvider}
+                    onThreadUpdated={(evId, provider, nextThread) =>
+                      handleEventThreadUpdated('inferred', evId, provider, nextThread)
+                    }
+                  />
                 </div>
               ))
             ) : (

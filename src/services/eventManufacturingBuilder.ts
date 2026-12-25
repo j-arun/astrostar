@@ -31,6 +31,18 @@ export interface NakshatraGateInfo {
   moonIngressWindow?: string;
 }
 
+export type EventThreadProvider = 'gemini_pro' | 'claude_fable';
+
+export interface EventClarificationTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  provider: EventThreadProvider;
+  modelUsed?: string;
+  createdAt: string;
+  executionTimeMs?: number;
+}
+
 export interface ManufacturedEventItem {
   id: string;
   title: string;
@@ -43,6 +55,8 @@ export interface ManufacturedEventItem {
   moonWindowDates?: string;
   latencyStatus?: 'acute_moon_triggered' | 'dormant_latent';
   matchedScenario?: string;
+  initiatedByProvider?: EventThreadProvider;
+  clarificationThread?: EventClarificationTurn[];
 }
 
 export const LORD_NAKSHATRA_GATES: Record<

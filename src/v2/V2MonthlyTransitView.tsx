@@ -37,6 +37,7 @@ import {
   type OverlayRole
 } from './monthlyOverlayEngine';
 import { V2MoonTransitTickerPanel } from './V2MoonTransitTickerPanel';
+import { V2MonthlyShiftsPanel } from './V2MonthlyShiftsPanel';
 
 export interface V2MonthlyTransitViewProps {
   personId: string;
@@ -517,6 +518,7 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
   const [showMoonPanel, setShowMoonPanel] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
   );
+  const [showShiftsPanel, setShowShiftsPanel] = useState<boolean>(false);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -930,6 +932,20 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
 
               <button
                 type="button"
+                onClick={() => setShowShiftsPanel(prev => !prev)}
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                  showShiftsPanel
+                    ? 'bg-[#ffe082] text-slate-950 border-[#ffe082] shadow-sm'
+                    : 'bg-white/[0.10] hover:bg-white/[0.18] border-white/[0.18] text-sky-100'
+                }`}
+                title={showShiftsPanel ? 'Hide Monthly Shifts panel' : 'Show Monthly Shifts panel'}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Shifts</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowMoonPanel(prev => !prev)}
                 className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${
                   showMoonPanel
@@ -1044,11 +1060,11 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
         )}
 
         {/* ================================================================= */}
-        {/* MAIN AREA: D1 DUAL-LAYER CHART (LEFT) + KEY SHIFTS (RIGHT)        */}
+        {/* MAIN AREA: CENTERED D1 DUAL-LAYER CHART                           */}
         {/* ================================================================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* MAJOR AREA: D1 TRANSIT CHART */}
-          <div className="lg:col-span-9 min-w-0">
+        <div className="flex justify-center">
+          {/* CENTERED D1 TRANSIT CHART */}
+          <div className="w-full max-w-[900px] mx-auto min-w-0">
             <div className="v2-main-chart-stage rounded-2xl p-2 sm:p-3">
               <div className="grid grid-cols-4 grid-rows-4 gap-1.5 sm:gap-2">
                 {[0, 1, 2, 3].map(rowIdx =>
@@ -1309,52 +1325,6 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
               </div>
             </div>
           </div>
-
-          {/* RIGHT-HAND SIDE: KEY SHIFTS & RETROGRADES */}
-          <aside className="lg:col-span-3 space-y-3">
-            {/* Key Ingresses & Motion Shifts */}
-            <div className="v2-main-chart-stage rounded-2xl p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.10]">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-100/75">
-                  Monthly Shifts &amp; Retrogrades
-                </span>
-                <span className="text-[9.5px] font-mono text-sky-100/60 tabular-nums">
-                  {monthlyKeyIngresses.length}
-                </span>
-              </div>
-
-              {monthlyKeyIngresses.length === 0 ? (
-                <p className="text-[11px] text-sky-100/65">
-                  Steady month — no major sign ingresses or retrograde stations.
-                </p>
-              ) : (
-                <div className="space-y-1 max-h-[420px] overflow-y-auto pr-0.5">
-                  {monthlyKeyIngresses.map(sp => (
-                    <button
-                      key={`${sp.graha_key}-${sp.sign_index}-${sp.start_day}`}
-                      type="button"
-                      onClick={() => setSelectedDay(sp.start_day)}
-                      className="w-full text-left px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-between gap-2 text-[10.5px] tabular-nums cursor-pointer transition"
-                    >
-                      <span className="truncate text-white">
-                        <span className={`font-semibold ${GRAHA_ACCENT_TEXT[sp.graha_key] || 'text-white'}`}>
-                          {sp.graha_key}
-                        </span>{' '}
-                        <span className="text-sky-100/75">
-                          → {sp.sign_name.split(' ')[0]}
-                          {sp.is_retrograde ? ' (R)' : ''}
-                          {sp.is_exalted ? ' ★' : ''}
-                        </span>
-                      </span>
-                      <span className="font-mono text-[9.5px] text-sky-100/70 shrink-0">
-                        {MONTH_NAMES[selectedMonth].slice(0, 3)} {sp.start_day}–{sp.end_day}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </aside>
         </div>
 
         {/* ================================================================= */}
@@ -1463,6 +1433,21 @@ export const V2MonthlyTransitView: React.FC<V2MonthlyTransitViewProps> = ({
           </div>
         );
       })()}
+
+      {/* FULL-HEIGHT LEFT-SIDE HIDE/SHOW MONTHLY SHIFTS PANEL */}
+      <V2MonthlyShiftsPanel
+        year={selectedYear}
+        month={selectedMonth}
+        selectedDay={selectedDay}
+        natalLagnaIdx={natalLagnaIdx}
+        natalRashiIdx={natalRashiIdx}
+        shifts={monthlyKeyIngresses}
+        grahaSymbol={GRAHA_SYMBOL}
+        grahaAccentText={GRAHA_ACCENT_TEXT}
+        isOpen={showShiftsPanel}
+        onToggleOpen={setShowShiftsPanel}
+        onSelectDay={setSelectedDay}
+      />
 
       {/* FULL-HEIGHT RIGHT-SIDE HIDE/SHOW MOON TRANSITS PANEL */}
       <V2MoonTransitTickerPanel

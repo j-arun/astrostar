@@ -112,6 +112,7 @@ import { AskTransitInitialSelection, AskTransitPage } from './components/AskTran
 import { PdOverlayInitialSelection, PdOverlayPage } from './components/PdOverlayPage';
 import { V2ChartExperience } from './v2/V2ChartExperience';
 import { V2MonthlyTransitView } from './v2/V2MonthlyTransitView';
+import { V2DasaBhuktiPredictionsView } from './v2/V2DasaBhuktiPredictionsView';
 import {
   deleteAllProfileGeneralQuestions,
   deleteProfileGeneralQuestion,
@@ -749,7 +750,7 @@ export default function App() {
             {[
               { id: 'charts', label: 'Chart', icon: Compass },
               { id: 'monthly', label: 'Monthly View', icon: CalendarDays },
-              { id: 'overlay', label: 'Overlay', icon: Crosshair },
+              { id: 'overlay', label: appVersion === 'v2' ? 'Dasa Bhukti Predictions' : 'Overlay', icon: Crosshair },
               { id: 'ask_transit', label: 'Ask About Transit', icon: Orbit },
               // === [ADDON: NATAL_V1_START] ===
               { id: 'natal_v1', label: 'Natal v1 Studio', icon: Layers },
@@ -1830,8 +1831,16 @@ export default function App() {
           />
         )}
 
-        {/* TAB 2B: PD OVERLAY WINDOW (MD / AD / PD LORD TRANSIT OVERLAYS) */}
-        {activeTab === 'overlay' && (
+        {/* TAB 2B: V2 DASA BHUKTI PREDICTIONS | V1 PD OVERLAY WINDOW */}
+        {activeTab === 'overlay' && appVersion === 'v2' && (
+          <V2DasaBhuktiPredictionsView
+            key={`${activePersonId}-v2-dasa-bhukti`}
+            personId={activePersonId}
+            symbolicLabel={activeSymbolicLabel}
+          />
+        )}
+
+        {activeTab === 'overlay' && appVersion === 'v1' && (
           <PdOverlayPage
             key={`${activePersonId}-overlay`}
             personId={activePersonId}

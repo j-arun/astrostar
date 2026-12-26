@@ -172,7 +172,7 @@ export function calculateVimshottariTimelineForProfile(profile?: {
     return getFullVimshottariTimeline();
   }
 
-  const cacheKey = `${profile.person_id || ''}_${profile.date_of_birth || ''}_${profile.starting_dasha_lord}_${profile.dasha_balance_years || 0}`;
+  const cacheKey = `${profile.person_id || ''}_${profile.date_of_birth || ''}_${profile.starting_dasha_lord}_${profile.dasha_balance_years || 0}_${profile.dasha_balance_months || 0}_${profile.dasha_balance_days || 0}`;
   if (profileTimelineCache.has(cacheKey)) {
     return profileTimelineCache.get(cacheKey)!;
   }

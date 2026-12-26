@@ -17,10 +17,15 @@ import { renderEditorialMarkdown } from '../components/ChartLifeHistorySection';
 import {
   buildDasaBhuktiCompletePromptPayload,
   buildDasaPromisePromptPayload,
+  buildPdCompletePromptPayload,
+  buildPdPromisePromptPayload,
   computeDasaBhuktiBundle,
   computeDasaBhuktiTransitCapability,
+  computePdPromiseAssessment,
+  computePdTransitCapability,
   NON_MOON_TRANSIT_GRAHAS,
   runDasaBhuktiCompletePrediction,
+  runPdCompletePrediction,
   TRAFFIC_LIGHT_META,
   type TrafficLight
 } from './dasaBhuktiPredictionEngine';
@@ -71,9 +76,13 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
 
   const [selectedMdIndex, setSelectedMdIndex] = useState<number | undefined>(undefined);
   const [selectedAdIndex, setSelectedAdIndex] = useState<number | undefined>(undefined);
+  const [selectedPdIndex, setSelectedPdIndex] = useState<number | undefined>(undefined);
+
+  // Scope: 'bhukti' (MD-AD) or 'pd' (MD-AD-PD) — both use the exact same Step 1 + Step 2 template!
+  const [scope, setScope] = useState<'bhukti' | 'pd'>('bhukti');
   const [showTransitCapability, setShowTransitCapability] = useState<boolean>(false);
 
-  // Optional AI prediction synthesis state (Gemini default / Fable switchable)
+  // Shared AI provider (Gemini default / Fable switchable)
   const [provider, setProvider] = useState<OverlayPredictionProvider>(() =>
     getOverlayPredictionProvider()
   );
@@ -86,14 +95,21 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
   const [copiedTransitPrompt, setCopiedTransitPrompt] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Clear AI readout & transit reveal whenever person or MD/AD selection changes
+  // Reset selected MD/AD/PD when switching person so no stale out-of-bounds index remains
+  useEffect(() => {
+    setSelectedMdIndex(undefined);
+    setSelectedAdIndex(undefined);
+    setSelectedPdIndex(undefined);
+  }, [personId]);
+
+  // Reset AI readout when switching person, MD, AD, PD, or scope
   useEffect(() => {
     abortRef.current?.abort();
     setAiLoading(false);
     setAiMarkdown('');
     setAiError(null);
     setAiModelUsed('');
-  }, [personId, selectedMdIndex, selectedAdIndex]);
+  }, [personId, selectedMdIndex, selectedAdIndex, selectedPdIndex, scope]);
 
   useEffect(() => {
     return () => {
@@ -114,57 +130,67 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
     [personId, activeProfile, placements, apiIntervals, selectedMdIndex, selectedAdIndex]
   );
 
-  const activeMdIdx = evaluation.selectedMd.index;
-  const activeAdIdx = evaluation.selectedAd.index;
-  const activeMdNode = dashaTree.find(m => m.index === activeMdIdx) || dashaTree[0];
+  // Note: evaluateNatalDashaPromise expects 0-based array indices, while md.index / ad.index are 1-based.
+  const activeMdIdx = Math.max(
+    0,
+    dashaTree.findIndex(m => m.index === evaluation.selectedMd.index)
+  );
+  const activeMdNode = dashaTree[activeMdIdx] || dashaTree[0];
   const adOptions = activeMdNode?.antardashas || [];
+  const activeAdIdx = Math.max(
+    0,
+    adOptions.findIndex(a => a.index === evaluation.selectedAd.index)
+  );
+  const pdWalkthrough = evaluation.pdWalkthrough;
 
-  // Compute Moon-free Transit Capability lazily when user presses the button
+  // Auto-resolve currently active PD inside the selected AD when selectedPdIndex is undefined
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const effectivePdIndex = useMemo(() => {
+    if (
+      selectedPdIndex !== undefined &&
+      pdWalkthrough.some(w => w.pdOption.index === selectedPdIndex)
+    ) {
+      return selectedPdIndex;
+    }
+    const activeNow = pdWalkthrough.find(
+      w => w.pdOption.startDate <= todayIso && todayIso <= w.pdOption.endDate
+    );
+    return activeNow ? activeNow.pdOption.index : pdWalkthrough[0]?.pdOption.index;
+  }, [selectedPdIndex, pdWalkthrough, todayIso]);
+
+  const { pdItem, pdPromise } = useMemo(
+    () => computePdPromiseAssessment(evaluation, effectivePdIndex),
+    [evaluation, effectivePdIndex]
+  );
+
+  const isPdScope = scope === 'pd';
+
+  // Unified Step 1 assessment values for the active scope
+  const step1Promise = isPdScope ? pdPromise : dasaPromise;
+  const dasaMeta = TRAFFIC_LIGHT_META[step1Promise.light];
+  const activeRangeStart = isPdScope ? pdItem.pdOption.startDate : evaluation.selectedAd.startDate;
+  const activeRangeEnd = isPdScope ? pdItem.pdOption.endDate : evaluation.selectedAd.endDate;
+  const activeDays = isPdScope ? pdItem.pdOption.totalDays : evaluation.selectedAd.totalDays;
+
+  // Unified Step 2 Transit Capability (strictly Moon-free)
   const transitCap = useMemo(() => {
     if (!showTransitCapability) return null;
-    return computeDasaBhuktiTransitCapability({ evaluation, dasaPromise });
-  }, [showTransitCapability, evaluation, dasaPromise]);
+    return isPdScope
+      ? computePdTransitCapability({ evaluation, pdItem, pdPromise })
+      : computeDasaBhuktiTransitCapability({ evaluation, dasaPromise });
+  }, [showTransitCapability, isPdScope, evaluation, pdItem, pdPromise, dasaPromise]);
 
-  const dasaMeta = TRAFFIC_LIGHT_META[dasaPromise.light];
   const transitMeta = transitCap ? TRAFFIC_LIGHT_META[transitCap.light] : null;
 
   const handleJumpCurrent = () => {
     setSelectedMdIndex(undefined);
     setSelectedAdIndex(undefined);
+    setSelectedPdIndex(undefined);
   };
 
   const handleSwitchProvider = (next: OverlayPredictionProvider) => {
     setProvider(next);
     setOverlayPredictionProvider(next);
-  };
-
-  const handleGeneratePrediction = async () => {
-    if (!transitCap) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setAiLoading(true);
-    setAiError(null);
-    setAiMarkdown('');
-
-    const res = await runDasaBhuktiCompletePrediction({
-      evaluation,
-      dasaPromise,
-      transitCap,
-      providerId: provider,
-      abortSignal: controller.signal
-    });
-
-    if (controller.signal.aborted) return;
-
-    setAiLoading(false);
-    if (!res.success) {
-      setAiError(res.error || 'Could not generate prediction. Please check your provider settings.');
-      return;
-    }
-    setAiMarkdown(res.answerMarkdown);
-    setAiModelUsed(res.modelUsed);
   };
 
   const copyToClipboard = async (text: string, onSuccess: () => void) => {
@@ -186,7 +212,9 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
   };
 
   const handleCopyPromisePrompt = () => {
-    const payload = buildDasaPromisePromptPayload(evaluation, dasaPromise);
+    const payload = isPdScope
+      ? buildPdPromisePromptPayload(evaluation, pdItem, pdPromise)
+      : buildDasaPromisePromptPayload(evaluation, dasaPromise);
     void copyToClipboard(payload.formatted, () => {
       setCopiedPromisePrompt(true);
       window.setTimeout(() => setCopiedPromisePrompt(false), 1800);
@@ -195,14 +223,59 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
 
   const handleCopyTransitPrompt = () => {
     if (!transitCap) return;
-    const payload = buildDasaBhuktiCompletePromptPayload(evaluation, dasaPromise, transitCap);
+    const payload = isPdScope
+      ? buildPdCompletePromptPayload(
+          evaluation,
+          pdItem,
+          pdPromise,
+          transitCap as ReturnType<typeof computePdTransitCapability>
+        )
+      : buildDasaBhuktiCompletePromptPayload(evaluation, dasaPromise, transitCap);
     void copyToClipboard(payload.formatted, () => {
       setCopiedTransitPrompt(true);
       window.setTimeout(() => setCopiedTransitPrompt(false), 1800);
     });
   };
 
-  const handleCopyAi = async () => {
+  const handleGeneratePrediction = async () => {
+    if (!transitCap) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setAiLoading(true);
+    setAiError(null);
+    setAiMarkdown('');
+
+    const res = isPdScope
+      ? await runPdCompletePrediction({
+          evaluation,
+          pdItem,
+          pdPromise,
+          transitCap: transitCap as ReturnType<typeof computePdTransitCapability>,
+          providerId: provider,
+          abortSignal: controller.signal
+        })
+      : await runDasaBhuktiCompletePrediction({
+          evaluation,
+          dasaPromise,
+          transitCap,
+          providerId: provider,
+          abortSignal: controller.signal
+        });
+
+    if (controller.signal.aborted) return;
+
+    setAiLoading(false);
+    if (!res.success) {
+      setAiError(res.error || 'Could not generate prediction. Please check your provider settings.');
+      return;
+    }
+    setAiMarkdown(res.answerMarkdown);
+    setAiModelUsed(res.modelUsed);
+  };
+
+  const handleCopyAi = () => {
     if (!aiMarkdown) return;
     void copyToClipboard(aiMarkdown, () => {
       setCopiedAi(true);
@@ -210,11 +283,15 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
     });
   };
 
+  const activeTitle = isPdScope
+    ? `${evaluation.mdSummary.planet} MD – ${evaluation.adSummary.planet} AD – ${pdItem.pdSummary.planet} PD`
+    : `${evaluation.mdSummary.planet} MD – ${evaluation.adSummary.planet} AD`;
+
   return (
     <div className="max-w-[1220px] mx-auto space-y-4">
       <div className="v2-twilight-canvas rounded-3xl overflow-hidden p-4 sm:p-5 lg:p-6 space-y-5">
         {/* ================================================================= */}
-        {/* HEADER + ANY DASA / BHUKTI SELECTOR                               */}
+        {/* HEADER + MD / AD (BHUKTI) / PD SELECTORS + LEVEL SWITCH           */}
         {/* ================================================================= */}
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -229,72 +306,123 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                 <p className="text-[11px] text-sky-100/75 mt-1 tabular-nums flex flex-wrap items-center gap-x-2">
                   <span>{symbolicLabel || activeProfile.person_name}</span>
                   <span aria-hidden="true">·</span>
-                  <span>Natal Promise First</span>
+                  <span>Dasa–Bhukti &amp; Bhukti–PD Capabilities</span>
                   <span aria-hidden="true">·</span>
-                  <span>8-Graha Transit Capability (No Moon)</span>
+                  <span>8-Graha Transit (No Moon)</span>
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleJumpCurrent}
-              className="h-8 px-3 rounded-lg bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.18] text-[11px] font-semibold text-[#ffe082] flex items-center gap-1.5 cursor-pointer transition"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Current Period</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Same Step 1 + Step 2 template toggle: Bhukti (MD-AD) vs PD (MD-AD-PD) */}
+              <div className="inline-flex rounded-xl border border-white/20 bg-[#152246]/80 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setScope('bhukti')}
+                  className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+                    !isPdScope
+                      ? 'bg-[#8ad4ff] text-[#152246] shadow-sm'
+                      : 'text-sky-100/75 hover:text-white'
+                  }`}
+                >
+                  Dasa–Bhukti (MD·AD)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScope('pd')}
+                  className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition ${
+                    isPdScope
+                      ? 'bg-emerald-300 text-[#152246] shadow-sm'
+                      : 'text-sky-100/75 hover:text-white'
+                  }`}
+                >
+                  Bhukti–PD (MD·AD·PD)
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleJumpCurrent}
+                className="h-8 px-3 rounded-lg bg-white/[0.10] hover:bg-white/[0.18] border border-white/[0.18] text-[11px] font-semibold text-[#ffe082] flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Current</span>
+              </button>
+            </div>
           </div>
 
-          {/* MD / AD Selector Bar */}
-          <div className="v2-main-chart-stage rounded-2xl p-3.5 flex flex-wrap items-end gap-3">
-            <label className="flex-1 min-w-[210px] space-y-1">
+          {/* MD / AD / PD Selector Bar */}
+          <div className="v2-main-chart-stage rounded-2xl p-3.5 grid grid-cols-1 md:grid-cols-[1fr_1.1fr_1.1fr_auto] gap-3 items-end">
+            <label className="space-y-1 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-sky-100/75">
                 Mahadasha (Dasa)
               </span>
               <select
                 value={activeMdIdx}
                 onChange={e => {
-                  const nextMd = Number(e.target.value);
-                  setSelectedMdIndex(nextMd);
-                  setSelectedAdIndex(undefined);
+                  setSelectedMdIndex(Number(e.target.value));
+                  setSelectedAdIndex(0);
+                  setSelectedPdIndex(undefined);
                 }}
                 className="w-full h-9 rounded-xl px-3 bg-[#152246]/90 border border-white/20 text-xs font-semibold text-[#ffe082] focus:outline-none focus:ring-1 focus:ring-[#8ad4ff] cursor-pointer"
               >
-                {dashaTree.map(md => (
-                  <option key={md.index} value={md.index} className="bg-[#152246] text-white">
+                {dashaTree.map((md, idx) => (
+                  <option key={`${md.index}-${md.startDate}`} value={idx} className="bg-[#152246] text-white">
                     {md.cleanMdLord} MD ({md.startDate.slice(0, 4)}–{md.endDate.slice(0, 4)})
                   </option>
                 ))}
               </select>
             </label>
 
-            <label className="flex-1 min-w-[240px] space-y-1">
+            <label className="space-y-1 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-sky-100/75">
                 Antardasha (Bhukti)
               </span>
               <select
                 value={activeAdIdx}
-                onChange={e => setSelectedAdIndex(Number(e.target.value))}
+                onChange={e => {
+                  setSelectedAdIndex(Number(e.target.value));
+                  setSelectedPdIndex(undefined);
+                }}
                 className="w-full h-9 rounded-xl px-3 bg-[#152246]/90 border border-white/20 text-xs font-semibold text-[#9ce0ff] focus:outline-none focus:ring-1 focus:ring-[#8ad4ff] cursor-pointer"
               >
-                {adOptions.map(ad => (
-                  <option key={ad.index} value={ad.index} className="bg-[#152246] text-white">
+                {adOptions.map((ad, idx) => (
+                  <option key={`${ad.index}-${ad.startDate}`} value={idx} className="bg-[#152246] text-white">
                     {activeMdNode?.cleanMdLord || ad.mdLord}–{ad.cleanAdLord} ({ad.startDate} → {ad.endDate})
                   </option>
                 ))}
               </select>
             </label>
 
-            <div className="px-3 h-9 rounded-xl bg-white/[0.08] border border-white/15 flex items-center gap-2 text-[11px] font-mono text-sky-100 tabular-nums">
+            <label className="space-y-1 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/85">
+                Pratyantardasha (PD)
+              </span>
+              <select
+                value={effectivePdIndex}
+                onChange={e => {
+                  setSelectedPdIndex(Number(e.target.value));
+                  setScope('pd');
+                }}
+                className="w-full h-9 rounded-xl px-3 bg-[#152246]/90 border border-emerald-300/35 text-xs font-semibold text-emerald-200 focus:outline-none focus:ring-1 focus:ring-emerald-300 cursor-pointer"
+              >
+                {pdWalkthrough.map(w => (
+                  <option key={w.pdOption.index} value={w.pdOption.index} className="bg-[#152246] text-white">
+                    {w.pdOption.cleanPdLord} PD ({w.pdOption.startDate} → {w.pdOption.endDate})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="px-3 h-9 rounded-xl bg-white/[0.08] border border-white/15 flex items-center justify-center gap-2 text-[11px] font-mono text-sky-100 tabular-nums whitespace-nowrap">
               <CalendarDays className="w-3.5 h-3.5 text-[#ffd56b]" />
-              <span>{evaluation.selectedAd.totalDays} days</span>
+              <span>{activeDays} days</span>
             </div>
           </div>
         </div>
 
         {/* ================================================================= */}
-        {/* STAGE 1: DASA BHUKTI NATAL PROMISE (GREEN / YELLOW / RED)         */}
+        {/* STEP 1: NATAL PROMISE (GREEN / YELLOW / RED) — BHUKTI OR PD       */}
         {/* ================================================================= */}
         <section
           className={`v2-main-chart-stage rounded-2xl p-4 sm:p-5 border ${dasaMeta.borderCls} ${dasaMeta.glowCls} space-y-4`}
@@ -303,7 +431,7 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
             <div className="space-y-1.5 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-sky-100/75">
-                  Step 1 · Natal Dasa-Bhukti Promise
+                  Step 1 · {isPdScope ? 'Natal Bhukti–PD Promise' : 'Natal Dasa–Bhukti Promise'}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 text-[10.5px] font-bold px-2.5 py-0.5 rounded-full border ${dasaMeta.badgeCls}`}
@@ -313,33 +441,32 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                 </span>
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-white leading-snug">
-                {evaluation.mdSummary.planet} MD – {evaluation.adSummary.planet} AD
+                {activeTitle}
               </h2>
               <p className="text-xs text-sky-100/80">
-                {dasaMeta.meaning} · {shortRange(evaluation.selectedAd.startDate, evaluation.selectedAd.endDate)}
+                {dasaMeta.meaning} · {shortRange(activeRangeStart, activeRangeEnd)}
               </p>
             </div>
 
-            {/* Big Traffic-Light Score Dial */}
             <div className="flex items-center gap-3 shrink-0">
               <div className={`px-4 py-2.5 rounded-2xl border text-center ${dasaMeta.badgeCls}`}>
                 <div className="text-[9.5px] uppercase tracking-wider opacity-85 font-bold">
-                  Dasa Score
+                  {isPdScope ? 'PD Score' : 'Dasa Score'}
                 </div>
                 <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums leading-none mt-0.5">
-                  {dasaPromise.score}
+                  {step1Promise.score}
                   <span className="text-xs opacity-75">/100</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* MD + AD + Sambandha Summary Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Lord Summary Cards */}
+          <div className={`grid grid-cols-1 ${isPdScope ? 'md:grid-cols-3' : 'md:grid-cols-3'} gap-3`}>
             <div className="rounded-xl bg-white/[0.06] border border-white/[0.12] p-3 space-y-1">
               <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[#ffe082] font-bold">
                 <span>MD · {evaluation.mdSummary.planet}</span>
-                <span className="font-mono">{dasaPromise.mdScore}/100</span>
+                <span className="font-mono">{step1Promise.mdScore}/100</span>
               </div>
               <div className="text-xs font-semibold text-white">
                 {evaluation.mdSummary.signName} (H{evaluation.mdSummary.hLagna}) · {evaluation.mdSummary.dignity}
@@ -351,8 +478,8 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
 
             <div className="rounded-xl bg-white/[0.06] border border-white/[0.12] p-3 space-y-1">
               <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[#9ce0ff] font-bold">
-                <span>AD · {evaluation.adSummary.planet}</span>
-                <span className="font-mono">{dasaPromise.adScore}/100</span>
+                <span>AD (Bhukti) · {evaluation.adSummary.planet}</span>
+                <span className="font-mono">{step1Promise.adScore}/100</span>
               </div>
               <div className="text-xs font-semibold text-white">
                 {evaluation.adSummary.signName} (H{evaluation.adSummary.hLagna}) · {evaluation.adSummary.dignity}
@@ -362,34 +489,60 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
               </div>
             </div>
 
-            <div className="rounded-xl bg-white/[0.06] border border-white/[0.12] p-3 space-y-1">
-              <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-emerald-200 font-bold">
-                <span>MD–AD Sambandha</span>
-                <span className="font-mono">
-                  {dasaPromise.sambandhaBonus >= 0 ? `+${dasaPromise.sambandhaBonus}` : dasaPromise.sambandhaBonus}
-                </span>
+            {isPdScope ? (
+              <div className="rounded-xl bg-emerald-400/10 border border-emerald-300/35 p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-emerald-200 font-bold">
+                  <span>PD · {pdItem.pdSummary.planet}</span>
+                  <span className="font-mono">{pdPromise.pdScore}/100</span>
+                </div>
+                <div className="text-xs font-semibold text-white">
+                  {pdItem.pdSummary.signName} (H{pdItem.pdSummary.hLagna}) · {pdItem.pdSummary.dignity}
+                </div>
+                <div className="text-[10.5px] text-emerald-100/80">
+                  ★ {pdItem.pdSummary.nakshatra} P{pdItem.pdSummary.pada} · D9 {pdItem.pdSummary.d9Sign} ({pdItem.pdSummary.d9Dignity})
+                </div>
               </div>
-              <div className="text-xs font-semibold text-white">
-                {evaluation.mdAdSambandha.patternLabel}
+            ) : (
+              <div className="rounded-xl bg-white/[0.06] border border-white/[0.12] p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-emerald-200 font-bold">
+                  <span>MD–AD Sambandha</span>
+                  <span className="font-mono">
+                    {dasaPromise.sambandhaBonus >= 0 ? `+${dasaPromise.sambandhaBonus}` : dasaPromise.sambandhaBonus}
+                  </span>
+                </div>
+                <div className="text-xs font-semibold text-white">
+                  {evaluation.mdAdSambandha.patternLabel}
+                </div>
+                <div className="text-[10.5px] text-sky-100/75">
+                  {evaluation.mdAdSambandha.friendshipLabel} · {evaluation.mdAdSambandha.houseDistanceD1} houses apart
+                </div>
               </div>
-              <div className="text-[10.5px] text-sky-100/75">
-                {evaluation.mdAdSambandha.friendshipLabel} · {evaluation.mdAdSambandha.houseDistanceD1} houses apart
+            )}
+          </div>
+
+          {isPdScope && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+              <div className="rounded-xl bg-white/[0.05] border border-white/[0.10] px-3 py-2 text-sky-100/90">
+                <strong className="text-[#9ce0ff]">AD–PD Link:</strong> {pdItem.linkToAd.patternLabel} · {pdItem.linkToAd.friendshipLabel} ({pdItem.linkToAd.houseDistanceD1} houses apart)
+              </div>
+              <div className="rounded-xl bg-white/[0.05] border border-white/[0.10] px-3 py-2 text-sky-100/90">
+                <strong className="text-[#ffe082]">MD–PD Link:</strong> {pdItem.linkToMd.patternLabel} · {pdItem.linkToMd.friendshipLabel} ({pdItem.linkToMd.houseDistanceD1} houses apart)
               </div>
             </div>
-          </div>
+          )}
 
           {/* General Natal Promise + Chart Promise Overview (6 domains) */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
               <span className="uppercase tracking-wider font-bold text-sky-100/80">
-                Chart Promise Baseline (Avg {dasaPromise.chartBaselineAvg}%)
+                Chart Promise Baseline (Avg {step1Promise.chartBaselineAvg}%)
               </span>
               <span className="text-sky-100/65">
                 Green = Happy · Yellow = In-Between · Red = Careful
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {dasaPromise.aspectScores.map(asp => {
+              {step1Promise.aspectScores.map(asp => {
                 const aMeta = TRAFFIC_LIGHT_META[asp.light];
                 return (
                   <div
@@ -411,17 +564,17 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
             </div>
           </div>
 
-          {/* Prominent Trigger Button for Stage 2: Transit Capability (No Moon) + Copy Promise Prompt */}
+          {/* Step 1 Actions: Copy Promise Prompt + Toggle Step 2 Transit Capability */}
           <div className="pt-2 border-t border-white/[0.12] flex flex-wrap items-center justify-between gap-3">
             <div className="text-[11px] text-sky-100/80 max-w-2xl">
-              Now inspect how the <strong>8 non-Moon transiting planets</strong>, their <strong>Nakshatra-Pada moves</strong>, and <strong>mutual star/pada exchanges</strong> serve or disturb this Dasa-Bhukti promise.
+              Now inspect how the <strong>8 non-Moon transiting planets</strong>, their <strong>Nakshatra-Pada moves</strong>, and <strong>mutual star/pada exchanges</strong> serve or disturb this {isPdScope ? 'PD sub-period' : 'Dasa–Bhukti'} promise.
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleCopyPromisePrompt}
                 className="px-3.5 py-2.5 rounded-xl text-xs font-semibold border border-white/20 bg-white/[0.08] hover:bg-white/[0.16] text-sky-100 inline-flex items-center gap-1.5 cursor-pointer transition"
-                title="Copy the Natal Dasa-Bhukti Promise prompt"
+                title={`Copy the ${isPdScope ? 'PD' : 'Dasa-Bhukti'} Natal Promise prompt`}
               >
                 {copiedPromisePrompt ? (
                   <Check className="w-3.5 h-3.5 text-emerald-300" />
@@ -444,7 +597,7 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                 <span>
                   {showTransitCapability
                     ? 'Hide Transit Capability'
-                    : 'Check Transit Capability (No Moon)'}
+                    : `Check ${isPdScope ? 'PD ' : ''}Transit Capability (No Moon)`}
                 </span>
               </button>
             </div>
@@ -452,7 +605,7 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
         </section>
 
         {/* ================================================================= */}
-        {/* STAGE 2: TRANSIT CAPABILITY + 3×3 COMBO THEME + PADA EXCHANGES    */}
+        {/* STEP 2: TRANSIT CAPABILITY + 3×3 COMBO THEME + PADA EXCHANGES     */}
         {/* ================================================================= */}
         {showTransitCapability && transitCap && transitMeta && (
           <div className="space-y-4">
@@ -464,11 +617,11 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                 <div className="space-y-1.5 max-w-3xl">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider opacity-85">
-                      Step 2 · Combined Theme Verdict (Moon Excluded)
+                      Step 2 · {isPdScope ? 'PD' : 'Dasa–Bhukti'} Combined Theme (Moon Excluded)
                     </span>
                     <span className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full border ${dasaMeta.badgeCls}`}>
                       <span className={`w-1.5 h-1.5 rounded-full ${dasaMeta.dotCls}`} />
-                      Dasa {dasaMeta.shortLabel} ({dasaPromise.score})
+                      {isPdScope ? 'PD' : 'Dasa'} {dasaMeta.shortLabel} ({step1Promise.score})
                     </span>
                     <span className="text-xs font-bold opacity-80">+</span>
                     <span className={`inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full border ${transitMeta.badgeCls}`}>
@@ -498,13 +651,13 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
               {/* Visual 3×3 Theme Combination Matrix */}
               <div className="rounded-xl bg-[#0e1730]/55 border border-white/15 p-3 space-y-2 overflow-x-auto">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-sky-100/80">
-                  Dasa Promise × Transit Support Matrix (Active Cell Highlighted)
+                  {isPdScope ? 'PD Promise' : 'Dasa Promise'} × Transit Support Matrix (Active Cell Highlighted)
                 </div>
                 <table className="w-full min-w-[460px] text-[10.5px] border-separate border-spacing-1.5">
                   <thead>
                     <tr>
                       <th className="text-left text-sky-100/65 font-semibold px-2 py-1">
-                        Dasa ↓ / Transit →
+                        {isPdScope ? 'PD' : 'Dasa'} ↓ / Transit →
                       </th>
                       {LIGHT_ORDER.map(tL => (
                         <th
@@ -522,10 +675,10 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                         <td
                           className={`px-2 py-1.5 rounded-lg border font-bold uppercase ${TRAFFIC_LIGHT_META[dL].badgeCls}`}
                         >
-                          Dasa {dL}
+                          {isPdScope ? 'PD' : 'Dasa'} {dL}
                         </td>
                         {LIGHT_ORDER.map(tL => {
-                          const isActive = dL === dasaPromise.light && tL === transitCap.light;
+                          const isActive = dL === step1Promise.light && tL === transitCap.light;
                           const shortLabel =
                             dL === 'green' && tL === 'green'
                               ? 'Reaping Period'
@@ -566,16 +719,14 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
 
             {/* 8-Graha Transit Capability Cards (NO Moon) */}
             <section className="v2-main-chart-stage rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Orbit className="w-4 h-4 text-[#8ad4ff]" />
-                    <span>All 8 Non-Moon Transiting Planets ({NON_MOON_TRANSIT_GRAHAS.join(', ')})</span>
-                  </h3>
-                  <p className="text-[10.5px] text-sky-100/70">
-                    Evaluated across {transitCap.sampleCount} checkpoints ({transitCap.startDate} → {transitCap.endDate}). Moon is strictly excluded.
-                  </p>
-                </div>
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Orbit className="w-4 h-4 text-[#8ad4ff]" />
+                  <span>All 8 Non-Moon Transiting Planets ({NON_MOON_TRANSIT_GRAHAS.join(', ')})</span>
+                </h3>
+                <p className="text-[10.5px] text-sky-100/70">
+                  Evaluated across {transitCap.sampleCount} checkpoints ({transitCap.startDate} → {transitCap.endDate}). Moon is strictly excluded.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -618,7 +769,6 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
 
             {/* Nakshatra-Pada Exchanges & Key Shifts */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Mutual Nakshatra-Pada Exchanges */}
               <section className="v2-main-chart-stage rounded-2xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -632,7 +782,7 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
 
                 {transitCap.padaExchanges.length === 0 ? (
                   <p className="text-xs text-sky-100/70 rounded-xl bg-white/[0.05] border border-white/[0.10] p-3">
-                    No mutual Nakshatra-Pada exchanges detected among the 8 non-Moon planets during this Dasa-Bhukti window.
+                    No mutual Nakshatra-Pada exchanges detected among the 8 non-Moon planets during this window.
                   </p>
                 ) : (
                   <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
@@ -664,7 +814,6 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                 )}
               </section>
 
-              {/* Key Nakshatra-Pada Transitions */}
               <section className="v2-main-chart-stage rounded-2xl p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -712,13 +861,13 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
               </section>
             </div>
 
-            {/* Complete Prediction Synthesis (Gemini default / Fable switchable) */}
+            {/* Complete Prediction Synthesis + Copy Full Prompt (Gemini / Fable) */}
             <section className="v2-main-chart-stage rounded-2xl p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-[#ffe082]" />
-                    <span>Complete Dasa-Bhukti + Transit Prediction</span>
+                    <span>Complete {isPdScope ? 'PD' : 'Dasa-Bhukti'} + Transit Prediction</span>
                   </h3>
                   <p className="text-[10.5px] text-sky-100/70">
                     Synthesizes your {transitCap.combo.code} theme, all 8 non-Moon transits, Nakshatra-Pada shifts, and exchanges.
@@ -730,7 +879,7 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                     type="button"
                     onClick={handleCopyTransitPrompt}
                     className="px-3 py-2 rounded-xl border border-white/20 bg-white/[0.08] hover:bg-white/[0.16] text-sky-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
-                    title="Copy the complete Dasa-Bhukti + 8-graha Transit Capability prompt (no Moon)"
+                    title={`Copy the complete ${isPdScope ? 'PD' : 'Dasa-Bhukti'} + 8-graha Transit Capability prompt (no Moon)`}
                   >
                     {copiedTransitPrompt ? (
                       <Check className="w-3.5 h-3.5 text-emerald-300" />
@@ -793,7 +942,7 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                 <div className="rounded-xl bg-white/[0.06] border border-sky-300/35 px-4 py-3 text-xs text-sky-100 flex items-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-[#8ad4ff]" />
                   <span>
-                    Synthesizing {evaluation.mdSummary.planet}–{evaluation.adSummary.planet} promise, 8 non-Moon transits, and Nakshatra-Pada exchanges via {provider === 'gemini_pro' ? 'Gemini' : 'Fable'}...
+                    Synthesizing {activeTitle} promise, 8 non-Moon transits, and Nakshatra-Pada exchanges via {provider === 'gemini_pro' ? 'Gemini' : 'Fable'}...
                   </span>
                 </div>
               )}
@@ -812,7 +961,7 @@ export const V2DasaBhuktiPredictionsView: React.FC<V2DasaBhuktiPredictionsViewPr
                     </span>
                     <button
                       type="button"
-                      onClick={() => void handleCopyAi()}
+                      onClick={handleCopyAi}
                       className="px-2 py-0.5 rounded bg-white/[0.10] hover:bg-white/[0.18] text-white inline-flex items-center gap-1 cursor-pointer"
                     >
                       {copiedAi ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
